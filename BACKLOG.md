@@ -180,17 +180,22 @@ Azure SQL Managed Instance, and SQL database in Microsoft Fabric.
   future revision should generate both reports directly from the Results and
   Compare views, reusing the shipped generators rather than reimplementing
   them in the browser.
-- **Adopt `mssql-python` 1.16.0 in sqlpysim.** 1.0.0 stays on 1.15.0; see
-  "sqlpysim stays on `mssql-python` 1.15.0 for now" in
+- **Adopt `mssql-python` 1.18.0 in sqlpysim (1.1.0 candidate).** 1.0.0 stays on
+  1.15.0; see "sqlpysim stays on `mssql-python` 1.15.0 for now" in
   [RELEASE-NOTES.md](RELEASE-NOTES.md). 1.16.0 passed the Windows x64 suites on
-  2026-10-13 (smoke 53/53, full 93/93, unit 21/21). Because it adds the Rust
-  runtime `mssql-python-rs`, before moving the pin: run the Ubuntu x64 and
-  Windows ARM64 suites, test Azure SQL Database with access-token and Microsoft
-  Entra authentication, confirm how 1.16.0 chooses between the Rust runtime and
-  the bundled ODBC driver, then update `requirements.txt`, `setup.py`,
+  2026-10-13 (smoke 53/53, full 93/93, unit 21/21); the Windows test details
+  are recorded in [#15](https://github.com/microsoft/sqlsimtools/issues/15).
+  The `1.1.0` branch now pins 1.18.0 in `requirements.txt` and `setup.py`.
+  Offline checks passed on Windows x64 on 2026-11-23 (unit 21/21, `pip-audit`
+  and `bandit` clean, CLI startup). The Rust-versus-ODBC question is answered:
+  the default native provider is `msodbcsql18`, the opt-in `mssql-odbc`
+  provider is unused, and `mssql-python-rs` 0.5.0 and `mssql-python-odbc`
+  18.6.2.2 publish Windows ARM64 and manylinux x86_64 wheels. Remaining gates
+  before the pin counts as validated: the live Windows smoke and full suites,
+  including the `Application name: MSSQL-Python` check now that 1.18.0 accepts
+  `APP`; the Ubuntu x64 and Windows ARM64 suites; and Azure SQL Database with
+  access-token and Microsoft Entra authentication. After those pass, update
   `.github/driver-versions.json`, DRIVER-COMPATIBILITY.md, and RELEASE-NOTES.md.
-  The Windows test details are recorded in
-  [#15](https://github.com/microsoft/sqlsimtools/issues/15).
 - **Compute sqlsim's displayed batch total in 64-bit arithmetic.** The
   "Total batches to execute" line and the JSON `total_batches` value multiply
   threads, iterations, and batches as `int` before widening

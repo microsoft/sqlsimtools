@@ -164,7 +164,7 @@ The mssql-python driver is Microsoft's official native Python driver for SQL Ser
 **Install the tested version with pip:**
 
 The package's `requirements.txt` pins the version sqlpysim is tested with
-(`mssql-python==1.15.0`). Install from it in the `sqlpysim` folder:
+(`mssql-python==1.18.0`). Install from it in the `sqlpysim` folder:
 
 ```bash
 # Linux/macOS

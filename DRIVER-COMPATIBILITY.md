@@ -21,6 +21,22 @@ release workflow writes them into every draft GitHub Release.
 | `sqlpysim` | `mssql-python` | 1.15.0 | `sqlpysim/requirements.txt`; bundles its own ODBC Driver 18 build |
 | sqlsim Studio | `Microsoft.Data.SqlClient` | 7.1.0 | Compiled into Studio; used only for Query Store collection |
 
+### 1.1.0 candidate versions
+
+The `1.1.0` branch pins these candidates for the
+[1.1.0 release plan](RELEASE-PLAN-1.1.0.md). They are not validated baselines.
+`.github/driver-versions.json` and the Current Baseline table stay at the 1.0.0
+versions until the live validation below passes. The release workflow reads
+the Studio `Microsoft.Data.SqlClient` version directly from
+`sqlsimstudio/server/SqlsimStudio.csproj`, so finish the Studio live checks
+before tagging 1.1.0.
+
+| Tool | Driver | Candidate | Status on 2026-11-23 (Windows x64) |
+| --- | --- | --- | --- |
+| `sqlsim` Windows and Ubuntu | Microsoft ODBC Driver 18 for SQL Server | 18.7.1.1, unchanged | Still the latest on winget, `packages.microsoft.com`, and Homebrew. Windows x64 and ARM64 builds passed. Live revalidation is pending. |
+| `sqlpysim` | `mssql-python` | 1.18.0, with `mssql-python-odbc` 18.6.2.2 and `mssql-python-rs` 0.5.0 | Python 3.13.17: unit tests 21/21, `pip-audit` and `bandit` clean, and `-h` / `--version` passed. The default native provider is `msodbcsql18`; sqlpysim does not select a provider. Live suites are pending. |
+| sqlsim Studio | `Microsoft.Data.SqlClient` | 7.1.2 | Build, startup smoke, and offline suite passed (75/75; 4 live-only tests skipped). The transitive NuGet audit reported no vulnerable packages. `System.Security.Cryptography.Pkcs` resolves to 9.0.21, which patches GHSA-846f-f764-76mx and GHSA-2fmv-rv2c-59x7. Live Query Store checks are pending. |
+
 ### sqlsim (C++ / ODBC)
 
 - Preferred driver family: Microsoft ODBC Driver 18 for SQL Server (`msodbcsql18`).
@@ -34,8 +50,8 @@ release workflow writes them into every draft GitHub Release.
 ### sqlpysim (Python / mssql-python)
 
 - Driver package: `mssql-python`.
-- Latest package observed at update time: 1.15.0 (PyPI, queried 2026-09-18).
-- Tested dependency pin in `sqlpysim/requirements.txt`: `mssql-python==1.15.0`.
+- Latest package observed at update time: 1.18.0 (PyPI, queried 2026-11-23).
+- Last validated dependency pin: `mssql-python==1.15.0` (1.0.0). The `1.1.0` branch pins the 1.18.0 candidate in `sqlpysim/requirements.txt` and `sqlpysim/setup.py`.
 - Recommended for release validation: latest available 1.x at release time.
 - Public Preview platforms match sqlsim: Windows x64 and ARM64, plus Ubuntu 24.04 and 26.04 LTS x64. Windows ARM64 requires Python 3.11 or later. macOS ARM64 is Private Preview for invited customers and testers helping validate the `mssql-python` wheel, native dependencies, authentication, and live SQL behavior. Linux ARM64 and musl wheels remain untested and unsupported.
 - Windows integrated-auth validation on SQL Server 17.0.4085.5 passed on 2026-10-12: full suite 92/92 with `mssql-python` 1.15.0.
@@ -47,7 +63,7 @@ release workflow writes them into every draft GitHub Release.
 ### sqlsim Studio
 
 - Studio runs workloads through the `sqlsim` and `sqlpysim` engines above, so their driver policy applies to workload execution.
-- Studio uses `Microsoft.Data.SqlClient` 7.1.0 only to collect Query Store statistics. It is compiled into the self-contained Studio executable; users do not install it.
+- Studio uses `Microsoft.Data.SqlClient` only to collect Query Store statistics: 7.1.0 in 1.0.0, and the 7.1.2 candidate on the `1.1.0` branch. It is compiled into the self-contained Studio executable; users do not install it.
 - The Windows x64 Studio full GUI suite passed 91/91 on 2026-10-12 against SQL Server 17.0.4085.5.
 - `Microsoft.Data.SqlClient` updates are taken by rebuilding Studio and rerunning its full suite; they ship only in a new Studio release.
 

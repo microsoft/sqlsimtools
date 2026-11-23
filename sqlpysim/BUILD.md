@@ -58,7 +58,7 @@ python --version
 
 The mssql-python driver is Microsoft's native Python driver for SQL Server. Its wheels include the native connectivity layer, so no separately installed ODBC driver is required.
 
-The current tested pin is `mssql-python==1.15.0`.
+The current tested pin is `mssql-python==1.18.0`.
 For ongoing policy and cadence, see [../DRIVER-COMPATIBILITY.md](../DRIVER-COMPATIBILITY.md).
 
 **Install:**

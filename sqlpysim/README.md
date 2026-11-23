@@ -61,7 +61,7 @@ pip install mssql-python
 .\smoke-test.ps1
 ```
 
-**Prerequisites:** Python 3.10+ and the mssql-python driver (tested pin `==1.15.0`)
+**Prerequisites:** Python 3.10+ and the mssql-python driver (tested pin `==1.18.0`)
 
 Driver support policy and cadence are documented at [../DRIVER-COMPATIBILITY.md](../DRIVER-COMPATIBILITY.md).
 

@@ -20,20 +20,54 @@ and ship date are still open.
 
 - **Native sqlsim (host ODBC Driver 18):** The
   [November 16 monitor run](https://github.com/microsoft/sqlsimtools/issues/42#issuecomment-6918091442)
-  reported 18.7.1.1 on Windows, Ubuntu, and macOS. That matches the tracked
-  versions, so the change-triggered smoke jobs were skipped. Revalidate the
-  host driver; there is nothing to bundle or bump unless a newer stable 18.x
-  is available. macOS validation remains Private Preview.
-- **sqlpysim (`mssql-python`):** The current pin is 1.15.0; the monitor's
-  1.17.0 candidate passed offline smoke. Test the candidate wheel (which
-  supplies its own driver) independently of host ODBC. If accepted, update
-  both `requirements.txt` and `setup.py`.
-- **Studio (`Microsoft.Data.SqlClient`):** Apply #40 independently. An
-  unrelated Python or ODBC regression should not hold up the security fix. A
-  preliminary local restore with 7.1.2 resolved
-  `System.Security.Cryptography.Pkcs` 9.0.21, and the transitive vulnerability
-  audit reported no vulnerable packages. The Studio build, packaged checks, and
-  live Query Store checks have not run yet.
+  reported 18.7.1.1 on Windows, Ubuntu, and macOS. A recheck on 2026-11-23
+  found the same version, which matches the tracked baseline. There is nothing
+  to bundle or bump unless a newer stable 18.x ships; revalidate the host
+  driver against the 1.1 build. macOS validation remains Private Preview.
+- **sqlpysim (`mssql-python`):** The candidate is now **1.18.0**, the latest
+  stable on PyPI (2026-11-17), which replaces the monitor's earlier 1.17.0
+  suggestion. It installs `mssql-python-odbc` 18.6.2.2 and `mssql-python-rs`
+  0.5.0. The 1.16–1.18 release notes show no breaking change on sqlpysim's
+  path: `msodbcsql18` remains the default native provider, and sqlpysim never
+  selects the opt-in `mssql-odbc` provider. The `1.1.0` branch pins 1.18.0 in
+  `requirements.txt` and `setup.py`. Test the wheel, which supplies its own
+  driver, independently of host ODBC.
+- **Studio (`Microsoft.Data.SqlClient`):** Applied **7.1.2** for #40,
+  independently of the other drivers, so an unrelated Python or ODBC
+  regression does not hold up the security fix. The build resolves
+  `System.Security.Cryptography.Pkcs` 9.0.21, which patches both advisories.
+
+### Driver validation status
+
+Branch `1.1.0`, Windows x64, 2026-11-23:
+
+- [x] sqlsim `build.ps1 -Clean` for x64 and ARM64.
+- [x] Studio `build.ps1 -Runtime win-x64`, startup smoke, and offline suite
+  (75/75; 4 live-only tests skipped).
+- [x] Studio transitive NuGet vulnerability audit: no vulnerable packages.
+- [x] sqlpysim with 1.18.0 on Python 3.13.17: unit tests 21/21, CI
+  dependency and source audit (`pip-audit`, `bandit`) clean, and `-h` /
+  `--version` passed.
+- [x] sqlpysim live-smoke tests that need no connection passed. The tests
+  that need a connection could not run: the local SQL Server instance timed
+  out on every Windows-integrated login for every client, including native
+  sqlsim on host ODBC and sqlpysim on 1.15.0. The cause is the environment,
+  not the candidate drivers.
+- [ ] Live Windows: sqlsim smoke and full suite; sqlpysim smoke and full
+  suite; Studio smoke and full suite, including a Query Store before/after
+  capture on an authorized test database.
+- [ ] sqlpysim under 1.18.0: confirm the smoke test's
+  `Application name: MSSQL-Python` check still matches `APP_NAME()`.
+- [ ] Ubuntu x64 and Windows ARM64 sqlpysim suites.
+- [ ] Azure SQL Database with access-token and Microsoft Entra authentication.
+- [ ] After the live gates pass, update `.github/driver-versions.json`, the
+  DRIVER-COMPATIBILITY.md baseline, and RELEASE-NOTES.md.
+
+**Feature candidate, not yet in scope:** `mssql-python` 1.18.0 accepts `APP`
+(`Application Name`) in the connection string, and the server sees a custom
+name as `MSSQL-Python|<name>`. sqlpysim could stop rejecting `-app`. That would
+be a user-visible change, so triage it like the other candidate issues rather
+than folding it into the driver update.
 
 At release-candidate selection, review upstream release notes and freeze exact
 stable versions. Follow the

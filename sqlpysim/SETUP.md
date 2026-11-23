@@ -35,7 +35,7 @@ You need access to one of the following:
 
 ### 4. Dependency Baseline
 
-Use `mssql-python==1.15.0` for development and validation.
+Use `mssql-python==1.18.0` for development and validation.
 For ongoing policy and cadence, see [../DRIVER-COMPATIBILITY.md](../DRIVER-COMPATIBILITY.md).
 
 ## VS Code Extensions
