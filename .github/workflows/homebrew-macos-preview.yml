@@ -2,12 +2,6 @@ name: Homebrew macOS unsupported preview
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - preview/homebrew-macos-bottles-20261130
-    paths:
-      - .github/workflows/homebrew-macos-preview.yml
-      - release/homebrew/**
 
 permissions:
   contents: read
@@ -84,6 +78,15 @@ jobs:
             --root-url="https://github.com/microsoft/sqlsimtools/releases/download/$PREVIEW_TAG" \
             microsoft/sqlsimtools-preview/sqlsimtools-preview
           brew bottle --merge --write --no-commit ./*.bottle.json
+          ruby -rjson -e '
+            Dir["*.bottle.json"].each do |path|
+              JSON.parse(File.read(path)).each_value do |formula|
+                formula.fetch("bottle").fetch("tags").each_value do |tag|
+                  File.rename(tag.fetch("local_filename"), tag.fetch("filename"))
+                end
+              end
+            end
+          '
           cp "$(brew --repository microsoft/sqlsimtools-preview)/Formula/sqlsimtools-preview.rb" .
           cp "$GITHUB_WORKSPACE/release/homebrew/README.md" HOMEBREW-PREVIEW.md
           cp "$RUNNER_TEMP/kit/BUILD-INFO.txt" BUILD-INFO.txt

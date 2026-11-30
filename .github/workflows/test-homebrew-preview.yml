@@ -1,0 +1,53 @@
+name: Test public Homebrew preview installation
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - preview/homebrew-macos-bottles-20261130
+    paths:
+      - .github/workflows/test-homebrew-preview.yml
+
+permissions:
+  contents: read
+
+jobs:
+  public-install:
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_ANALYTICS: '1'
+    steps:
+      - name: Install using the public tester instructions
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          test "$(brew --prefix)" = /opt/homebrew
+          brew tap-new --no-git microsoft/sqlsimtools-preview
+          curl --fail --location \
+            https://github.com/microsoft/sqlsimtools/releases/download/homebrew-macos-preview-20261130.1/sqlsimtools-preview.rb \
+            --output "$(brew --repository microsoft/sqlsimtools-preview)/Formula/sqlsimtools-preview.rb"
+          brew trust microsoft/sqlsimtools-preview
+          brew install --force-bottle microsoft/sqlsimtools-preview/sqlsimtools-preview
+          brew test microsoft/sqlsimtools-preview/sqlsimtools-preview
+          brew info --json=v2 sqlsimtools-preview > "$RUNNER_TEMP/receipt.json"
+          ruby -rjson -e '
+            installed = JSON.parse(File.read(ARGV[0])).fetch("formulae").first.fetch("installed")
+            abort "Not installed from a bottle" unless installed.one? && installed.first.fetch("poured_from_bottle")
+          ' "$RUNNER_TEMP/receipt.json"
+      - name: Validate installed Studio and both engine paths
+        shell: pwsh
+        run: |
+          $root = Join-Path (& brew --prefix sqlsimtools-preview) 'libexec'
+          & (Join-Path $root 'sqlsimstudio/smoke-test.ps1') `
+            -SkipBuild -StartupOnly -StudioExecutable '/opt/homebrew/bin/sqlsimstudio'
+          if ($LASTEXITCODE -ne 0) { throw 'Publicly installed Studio startup smoke test failed.' }
+          & (Join-Path $root '.venv/bin/python') -c 'import mssql_python; print(mssql_python.__file__)'
+          if ($LASTEXITCODE -ne 0) { throw 'Publicly installed Python driver import failed.' }
+      - name: Uninstall and reinstall from the public bottle
+        run: |
+          set -euo pipefail
+          brew uninstall sqlsimtools-preview
+          brew install --force-bottle microsoft/sqlsimtools-preview/sqlsimtools-preview
+          brew test microsoft/sqlsimtools-preview/sqlsimtools-preview
