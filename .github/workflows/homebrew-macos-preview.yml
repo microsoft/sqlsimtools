@@ -70,6 +70,7 @@ jobs:
             File.write(ARGV[1], text)
           ' release/homebrew/sqlsimtools-preview.rb.in "$formula"
           ruby -c "$formula"
+          brew trust microsoft/sqlsimtools-preview
           cache="$(brew --cache --build-from-source microsoft/sqlsimtools-preview/sqlsimtools-preview)"
           mkdir -p "$(dirname "$cache")"
           cp "$SOURCE_ARCHIVE" "$cache"
@@ -111,6 +112,7 @@ jobs:
           brew tap-new --no-git microsoft/sqlsimtools-preview
           cp "$RUNNER_TEMP/candidate/sqlsimtools-preview.rb" \
             "$(brew --repository microsoft/sqlsimtools-preview)/Formula/sqlsimtools-preview.rb"
+          brew trust microsoft/sqlsimtools-preview
           cache="$(brew --cache --force-bottle microsoft/sqlsimtools-preview/sqlsimtools-preview)"
           mkdir -p "$(dirname "$cache")"
           cp "$RUNNER_TEMP/candidate/"*.bottle.tar.gz "$cache"
