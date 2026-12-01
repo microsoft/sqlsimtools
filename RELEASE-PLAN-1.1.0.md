@@ -3,20 +3,108 @@
 **Status: draft.** Starting point:
 [v1.0.0](https://github.com/microsoft/sqlsimtools/releases/tag/v1.0.0).
 Target a backward-compatible minor release. Review all three SQL client drivers
-for 1.1; the Studio dependency fix is required. The user-facing feature scope
-and ship date are still open.
+for 1.1; the Studio dependency fix is required. SQL Server 2025 is the fully
+validated on-premises target. The user-facing feature scope and ship date are
+still open.
 
 ## Scope decisions
 
 | Status | Work | Decision |
 | --- | --- | --- |
+| Include | [#49: Whole-run cancellation deadline](https://github.com/microsoft/sqlsimtools/issues/49) | Add opt-in `-maxruntime <seconds>` to sqlsim and sqlpysim for query, file, mixed-workload, and connection-test runs. Preserve graceful JSON `duration_seconds` and per-query `-t`. Requires Python driver 1.19.0; native replay explicitly rejects the new flag. |
 | Include | [#40: Studio NuGet advisories](https://github.com/microsoft/sqlsimtools/issues/40) | Upgrade `Microsoft.Data.SqlClient` from 7.1.0 to 7.1.2 (or a later reviewed stable patch). Verify that the shipped Studio build resolves a version of `System.Security.Cryptography.Pkcs` patched for both advisories. Update the driver compatibility doc and Studio notices. |
 | Include | [#42: ODBC and Python drivers](https://github.com/microsoft/sqlsimtools/issues/42) | Review stable updates within the supported driver families. Adopt those that pass the release checks below; keep the last validated version and record the reason if a candidate regresses. |
+| Include | [SQL Server support policy](#sql-server-support-policy) | Fully test and validate on SQL Server 2025. Earlier versions are expected to work but are not fully tested; users report problems as issues. Update the general support statements to match. |
+| Include | [On-demand live validation](#on-demand-live-validation) | Add a manually started GitHub Actions workflow and a repository skill so live suites no longer depend on the maintainer's machines. Build it one platform at a time, starting with Ubuntu x64 against SQL Server 2025. |
 | Already on main | [Changes since v1.0.0](https://github.com/microsoft/sqlsimtools/compare/v1.0.0...main) | Account for packaging and CI changes when testing. The [macOS tester kits](https://github.com/microsoft/sqlsimtools/pull/44) and [Ubuntu / Windows ARM64 Studio kits](https://github.com/microsoft/sqlsimtools/pull/45) remain Private Preview. Their availability is not a public platform launch. |
+| Release gate | [macOS Homebrew tester feedback](https://github.com/microsoft/sqlsimtools/issues/25#issuecomment-7295797251) | Receive and review real-Mac feedback on the three-tool Homebrew preview before launching 1.1.0. Resolve reported installation/launch blockers and retest fixes; green CI alone does not satisfy this gate. |
 | Decide during triage | [#39 replay timing and ordering](https://github.com/microsoft/sqlsimtools/issues/39), then [#36 parser evaluation](https://github.com/microsoft/sqlsimtools/issues/36), [#35 XEL ordering](https://github.com/microsoft/sqlsimtools/issues/35), [#34 path length](https://github.com/microsoft/sqlsimtools/issues/34), [#33 threaded output](https://github.com/microsoft/sqlsimtools/issues/33) | Review one at a time. For each, name the observable change and how to test it before putting it in 1.1. Treat #35's conversion-order question separately from #39's replay feature. |
-| Deferred | [#46 executable signing](https://github.com/microsoft/sqlsimtools/issues/46), [#47 T-SQL testing idea](https://github.com/microsoft/sqlsimtools/issues/47) | Keep prior decisions. Neither is a prerequisite for shipping 1.1. |
+| Deferred | [#47 T-SQL testing idea](https://github.com/microsoft/sqlsimtools/issues/47) | Keep the prior decision; not a prerequisite for shipping 1.1. |
 
 ## Driver decisions for 1.1
+
+**2026-11-30 update for #49:** the Python candidate is now **1.19.0**
+(released 2026-11-27). Its public synchronous `Cursor.cancel()` API is
+required for `-maxruntime`; 1.18.0 has no such API. The pins in
+`requirements.txt` and `setup.py` now select 1.19.0. All 1.18.0 test results
+below remain historical evidence, not validation of 1.19.0.
+Re-run driver compatibility suites before accepting this candidate.
+
+### Maximum-runtime feature contract
+
+- Integer seconds, 1-86400; disabled unless supplied. Starts before worker
+  connections and ramp-up. Natural completion or graceful JSON duration can
+  end a run earlier.
+- Deadline stops new work, interrupts ramp/think/retry waits where managed
+  by the engine, and requests statement cancellation. Login and native
+  driver-managed retries remain subject to `-l`; cancellation and cleanup
+  have no exact response-time guarantee.
+- Deadline completion exits 0 unless another error occurred. Final JSON
+  adds `configuration.max_runtime_seconds`, `stop_reason`, and
+  `cancelled_executions`; completed stream events add the latter two.
+  Started events include `max_runtime_seconds`. Normal/verbose text
+  configuration (including `-o`) and saved-result execution reports show
+  the limit; report comparisons guard against different limits.
+  Intentional cancellation is not a successful execution or a SQL error.
+- Studio exposes an optional maximum-runtime field for both engines, saves
+  and loads the limit, forwards it to the CLI, and shows a stopwatch countdown
+  with live telemetry. The visual timer does not enforce cancellation.
+  Native replay remains unsupported.
+- New Python unit coverage and matching PowerShell/Bash live suite checks
+  accompany the change. Cross-platform/live driver validation remains a
+  release gate. Version stamping remains part of release-candidate selection.
+
+#### Feature validation, 2026-11-30
+
+- [x] sqlsim builds for Windows x64 and ARM64. ARM64 is cross-compiled,
+  not executed on this x64 host.
+- [x] SQL Server 2025 Windows x64 native smoke: 48/48; full suite:
+  248/248, with the two 1024-connection scale checks excluded by
+  `-SkipScale` on the shared machine.
+- [x] Focused native checks: prepared execution, cancellation during result
+  processing, SQL file and mixed workloads, ramp/think delays, early natural
+  completion, independent query timeout, retention of prior SQL errors,
+  graceful JSON duration, combined NDJSON/final JSON, and invalid inputs.
+  Active 10-second queries stopped in roughly 1.05 seconds with a
+  one-second limit.
+- [x] Python unit tests: 31/31, including simulated execute/fetch/next-result
+  cancellation, retry-delay interruption, cursor cleanup, JSON opt-in fields,
+  successful bounded completion of the simulator's stream lifecycle, help
+  details, and normal/verbose stdout/file configuration output.
+  These tests do not establish native 1.19.0 driver compatibility.
+- [x] Report tests: 9/9, including maximum-runtime display and comparison
+  guardrails.
+- [x] Studio Windows x64 build and packaged live smoke pass. Full suite:
+  99/99, including both engines cancelling two active ten-second queries
+  under a one-second limit with live and final telemetry. The Python driver
+  is the isolated source-built 1.19.0 described below, not a published wheel.
+  GUI/configuration tests: 29/29, including stopwatch start, paused-tab
+  countdown, early completion, deadline status, replay rejection, and Python
+  live/workload configuration round-trips. The configuration loader now
+  accepts the Python live/workload capabilities already supported by Studio.
+- [x] Updated PowerShell/Bash suite inventories match; script syntax,
+  plugin synchronization/validation, and whitespace checks pass.
+- [x] Source-built sqlpysim driver validation on Windows x64: built
+  Microsoft's official `v1.19.0` tag
+  (`5eb50e155a8e3968d61dce9f23738f74cf64df5d`) using its native build script
+  and installed it in an isolated Python 3.13.17 environment. `pip check`
+  and driver import/cancellation API checks pass. SQL Server 2025 live
+  smoke: 53/53; full suite: 94/94; unit tests: 31/31.
+  Two active ten-second queries were cancelled at a one-second limit:
+  reported runtime 1.008 seconds, `cancelled_executions: 2`,
+  `stop_reason: maxruntime`, `success: true`, exit 0.
+  Focused live checks also pass for SQL-file cancellation after an initial
+  result set, a two-group workload with `duration_seconds: 60` stopped by
+  `-maxruntime 1`, consistent started/completed stream and final JSON
+  output, and natural completion before the deadline.
+- [ ] Published 1.19.0 wheel validation remains pending. The configured
+  package feed offers versions only through 1.18.0, and secure PyPI wheel
+  downloads still fail TLS negotiation. The source-built wheel is not the
+  published artifact. No TLS checks were disabled, and no global Python
+  environment was changed.
+- [ ] Ubuntu, Windows ARM64 execution, and Azure validation.
+
+### Prior driver review and validation history
 
 - **Native sqlsim (host ODBC Driver 18):** The
   [November 16 monitor run](https://github.com/microsoft/sqlsimtools/issues/42#issuecomment-6918091442)
@@ -24,44 +112,80 @@ and ship date are still open.
   found the same version, which matches the tracked baseline. There is nothing
   to bundle or bump unless a newer stable 18.x ships; revalidate the host
   driver against the 1.1 build. macOS validation remains Private Preview.
-- **sqlpysim (`mssql-python`):** The candidate is now **1.18.0**, the latest
-  stable on PyPI (2026-11-17), which replaces the monitor's earlier 1.17.0
+- **sqlpysim (`mssql-python`), prior 2026-11-23 review:** The candidate at that
+  time was **1.18.0**, then the latest stable on PyPI (2026-11-17), replacing the monitor's earlier 1.17.0
   suggestion. It installs `mssql-python-odbc` 18.6.2.2 and `mssql-python-rs`
   0.5.0. The 1.16–1.18 release notes show no breaking change on sqlpysim's
   path: `msodbcsql18` remains the default native provider, and sqlpysim never
-  selects the opt-in `mssql-odbc` provider. The `1.1.0` branch pins 1.18.0 in
-  `requirements.txt` and `setup.py`. Test the wheel, which supplies its own
+  selects the opt-in `mssql-odbc` provider. The branch subsequently moved
+  to 1.19.0 for #49, as recorded above. Test the wheel, which supplies its own
   driver, independently of host ODBC.
 - **Studio (`Microsoft.Data.SqlClient`):** Applied **7.1.2** for #40,
   independently of the other drivers, so an unrelated Python or ODBC
-  regression does not hold up the security fix. The build resolves
-  `System.Security.Cryptography.Pkcs` 9.0.21, which patches both advisories.
+  regression does not hold up the security fix. Restore resolves
+  `System.Security.Cryptography.Pkcs` 9.0.21; the Windows x64 self-contained
+  executable bundles 10.0.15 from the ASP.NET runtime pack instead. Both
+  versions patch the two advisories (the patched 10.x floor is 10.0.13).
 
 ### Driver validation status
 
-Branch `1.1.0`, Windows x64, 2026-11-23:
+Branch `1.1.0`, Windows x64, 2026-11-23. The SQL target was the local
+SQL Server 2025 (17.0.5065.9) Developer Edition (`bwhpomen`), using Windows
+integrated authentication. The ODBC driver was 18.7.1.1. Tests used `tempdb`,
+except the Studio Query Store check, which used AdventureWorks with Query Store
+already enabled.
 
 - [x] sqlsim `build.ps1 -Clean` for x64 and ARM64.
 - [x] Studio `build.ps1 -Runtime win-x64`, startup smoke, and offline suite
   (75/75; 4 live-only tests skipped).
 - [x] Studio transitive NuGet vulnerability audit: no vulnerable packages.
+- [x] Inspect the published Studio single-file bundle, not just restore
+  metadata: embedded SqlClient is 7.1.2 and Pkcs is 10.0.15. Their SHA-256
+  hashes match the NuGet/runtime-pack assemblies and publish output.
+  Packaged sqlsim matches the rebuilt x64 executable; packaged sqlpysim
+  source and requirements match the branch.
 - [x] sqlpysim with 1.18.0 on Python 3.13.17: unit tests 21/21, CI
   dependency and source audit (`pip-audit`, `bandit`) clean, and `-h` /
   `--version` passed.
-- [x] sqlpysim live-smoke tests that need no connection passed. The tests
-  that need a connection could not run: the local SQL Server instance timed
-  out on every Windows-integrated login for every client, including native
-  sqlsim on host ODBC and sqlpysim on 1.15.0. The cause is the environment,
-  not the candidate drivers.
-- [ ] Live Windows: sqlsim smoke and full suite; sqlpysim smoke and full
-  suite; Studio smoke and full suite, including a Query Store before/after
-  capture on an authorized test database.
-- [ ] sqlpysim under 1.18.0: confirm the smoke test's
-  `Application name: MSSQL-Python` check still matches `APP_NAME()`.
-- [ ] Ubuntu x64 and Windows ARM64 sqlpysim suites.
-- [ ] Azure SQL Database with access-token and Microsoft Entra authentication.
+- The initial live attempt timed out during Windows-integrated login for
+  sqlsim and sqlpysim 1.15.0. A later direct query on the explicit TCP route
+  and the live candidate suites below succeeded. The cause of the earlier
+  timeout remains unknown.
+- [x] Retried a direct query on 2026-11-23 using `tcp:localhost,1433`:
+  Windows-integrated login and query succeeded in 91 ms. This confirms the
+  earlier timeout is not currently reproducible on that explicit TCP route;
+  its cause is unknown.
+- [x] Live Windows sqlsim smoke: 48/48. Full suite: 247/247 passed; the two
+  1024-thread scale tests were deliberately skipped with `-SkipScale`.
+- [x] Live Windows sqlpysim 1.18.0 smoke: 53/53. Full suite: 93/93.
+  `Application name: MSSQL-Python` matched `APP_NAME()`.
+- [x] Packaged Studio live smoke and full suite: 91/91. The smoke included
+  sqlsim and sqlpysim workloads and captured a Query Store before/after
+  aggregate delta on AdventureWorks using bundled SqlClient 7.1.2.
+- [ ] Ubuntu x64 sqlsim and sqlpysim suites against SQL Server 2025, using
+  the on-demand workflow (rollout step 1).
+- [ ] Windows ARM64 sqlpysim suites against a remote SQL Server 2025 or Azure
+  SQL Database target.
+- [ ] Release matrix against SQL Server 2025 and Azure SQL Database, including
+  the supported access-token, Microsoft Entra, and SQL authentication modes.
+  The Windows x64 integrated-authentication runs above already used
+  SQL Server 2025.
 - [ ] After the live gates pass, update `.github/driver-versions.json`, the
   DRIVER-COMPATIBILITY.md baseline, and RELEASE-NOTES.md.
+
+The recovered build logs report successful clean sqlsim builds for both
+architectures and a successful Studio publish. The corresponding artifacts
+were checked on 2026-11-23:
+
+| Artifact | Build timestamp (UTC) | SHA-256 |
+| --- | --- | --- |
+| `sqlsim/build/x64/Release/sqlsim.exe` | 2026-11-23 16:14:16 | `18711DB7CA83D925E22CA808FE494A6F5EA181F1825FCA3256E0A494097C988D` |
+| `sqlsim/build/ARM64/Release/sqlsim.exe` | 2026-11-23 16:14:46 | `2F073A4CAA97EB37280EDBB9B10B4226918D5AB619DCDEB38193F506298DC269` |
+| `sqlsimstudio/build/win-x64/sqlsimstudio.exe` | 2026-11-23 16:15:27 | `6267DE8136AC027477D03052B624218CD2297FC374390D57A3D116CACDE36228` |
+
+PE headers confirm x64 and ARM64 respectively; ARM64 was cross-compiled, not
+executed on this x64 host. Application version strings remain 1.0.0 until the
+release version bump below.
 
 **Feature candidate, not yet in scope:** `mssql-python` 1.18.0 accepts `APP`
 (`Application Name`) in the connection string, and the server sees a custom
@@ -71,13 +195,185 @@ than folding it into the driver update.
 
 At release-candidate selection, review upstream release notes and freeze exact
 stable versions. Follow the
-[existing release matrix](DRIVER-COMPATIBILITY.md#validation-matrix-for-releases):
-run the supported authentication and query checks on Windows and Ubuntu against
-SQL Server and Azure SQL Database. Compare a representative workload with the
+[release matrix](DRIVER-COMPATIBILITY.md#validation-matrix-for-releases),
+updated to SQL Server 2025 under the support policy below: run the supported
+authentication and query checks on Windows and Ubuntu against SQL Server 2025
+and Azure SQL Database. Compare a representative workload with the
 same database, client, query, and concurrency, changing only the driver.
 Record versions, results, and any decision not to upgrade in #42. Update
 tracked baselines, compatibility documentation, and release notes only after
 validation. A later non-security driver release does not restart the cycle.
+
+## SQL Server support policy
+
+Starting with 1.1.0, the public support statement is:
+
+> sqlsimtools is fully tested and validated on SQL Server 2025. Earlier
+> versions of SQL Server are expected to work, but they are not fully tested
+> and verified. If you encounter a problem with an earlier version, please
+> [file an issue](https://github.com/microsoft/sqlsimtools/issues/new/choose).
+
+- Azure SQL Database remains a validated target. This decision does not change
+  the Azure SQL Managed Instance or SQL database in Microsoft Fabric
+  statements.
+- Release validation, including the on-demand runners, targets SQL Server 2025.
+  Earlier versions are not part of any release gate.
+- Keep feature-specific minimums. For example, `-N s` (TDS 8.0 strict
+  encryption) and Microsoft Entra authentication still need SQL Server 2022 or
+  later. Those describe server capabilities, not test coverage.
+- Keep SQL Server 2019 and 2022 in the bug-report and Private Preview
+  issue-template dropdowns so users can report problems with them.
+
+Statements to update for 1.1.0:
+
+| File | Current claim | Change |
+| --- | --- | --- |
+| `README.md`, `PROJECT-GUIDE.md`, `FAQ.md`, `BACKLOG.md` | Targets SQL Server 2019, 2022, and 2025 | Use the policy statement. |
+| `sqlsim/sqlsim.md` | Lists supported versions from SQL Server 2005 through 2025 | Replace the list with the policy statement. This manual ships in release archives. |
+| `DRIVER-COMPATIBILITY.md` | The release matrix names SQL Server 2022 | Name SQL Server 2025. |
+| `.github/copilot-instructions.md` | All tools target SQL Server 2019, 2022, and 2025 | Use the policy statement. |
+| `sqlsimstudio/examples/adventureworkslt/README.md` | Requires SQL Server 2019 or later | Name SQL Server 2025 as validated; earlier versions are expected to work. |
+| `sqlpysim/sqlpysim.md`, `sqlpysim/examples/github-actions-ci/README.md` | Container examples use `mssql/server:2022-latest` | Use `mssql/server:2025-latest`. |
+
+## On-demand live validation
+
+**Goal:** run the live test suites on GitHub-hosted runners whenever the
+maintainer asks, such as before a release, instead of relying on manual runs on
+the maintainer's own Windows, Ubuntu, macOS, and Azure environments.
+
+- **Trigger:** one workflow, proposed as
+  `.github/workflows/live-validation.yml`, started only by
+  `workflow_dispatch`. It has no pull request, push, or schedule trigger, and
+  existing CI does not change.
+- **Inputs:** platform, tool (`sqlsim`, `sqlpysim`, Studio, or all), suite
+  (`smoke` or `full`), and the branch or tag to test. A setup job turns the
+  inputs into a matrix, so a single-platform request runs only that platform.
+- **Jobs:** each job builds from the requested ref and runs the tools' existing
+  smoke and full suites unchanged. It uploads the suite logs as artifacts and
+  writes the tested commit, SQL Server version, driver versions, and pass/fail
+  counts to the run summary. The PowerShell suites can also write a results
+  file with `-OutputFile`; the Bash suites print results only, so Linux jobs
+  report from the logs.
+- **Skill:** a repository skill, proposed as `sqlsimtools-live-test`, maps
+  requests such as "run the entire test" or "run Windows x64 only" to workflow
+  inputs. It starts the run, watches it, and reports the results. Like
+  `sqlsimtools-build` and `sqlsimtools-release`, it is for maintainers and
+  does not ship.
+- **Scale tests:** the two 1024-thread sqlsim tests run `SELECT 1` once per
+  thread over 1024 connections, so they stress logins and SQL Server workers
+  rather than client CPU. The initial assumption that a 60-second login timeout
+  would make them pass against a co-located SQL Server container was disproved:
+  the Ubuntu hosted run failed with pre-login `08001` errors (`0x2746`) because
+  the server was too busy during the connection storm. A 180-second timeout did
+  not fix it; see [run 45308943683](https://github.com/microsoft/sqlsimtools/actions/runs/45308943683).
+  Keep the tests enabled and the failures visible. The standard hosted runner
+  plus its co-located container is not yet a validated target for 1024
+  simultaneous connections; the full-run gate needs a larger/dedicated SQL
+  Server target, or an explicit decision to leave this scale coverage out.
+  Azure SQL jobs pass `-SkipScale` unless the database allows at least 1024
+  concurrent logins and workers. For example, General Purpose serverless with a
+  10-vCore maximum allows 750 of each.
+- **Cost:** the repository is public, so standard GitHub-hosted runners are
+  free and unlimited, including Windows ARM64, Ubuntu ARM64, and macOS. The
+  workflow uses no larger runners, which are always billed. Steps 1 and 2 use
+  the free SQL Server 2025 Developer edition and cost nothing. Steps 3 and 5
+  use an Azure SQL Database free tier database set to pause at its monthly
+  limit of 100,000 vCore seconds, so they cost nothing either. If a month's
+  allowance runs out, the database stays paused and those jobs fail until the
+  next month. Step 4 remains in scope; the maintainer accepts its Azure costs.
+  Deallocating the VM stops compute charges, but attached disks and any
+  billable networking resources can continue to incur charges. Clean up
+  ephemeral resources when they are no longer needed. The standard hosted
+  runner is free but has not passed the 1024-connection test; budget for a
+  larger/dedicated target separately if that coverage remains required.
+- **Bootstrap:** GitHub can start only workflows that exist on the default
+  branch. The workflow and skill therefore land on `main` in their own PR.
+  After that, they can test `1.1.0` or any other ref.
+
+Build it one platform at a time. Each step is done when it passes against
+`1.1.0` and the skill can start it by name.
+
+| Step | Client platform | SQL target | Authentication | Prerequisite |
+| --- | --- | --- | --- | --- |
+| 1 | Ubuntu x64 | SQL Server 2025 container on the runner | SQL authentication with a password generated for each run | None. Uses public runners and the public image, with no repository secrets. |
+| 2 | Windows x64 | SQL Server 2025 installed on the runner | Windows integrated (`-E`) and SQL authentication | Confirm that an unattended install fits within the job time. This step also runs Studio's live suites; see below. |
+| 3 | Ubuntu x64 and Windows x64 | Azure SQL Database free tier | Access token through GitHub OIDC federation, and SQL authentication | An Azure subscription, a free tier database that pauses at its monthly limit, an Entra app or user-assigned managed identity with a federated credential for GitHub, and firewall access for runners. The database pauses after 15 idle minutes, so the first login can be slow; warm up with a retry. |
+| 4 | Azure VM with a managed identity (Windows x64, Ubuntu x64, or both) | Azure SQL Database | Managed identity (`-A ActiveDirectoryMsi`), system-assigned and user-assigned | Step 3, a VM, and a database user for each identity. Choose between an ephemeral self-hosted runner on the VM, restricted to this workflow, and a hosted job that starts the VM, runs the suites through Run Command, and deallocates it. |
+| 5 | Windows ARM64, Ubuntu ARM64, macOS ARM64 | Azure SQL Database | Access token | Step 3. macOS runners cannot run Docker, and a supported ARM64 SQL Server image is not confirmed. macOS stays Private Preview. |
+| 6 | Release gate | All built steps | All built steps | Require a green full run on the release-candidate commit before tagging. Update the `sqlsimtools-release` skill. |
+
+### Step 1: Ubuntu x64
+
+One pull request from `feat/live-validation`, branched from `main`:
+
+1. **Workflow.** Add `.github/workflows/live-validation.yml` with only an
+   Ubuntu x64 job on `ubuntu-24.04` and `contents: read` permission. The job:
+   - checks out the requested ref;
+   - generates an `sa` password, masks it in the log, and writes it to a file
+     readable only by the job;
+   - starts the pinned `mcr.microsoft.com/mssql/server:2025-CU11-ubuntu-24.04`
+     image as Developer edition and waits until `SELECT 1` succeeds;
+   - creates a test database;
+   - installs ODBC Driver 18 the same way as sqlsim CI, builds sqlsim with
+     `build-linux.sh`, and installs sqlpysim's requirements;
+   - runs the requested Bash suites with `--password-file`; the full sqlsim
+     suite includes the 1024-thread tests.
+
+   Pin a CU tag rather than `2025-latest`, so a passing run records exactly
+   which build it tested. Move to a newer CU deliberately.
+2. **Skill.** Add `.github/skills/sqlsimtools-live-test/SKILL.md`. It maps a
+   request to `gh workflow run live-validation.yml` inputs, watches the run,
+   downloads the logs, and reports pass/fail counts and the tested commit.
+3. **Documentation.** Add the workflow to the CI table in
+   `.github/copilot-instructions.md` and describe it in `BUILDING.md`.
+4. **Develop before merging.** Dispatch works only after the workflow is on
+   `main`. While the pull request is open, add a temporary `push` trigger
+   limited to `feat/live-validation`, and run the workflow from that branch.
+   Remove the trigger in the final commit, so `main` receives an on-demand-only
+   workflow that has already passed.
+5. **Done when.** After the merge, push `1.1.0` to `origin` and ask the skill
+   to "run Ubuntu x64 full" against `1.1.0`. A green run completes step 1 and
+   the Ubuntu x64 driver validation item above. The current run is not green:
+   smoke and sqlpysim suites pass, but the two 1024-thread sqlsim tests fail
+   against the co-located container. Do not count a run using `--skip-scale` as
+   full validation; resolve or explicitly rescope the scale target first.
+
+Windows x64 follows as the next pull request: it adds a job and a platform
+choice to the same workflow.
+
+**Studio:** existing CI already runs Studio's offline checks on every Studio
+change: startup and security smoke, the 75 offline validation tests, and the
+Playwright interface, configuration, and responsive-layout tests. Hosted
+runners have no SQL Server, so the live suites are manual today. Step 2 runs
+them against the runner's SQL Server 2025:
+
+- `smoke-test.ps1` with sqlsim and sqlpysim workloads, plus the Query Store
+  before/after check against a database the job creates with Query Store
+  enabled.
+- `full-test-suite.ps1` with all sections, including the live connection
+  failure, workload failure, and lifecycle tests.
+- `gui-smoke-test.ps1`, which drives the packaged Studio in a browser through
+  Playwright, including replay and Query Store. It uses Windows integrated
+  authentication only, which is another reason it belongs in step 2.
+
+These live suites are Windows-only today. Linux Studio is Private Preview, and
+its `smoke-test-linux.sh` checks startup only.
+
+**Why managed identity needs an Azure VM:** `-A ActiveDirectoryMsi` makes the
+ODBC driver request a token from the Azure Instance Metadata Service, a local
+endpoint that exists only on Azure resources (and, from ODBC Driver 18.3, on
+Azure Arc and Cloud Shell). GitHub-hosted runners are not Azure resources and
+have no such endpoint, so the login would wait until it timed out. A hosted
+runner can sign in as a managed identity through OIDC and pass the token with
+`-T`, but that tests the token path, not `ActiveDirectoryMsi`. GitHub warns
+that self-hosted runners in public repositories can run untrusted code. If step
+4 uses one, register it only for this maintainer-dispatched workflow and make
+it ephemeral.
+
+These checks stay manual: interactive Microsoft Entra (`-A`), Kerberos `-E` on
+Linux, and the human acceptance checklist in
+`sqlsimstudio/MANUAL-TEST.md`, which records screenshots and other evidence
+against AdventureWorksLT.
 
 ## From plan to release
 
@@ -94,9 +390,20 @@ validation. A later non-security driver release does not restart the cycle.
    disposition. An unavailable audit feed is not a clean audit.
 3. **Validate the complete candidate.** After scoped changes land, update the
    five in-tree version declarations and release notes. Dry-run `1.1.0-rc1`,
-   inspect all five public archives, and run the live tests relevant to the
-   accepted changes. Tag the same tested commit only after the checks pass. Do
-   not alter published 1.0.0 assets.
+   inspect all five public archives, run the on-demand live validation for
+   every platform built so far on the release-candidate commit, and complete
+   the manual checks it cannot cover. Tag the same tested commit only after the
+   checks pass. Do not alter published 1.0.0 assets.
+4. **Review Homebrew feedback before launch.** Wait for the tester's feedback
+   in [#25](https://github.com/microsoft/sqlsimtools/issues/25) on the
+   [unsupported Homebrew preview](https://github.com/microsoft/sqlsimtools/releases/tag/homebrew-macos-preview-20261130.1).
+   Record installation and macOS security-prompt behavior for sqlsim, sqlpysim,
+   and Studio, browser launch, and Studio detection of both engines; distinguish
+   any live-query results from offline checks. Resolve reported installation
+   or launch blockers and obtain retest feedback before tagging or publishing
+   1.1.0. The current preview uses 1.0.0 binaries, so its feedback does not
+   replace release-candidate validation. No reply or green CI is not acceptance,
+   and feedback does not itself promote macOS out of Private Preview.
 
 **When to reconsider 1.0.1:** no affected Studio call path has been confirmed.
 If new evidence shows exposure in the shipped app, or the 1.1 schedule slips
