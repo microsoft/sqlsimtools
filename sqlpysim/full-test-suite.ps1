@@ -430,6 +430,16 @@ Write-Host "========================================" -ForegroundColor Cyan
 Write-Host "ERROR HANDLING TESTS" -ForegroundColor Cyan
 Write-Host "========================================`n" -ForegroundColor Cyan
 
+Test-Command -Name "Maximum Runtime Cancellation" -Description "Cancel active work at the whole-run deadline and retain final JSON" `
+    -Command {
+        $result = Invoke-SqlPySim -Q "WAITFOR DELAY '00:00:10'; SELECT 1" -n 2 -maxruntime 1 -json -q | ConvertFrom-Json
+        if ($LASTEXITCODE -ne 0 -or -not $result.success -or $result.stop_reason -ne 'maxruntime' -or
+            $result.cancelled_executions -ne 2 -or $result.metrics.total_runtime_seconds -ge 5) {
+            throw 'Maximum runtime did not cancel both queries within the expected window'
+        }
+        'Maximum runtime verified'
+    } -ExpectedOutput "Maximum runtime verified"
+
 Test-Command -Name "SQL Error Detection" -Description "Detect invalid object error" `
     -Command { Invoke-SqlPySim -Q "SELECT * FROM nonexistent_table_xyz" -q } `
     -ShouldFail $true

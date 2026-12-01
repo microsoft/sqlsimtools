@@ -47,6 +47,7 @@ struct WorkloadConfig {
     // Timeout options (in seconds, 0 = driver default)
     int loginTimeout = 0;              // Connection login timeout
     int queryTimeout = 0;              // Query execution timeout
+    int maxRuntime = 0;                // Whole-run cancellation deadline (seconds)
     
     // Output options
     bool verbose = false;              // Show detailed phases and metrics
@@ -107,6 +108,7 @@ public:
     bool run();
     void stop();
     void printJsonResult() const;
+    bool maxRuntimeReached() const { return maxRuntimeReached_.load(); }
     
     // Results
     const MetricsCollector& getMetrics() const { return metrics_; }
@@ -123,6 +125,16 @@ public:
     WorkloadSimulator& operator=(const WorkloadSimulator&) = delete;
 
 private:
+    void runtimeTimerThread();
+    bool waitForStop(std::chrono::milliseconds delay);
+    std::thread runtimeThread_;
+    std::condition_variable runtimeCV_;
+    std::mutex runtimeMutex_;
+    bool workersFinished_ = false;
+    std::atomic<bool> maxRuntimeReached_{false};
+    std::atomic<uint64_t> cancelledExecutions_{0};
+    std::mutex activeConnectionsMutex_;
+    std::vector<std::weak_ptr<ODBCConnection>> activeConnections_;
     struct ReplayConnectionInfo {
         int worker;
         int64_t capturedSpid;

@@ -66,6 +66,9 @@ bool WorkloadSimulator::run() {
         
         TS_OUT << "[PHASE 1] Configuration\n";
         TS_OUT << "Threads: " << config_.numThreads << '\n';
+        if (config_.maxRuntime > 0) {
+            TS_OUT << "Maximum runtime: " << config_.maxRuntime << " seconds\n";
+        }
         
         if (!config_.workloadFile.empty()) {
             // Workload file mode
@@ -125,6 +128,9 @@ bool WorkloadSimulator::run() {
     }
 
     running_ = true;
+    if (config_.maxRuntime > 0) {
+        runtimeThread_ = std::thread(&WorkloadSimulator::runtimeTimerThread, this);
+    }
     if (config_.streamJsonOutput) {
         streamJsonThread_ = std::thread(&WorkloadSimulator::streamJsonTimerThread, this);
     }
@@ -169,11 +175,11 @@ bool WorkloadSimulator::run() {
         connectionMessages_.reserve(config_.numThreads);
         if (config_.rampBatchSize > 0 && config_.rampBatchSize < config_.numThreads) {
             // Ramp-up mode: launch threads in batches to avoid connection storms
-            for (int i = 0; i < config_.numThreads; ++i) {
+            for (int i = 0; i < config_.numThreads && running_; ++i) {
                 threads_.emplace_back(&WorkloadSimulator::workerThread, this, i);
                 // After each batch (except the last), pause before launching the next
                 if ((i + 1) % config_.rampBatchSize == 0 && (i + 1) < config_.numThreads) {
-                    std::this_thread::sleep_for(std::chrono::milliseconds(config_.rampDelayMs));
+                    waitForStop(std::chrono::milliseconds(config_.rampDelayMs));
                 }
             }
             if (config_.verbose && !config_.jsonOutput) {
@@ -181,7 +187,7 @@ bool WorkloadSimulator::run() {
                        << config_.rampBatchSize << " per batch, " << config_.rampDelayMs << "ms delay)\n";
             }
         } else {
-            for (int i = 0; i < config_.numThreads; ++i) {
+            for (int i = 0; i < config_.numThreads && running_; ++i) {
                 threads_.emplace_back(&WorkloadSimulator::workerThread, this, i);
             }
             if (config_.verbose && !config_.jsonOutput) {
@@ -250,6 +256,12 @@ bool WorkloadSimulator::run() {
     }
     
     running_ = false;
+    {
+        std::lock_guard<std::mutex> lock(runtimeMutex_);
+        workersFinished_ = true;
+    }
+    runtimeCV_.notify_all();
+    if (runtimeThread_.joinable()) runtimeThread_.join();
     streamJsonCV_.notify_all();
 
     if (streamJsonThread_.joinable()) {
@@ -305,11 +317,11 @@ bool WorkloadSimulator::run() {
     }
 
     // Check if any errors occurred (used for return value)
-    bool hasErrors = metrics_.getTotalErrors() > 0 || (isReplayMode
+    bool hasErrors = metrics_.getTotalErrors() > 0 || (!maxRuntimeReached_ && (isReplayMode
         ? (metrics_.getFailedExecutions() > 0 || metrics_.getSuccessfulExecutions() == 0)
         : (config_.queries.empty())
             ? (metrics_.getFailedConnections() > 0 || metrics_.getSuccessfulConnections() == 0)
-            : (metrics_.getFailedExecutions() > 0 || metrics_.getSuccessfulExecutions() == 0));
+            : (metrics_.getFailedExecutions() > 0 || metrics_.getSuccessfulExecutions() == 0)));
     
     if (config_.streamJsonOutput) {
         writeStreamJsonEvent("completed", !hasErrors);
@@ -347,6 +359,11 @@ bool WorkloadSimulator::run() {
         }
     }
     std::cout << std::flush; // Single flush at end
+    if (config_.maxRuntime > 0 && !config_.jsonOutput) {
+        TS_OUT << "Stop reason: " << (maxRuntimeReached_ ? "maxruntime" : hasErrors ? "error" : "completed")
+               << "; cancelled executions: " << cancelledExecutions_.load() << std::endl;
+    }
+    if (maxRuntimeReached_) return !hasErrors;
     
     // Determine success: return failure (exit code 1) if ANY errors occurred
     // This ensures scripts can detect SQL errors via exit code
@@ -363,6 +380,11 @@ bool WorkloadSimulator::run() {
 }
 
 void WorkloadSimulator::printJsonResult() const {
+    if (config_.maxRuntime > 0) {
+        std::cout << JsonOutput::jsonPair("stop_reason", std::string(maxRuntimeReached_ ? "maxruntime" :
+            metrics_.getTotalErrors() > 0 ? "error" : "completed"));
+        std::cout << "  \"cancelled_executions\": " << cancelledExecutions_.load() << ",\n";
+    }
     if (!config_.replayMode.empty()) {
         printJsonReplayCapture();
     }
@@ -408,6 +430,8 @@ void WorkloadSimulator::printJsonResult() const {
 
 void WorkloadSimulator::stop() {
     running_ = false;
+    runtimeCV_.notify_all();
+    connectionCV_.notify_all();
     streamJsonCV_.notify_all();
     
     // Use mutex to ensure only one code path joins threads
@@ -420,6 +444,43 @@ void WorkloadSimulator::stop() {
         }
     }
     threads_.clear();
+    {
+        std::lock_guard<std::mutex> lock(runtimeMutex_);
+        workersFinished_ = true;
+    }
+    runtimeCV_.notify_all();
+    if (runtimeThread_.joinable()) runtimeThread_.join();
+}
+
+bool WorkloadSimulator::waitForStop(std::chrono::milliseconds delay) {
+    std::unique_lock<std::mutex> lock(runtimeMutex_);
+    return runtimeCV_.wait_for(lock, delay, [this]() { return !running_; });
+}
+
+void WorkloadSimulator::runtimeTimerThread() {
+    std::unique_lock<std::mutex> lock(runtimeMutex_);
+    if (runtimeCV_.wait_for(lock, std::chrono::seconds(config_.maxRuntime),
+                           [this]() { return workersFinished_; })) return;
+    maxRuntimeReached_ = true;
+    running_ = false;
+    runtimeCV_.notify_all();
+    connectionCV_.notify_all();
+    std::set<ODBCConnection*> reported;
+    while (!workersFinished_) {
+        lock.unlock();
+        {
+            std::lock_guard<std::mutex> connectionsLock(activeConnectionsMutex_);
+            for (auto& weak : activeConnections_) {
+                if (auto conn = weak.lock()) {
+                    if (!conn->requestCancellation() && reported.insert(conn.get()).second) {
+                        metrics_.recordError("Failed to request maximum-runtime query cancellation", "", "cancellation_error");
+                    }
+                }
+            }
+        }
+        lock.lock();
+        runtimeCV_.wait_for(lock, std::chrono::milliseconds(50), [this]() { return workersFinished_; });
+    }
 }
 
 std::string WorkloadSimulator::queryServerEdition(ODBCConnection& conn) {
@@ -445,7 +506,15 @@ std::string WorkloadSimulator::queryServerVersion(ODBCConnection& conn) {
 void WorkloadSimulator::workerThread(int threadId) {
     try {
         // Create connection for this thread
-        ODBCConnection conn;
+        auto connection = std::make_shared<ODBCConnection>();
+        ODBCConnection& conn = *connection;
+        if (config_.maxRuntime > 0) {
+            conn.enableCancellation();
+            std::lock_guard<std::mutex> lock(activeConnectionsMutex_);
+            if (maxRuntimeReached_) return;
+            activeConnections_.push_back(connection);
+        }
+        if (!running_) return;
     
         auto start = std::chrono::steady_clock::now();
         bool connected;
@@ -458,6 +527,7 @@ void WorkloadSimulator::workerThread(int threadId) {
         }
         
         auto end = std::chrono::steady_clock::now();
+        if (maxRuntimeReached_) return;
         
         metrics_.recordConnection(
             std::chrono::duration_cast<std::chrono::microseconds>(end - start),
@@ -634,7 +704,7 @@ void WorkloadSimulator::workerThread(int threadId) {
         } else {
             // Wait for the last thread to complete using condition variable
             std::unique_lock<std::mutex> lock(connectionMessagesMutex_);
-            connectionCV_.wait(lock, [this]() { return connectionsCompleted_.load() >= config_.numThreads; });
+            connectionCV_.wait(lock, [this]() { return !running_ || connectionsCompleted_.load() >= config_.numThreads; });
         }
         
         // Check if stop was requested during connection phase
@@ -683,6 +753,7 @@ void WorkloadSimulator::workerThread(int threadId) {
                     }
                     
                     auto reconEnd = std::chrono::steady_clock::now();
+                    if (maxRuntimeReached_) break;
                     
                     metrics_.recordConnection(
                         std::chrono::duration_cast<std::chrono::microseconds>(reconEnd - reconStart),
@@ -738,6 +809,10 @@ void WorkloadSimulator::workerThread(int threadId) {
                     queriesExecutedThisIteration++;
                     
                     if (!success) {
+                        if (maxRuntimeReached_ && conn.isLastErrorCancelled()) {
+                            ++cancelledExecutions_;
+                            break;
+                        }
                         queriesFailedThisIteration++;
                         
                         // Phase 2 Optimization: Use const reference to avoid string copy
@@ -918,6 +993,10 @@ void WorkloadSimulator::workerThread(int threadId) {
                     // e.g., PRINT 'x'; RAISERROR('err', 16, 1); SELECT 1
                     const std::string& resultSetError = conn.getLastError();
                     if (!resultSetError.empty()) {
+                        if (maxRuntimeReached_ && conn.isLastErrorCancelled()) {
+                            ++cancelledExecutions_;
+                            break;
+                        }
                         if (!config_.jsonOutput) {
                             std::lock_guard<std::mutex> lock(stderrMutex_);
                             bufferedErrors_.push_back(resultSetError);
@@ -1006,7 +1085,7 @@ void WorkloadSimulator::workerThread(int threadId) {
                 
                 // Think time: simulate application-tier delay between iterations
                 if (threadThinkTimeMs > 0 && running_) {
-                    std::this_thread::sleep_for(std::chrono::milliseconds(threadThinkTimeMs));
+                    waitForStop(std::chrono::milliseconds(threadThinkTimeMs));
                 }
             }
         } else {
@@ -1693,6 +1772,9 @@ void WorkloadSimulator::writeStreamJsonEvent(const std::string& type, bool succe
     if (type == "started") {
         event << ",\"version\":\"" << SQLSIM_VERSION << "\""
               << ",\"threads\":" << config_.numThreads;
+        if (config_.maxRuntime > 0) {
+            event << ",\"max_runtime_seconds\":" << config_.maxRuntime;
+        }
     } else {
         event << std::fixed << std::setprecision(3)
               << ",\"elapsed_seconds\":" << elapsedSeconds
@@ -1722,6 +1804,10 @@ void WorkloadSimulator::writeStreamJsonEvent(const std::string& type, bool succe
         }
         if (type == "completed") {
             event << ",\"status\":\"" << (success ? "success" : "error") << "\"";
+            if (config_.maxRuntime > 0) {
+                event << ",\"stop_reason\":\"" << (maxRuntimeReached_ ? "maxruntime" : success ? "completed" : "error")
+                      << "\",\"cancelled_executions\":" << cancelledExecutions_.load();
+            }
         }
     }
     event << '}';

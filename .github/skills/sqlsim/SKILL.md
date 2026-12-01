@@ -78,6 +78,16 @@ $r = Get-Content results.json | ConvertFrom-Json
 Separate logic from execution: a `.ps1` invokes `sqlsim.exe -i workload.sql`. SQL batches are separated by `GO`. Use `-stoponerror` to halt all threads on the first failure (default: continue).
 
 ## Rules
+For 1.1.0+, `-maxruntime <seconds>` (integer 1-86400) requests whole-run
+cancellation for query, file, mixed-workload, and connection-test runs.
+It includes connection/ramp-up time but cannot interrupt a login; use `-l`.
+Cancellation and cleanup can outlast the deadline. Replay rejects this flag.
+Unlike graceful JSON `duration_seconds` or per-query `-t`, it cancels active
+statement operations. Opted-in final JSON and completed stream events add
+`stop_reason` and `cancelled_executions`. Deadline completion exits 0 unless
+another error occurs; inspect `success` and error totals too. Confirm the
+installed version supports the option before using it.
+
 1. Resolve the executable using the discovery order above. Do not search source build directories.
 2. Never append `2>&1`, `>`, or `| Select-String` to a sqlsim invocation. Capture into a variable instead.
 3. Parse JSON results with `ConvertFrom-Json`. Compute deltas between phases — never compare cumulative values.

@@ -31,11 +31,11 @@ the Studio `Microsoft.Data.SqlClient` version directly from
 `sqlsimstudio/server/SqlsimStudio.csproj`, so finish the Studio live checks
 before tagging 1.1.0.
 
-| Tool | Driver | Candidate | Status on 2026-11-23 (Windows x64) |
+| Tool | Driver | Candidate | Status through 2026-11-30 (Windows x64) |
 | --- | --- | --- | --- |
-| `sqlsim` Windows and Ubuntu | Microsoft ODBC Driver 18 for SQL Server | 18.7.1.1, unchanged | Still the latest on winget, `packages.microsoft.com`, and Homebrew. Windows x64 and ARM64 builds passed. Live revalidation is pending. |
-| `sqlpysim` | `mssql-python` | 1.18.0, with `mssql-python-odbc` 18.6.2.2 and `mssql-python-rs` 0.5.0 | Python 3.13.17: unit tests 21/21, `pip-audit` and `bandit` clean, and `-h` / `--version` passed. The default native provider is `msodbcsql18`; sqlpysim does not select a provider. Live suites are pending. |
-| sqlsim Studio | `Microsoft.Data.SqlClient` | 7.1.2 | Build, startup smoke, and offline suite passed (75/75; 4 live-only tests skipped). The transitive NuGet audit reported no vulnerable packages. `System.Security.Cryptography.Pkcs` resolves to 9.0.21, which patches GHSA-846f-f764-76mx and GHSA-2fmv-rv2c-59x7. Live Query Store checks are pending. |
+| `sqlsim` Windows and Ubuntu | Microsoft ODBC Driver 18 for SQL Server | 18.7.1.1, unchanged | Still the latest on winget, `packages.microsoft.com`, and Homebrew. Windows x64 live smoke passed 48/48; full suite passed 247/247 with two 1024-thread scale tests skipped. Ubuntu live revalidation is pending. |
+| `sqlpysim` | `mssql-python` | 1.19.0 (2026-11-30 candidate for `Cursor.cancel()` / #49) | Official `v1.19.0` source-built driver: Python 3.13.17 unit 31/31, Windows x64 SQL Server 2025 live smoke 53/53 and full suite 94/94; real deadline cancellation passes. Published-wheel validation remains pending due to feed availability/TLS download failures. Historical 1.18.0 results: unit 21/21, `pip-audit` and `bandit` clean, live smoke 53/53 and full suite 93/93. Those historical checks do not validate 1.19.0. The default native provider remains `msodbcsql18`; sqlpysim does not select a provider. |
+| sqlsim Studio | `Microsoft.Data.SqlClient` | 7.1.2 | Build, startup smoke, offline suite (75 passed; 4 live-only tests skipped), and live full suite (91/91) passed on Windows x64. The live smoke captured a Query Store before/after delta on AdventureWorks. The transitive NuGet audit reported no vulnerable packages. Restore resolves `System.Security.Cryptography.Pkcs` 9.0.21; the self-contained executable actually bundles 10.0.15 from the ASP.NET runtime pack. Both versions patch GHSA-846f-f764-76mx and GHSA-2fmv-rv2c-59x7. Embedded assembly hashes and versions were verified; see the release plan for artifact identities. |
 
 ### sqlsim (C++ / ODBC)
 
@@ -50,8 +50,8 @@ before tagging 1.1.0.
 ### sqlpysim (Python / mssql-python)
 
 - Driver package: `mssql-python`.
-- Latest package observed at update time: 1.18.0 (PyPI, queried 2026-11-23).
-- Last validated dependency pin: `mssql-python==1.15.0` (1.0.0). The `1.1.0` branch pins the 1.18.0 candidate in `sqlpysim/requirements.txt` and `sqlpysim/setup.py`.
+- Latest package observed at update time: 1.19.0 (PyPI, queried 2026-11-30).
+- Last released dependency pin: `mssql-python==1.15.0` (1.0.0). The `1.1.0` branch pins the 1.19.0 candidate in `sqlpysim/requirements.txt` and `sqlpysim/setup.py`; its cancellation API is required for `-maxruntime`. Historical local validation of 1.18.0 does not carry forward to this candidate.
 - Recommended for release validation: latest available 1.x at release time.
 - Public Preview platforms match sqlsim: Windows x64 and ARM64, plus Ubuntu 24.04 and 26.04 LTS x64. Windows ARM64 requires Python 3.11 or later. macOS ARM64 is Private Preview for invited customers and testers helping validate the `mssql-python` wheel, native dependencies, authentication, and live SQL behavior. Linux ARM64 and musl wheels remain untested and unsupported.
 - Windows integrated-auth validation on SQL Server 17.0.4085.5 passed on 2026-10-12: full suite 92/92 with `mssql-python` 1.15.0.

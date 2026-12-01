@@ -38,5 +38,10 @@ yourself with `-json -o <file>` and pass the file with `-JsonFile`. Add
 `-NoOpen` to skip opening the browser, and `-OutputFile` to choose where the
 report is written.
 
+For `-maxruntime` runs, generate the result file with sqlsim directly,
+then pass it to `execution-report.ps1 -JsonFile`. The configuration shows
+the maximum runtime in seconds. Comparison reports mark different runtime
+limits (including enabled versus disabled) as different execution options.
+
 The scripts find sqlsim in the package (`x64` or `ARM64`), then a source build,
 then `PATH`.

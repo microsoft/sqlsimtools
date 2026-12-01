@@ -33,9 +33,11 @@ You need access to one of the following:
 - Azure SQL Managed Instance
 - SQL Database in Fabric
 
-### 4. Dependency Baseline
+### 4. Development Dependency
 
-Use `mssql-python==1.18.0` for development and validation.
+Use `mssql-python==1.19.0` for development and validation. It is the 1.1.0
+candidate and adds `Cursor.cancel()` for `-maxruntime`. The earlier Windows
+x64 live results apply to 1.18.0; validation of 1.19.0 is pending.
 For ongoing policy and cadence, see [../DRIVER-COMPATIBILITY.md](../DRIVER-COMPATIBILITY.md).
 
 ## VS Code Extensions
@@ -91,8 +93,13 @@ source .venv/bin/activate
 ```
 
 ### 3. Install Dependencies
+
+If your Windows environment requires Microsoft's package-feed proxy, first
+run the [pip configuration commands](BUILD.md#microsoft-package-feed-proxy-windows).
+Then install the pinned requirements using the activated environment:
+
 ```powershell
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
 ```
 
 ### 4. Verify Your Environment

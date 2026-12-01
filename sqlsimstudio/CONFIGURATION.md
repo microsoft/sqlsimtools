@@ -51,8 +51,8 @@ them.
 | `configuration.source` | object | Yes | Mode-specific query, script, workload, or replay data. |
 | `configuration.execution` | object | Yes | Output and error-handling settings. |
 
-`sqlpysim` supports only `query` and `file` configurations. It does not support
-`live` telemetry or `runtime` statistics in Studio.
+`sqlpysim` supports `query`, `file`, and `workload` configurations, including
+`live` telemetry and `runtime` statistics. It does not support replay.
 
 ## Connection Object
 
@@ -93,6 +93,23 @@ There is intentionally no password, token, or secret property.
 | `quiet` | Boolean | `true` suppresses result rows. Must be `true` for `live` and `final` structured telemetry. |
 | `stopOnError` | Boolean | `true` stops the workload after its first execution error. |
 | `statisticsSource` | string | `none`, `runtime`, or `query-store`. |
+| `maxRuntimeSeconds` | integer or null, optional | `1` through `86400` seconds; omitted/null disables the whole-run cancellation deadline. Not supported for replay. |
+
+`maxRuntimeSeconds` forwards `-maxruntime` to either engine for query, file, and
+mixed-workload runs. It is independent of the per-query timeout and starts at
+the engine's worker-start boundary, not during Studio connection preflight or
+Query Store setup. Older configuration files load with the limit disabled.
+Login waits, driver cancellation, rollback, and cleanup can exceed the limit.
+Reaching the deadline alone is normal completion, not a workload error.
+
+With live telemetry selected, Monitor shows a stopwatch and remaining time.
+It waits for engine telemetry before counting, updates from engine elapsed
+time, and advances between updates without counting browser timer ticks.
+At zero it displays "Deadline reached" and "Stopping..." until engine
+completion; it never kills the process to enforce the visual timer.
+Final-results-only and console modes enforce the same engine limit but do not
+show the countdown. Structured results identify maximum-runtime completion
+and report intentionally cancelled executions separately from errors.
 
 ## Query Source
 

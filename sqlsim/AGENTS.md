@@ -123,7 +123,18 @@ from the name on the certificate.
 | `-stoponerror` | Stop all threads on first error |
 | `-reconnect` | New connection per iteration |
 | `-t <sec>` | Query timeout (default 30) |
+| `-maxruntime <sec>` | 1.1.0+: whole-run cancellation deadline (integer 1-86400); not supported with replay |
 | `-l <sec>` | Login timeout (default 15) |
+
+`-maxruntime` starts before connections and ramp-up. It cancels active
+statement work rather than waiting for the current iteration as workload
+JSON `duration_seconds` does. It does not replace `-t` (per-query timeout).
+Login, cancellation, and cleanup can outlast the deadline; use `-l` to bound
+login. Final JSON and completed stream events add `stop_reason` and
+`cancelled_executions` only when opted in. Reaching the limit exits 0 unless
+another error occurs; cancelled executions are not counted as completed
+executions or SQL errors. Check `success` and error totals even when
+`stop_reason` is `maxruntime`.
 
 ## Canonical patterns
 

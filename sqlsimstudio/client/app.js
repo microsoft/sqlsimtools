@@ -6,6 +6,7 @@ const toast = document.querySelector('#toast');
 let elapsedTimer;
 let runPollTimer;
 let elapsedSeconds = 0;
+let runtimeCountdown = null;
 let chartValues = [];
 let plannedExecutions = 0;
 let lastProgressTimestamp = null;
@@ -254,6 +255,8 @@ function executionOptionFlags() {
   const parts = [];
   const queryTimeout = optionalNumber('#query-timeout');
   if (queryTimeout !== null) parts.push(` -t ${queryTimeout}`);
+  const maxRuntime = selectedMode === 'replay' ? null : optionalNumber('#max-runtime');
+  if (maxRuntime !== null) parts.push(` -maxruntime ${maxRuntime}`);
   if (document.querySelector('#prepared-statements').checked) parts.push(' -p');
   if (document.querySelector('#reconnect-each-iteration').checked) parts.push(' -reconnect');
   if (document.querySelector('#connection-pooling').checked) parts.push(' -usepool');
@@ -362,6 +365,8 @@ modeButtons.forEach(button => button.addEventListener('click', () => {
   modePanels.forEach(panel => panel.classList.toggle('hidden', panel.id !== `${button.dataset.mode}-mode`));
   const labels = { query: 'Run query', file: 'Run script', workload: 'Run workload', replay: 'Run replay' };
   selectedMode = button.dataset.mode;
+  document.querySelector('#max-runtime').disabled = selectedMode === 'replay';
+  document.querySelector('#max-runtime-field').classList.toggle('capability-disabled', selectedMode === 'replay');
   if (selectedMode === 'replay') {
     document.querySelector('#telemetry-mode').value = 'final';
     document.querySelector('#telemetry-mode').dispatchEvent(new Event('change'));
@@ -448,6 +453,7 @@ document.querySelector('#auth-username').addEventListener('input', updateCommand
   '#read-only-intent',
   '#multi-subnet-failover',
   '#query-timeout',
+  '#max-runtime',
   '#prepared-statements'
 ].forEach(selector => {
   const element = document.querySelector(selector);
@@ -1050,6 +1056,7 @@ function createConfigurationProfile() {
         stopOnError: document.querySelector('#stop-on-error').checked,
         statisticsSource: statisticsSource.value,
         queryTimeoutSeconds: optionalNumber('#query-timeout'),
+        maxRuntimeSeconds: selectedMode === 'replay' ? null : optionalNumber('#max-runtime'),
         preparedStatements: document.querySelector('#prepared-statements').checked,
         reconnect: document.querySelector('#reconnect-each-iteration').checked,
         connectionPooling: document.querySelector('#connection-pooling').checked
@@ -1100,16 +1107,13 @@ function validateConfigurationProfile(profile) {
   }
   const engine = profileChoice(configuration.engine, 'Execution engine', ['sqlsim', 'sqlpysim']);
   const mode = profileChoice(configuration.mode, 'Workload mode', ['query', 'file', 'workload', 'replay']);
-  if (engine === 'sqlpysim' && ['workload', 'replay'].includes(mode)) {
+  if (engine === 'sqlpysim' && mode === 'replay') {
     throw new Error('sqlpysim does not support this workload mode.');
   }
   const connection = configuration.connection;
   const source = configuration.source;
   const execution = configuration.execution;
   if (!connection || !source || !execution) throw new Error('The configuration is incomplete.');
-  if (engine === 'sqlpysim' && (execution.telemetry === 'live' || execution.statisticsSource === 'runtime')) {
-    throw new Error('sqlpysim does not support this telemetry or statistics configuration.');
-  }
   if (execution.telemetry !== 'console' && execution.quiet !== true) {
     throw new Error('Structured telemetry configurations must suppress result rows.');
   }
@@ -1139,12 +1143,16 @@ function validateConfigurationProfile(profile) {
       stopOnError: execution.stopOnError === true,
       statisticsSource: profileChoice(execution.statisticsSource, 'Statistics source', ['none', 'runtime', 'query-store']),
       queryTimeoutSeconds: profileOptionalInteger(execution.queryTimeoutSeconds, 'Query timeout', 0, 86400),
+      maxRuntimeSeconds: profileOptionalInteger(execution.maxRuntimeSeconds, 'Maximum runtime', 1, 86400),
       preparedStatements: execution.preparedStatements === true,
       reconnect: execution.reconnect === true,
       connectionPooling: execution.connectionPooling === true
     }
   };
 
+  if (mode === 'replay' && validated.execution.maxRuntimeSeconds !== null) {
+    throw new Error('Maximum runtime is not supported for replay.');
+  }
   if (mode === 'query') {
     validated.source = {
       query: profileString(source.query, 'Query', 1_000_000),
@@ -1271,6 +1279,7 @@ function applyConfigurationProfile(configuration) {
   document.querySelector('#quiet-mode-toggle').checked = configuration.execution.quiet;
   document.querySelector('#stop-on-error').checked = configuration.execution.stopOnError;
   document.querySelector('#query-timeout').value = configuration.execution.queryTimeoutSeconds ?? '';
+  document.querySelector('#max-runtime').value = configuration.execution.maxRuntimeSeconds ?? '';
   document.querySelector('#prepared-statements').checked = configuration.execution.preparedStatements === true;
   document.querySelector('#reconnect-each-iteration').checked = configuration.execution.reconnect === true;
   syncPoolingAvailability();
@@ -1633,6 +1642,7 @@ function resultExecutionOptions(configuration) {
     stopOnError: option('stop_on_error', false),
     loginTimeout: option('login_timeout', 0),
     queryTimeout: option('query_timeout', 0),
+    maxRuntime: option('max_runtime_seconds', 0),
     retryCount: option('retry_count', 1),
     retryDelay: option('retry_delay', 10),
     encryption: option('encryption'),
@@ -2070,6 +2080,10 @@ function getPlannedExecutions(request) {
 }
 
 function prepareMonitor(liveTelemetry, request) {
+  runtimeCountdown = liveTelemetry && request.maxRuntimeSeconds
+    ? { limit: request.maxRuntimeSeconds, elapsed: 0, anchor: null, timestamp: null, terminal: false, reason: null }
+    : null;
+  renderRuntimeCountdown();
   const consoleMode = request.telemetry === 'console';
   switchView('monitor');
   document.querySelector('#nav-live-dot').classList.toggle('hidden', !liveTelemetry);
@@ -2130,7 +2144,26 @@ function prepareMonitor(liveTelemetry, request) {
   elapsedTimer = window.setInterval(() => {
     elapsedSeconds += 1;
     document.querySelector('#elapsed-time').textContent = formatElapsed(elapsedSeconds);
+    renderRuntimeCountdown();
   }, 1000);
+}
+
+function renderRuntimeCountdown() {
+  const display = document.querySelector('#runtime-countdown');
+  display.classList.toggle('hidden', runtimeCountdown === null);
+  if (!runtimeCountdown) return;
+  const clock = runtimeCountdown;
+  const elapsed = clock.elapsed + (clock.anchor !== null && !clock.terminal
+    ? (performance.now() - clock.anchor) / 1000 : 0);
+  const remaining = Math.max(0, Math.ceil(clock.limit - elapsed));
+  const reached = remaining === 0 || clock.reason === 'maxruntime';
+  display.classList.toggle('deadline-reached', reached);
+  document.querySelector('#runtime-countdown-label').textContent = clock.terminal
+    ? clock.reason === 'maxruntime' ? 'Maximum runtime reached' : 'Time remaining at end'
+    : reached ? 'Deadline reached' : 'Time remaining';
+  document.querySelector('#runtime-countdown-value').textContent = clock.anchor === null
+    ? 'Waiting for engine'
+    : reached && !clock.terminal ? 'Stopping...' : formatElapsed(remaining);
 }
 
 function appendProgressEvent(progress) {
@@ -2241,7 +2274,8 @@ function populateResults(snapshot) {
 
   document.querySelector('#result-status-title').textContent = snapshot.state === 'stopped'
     ? 'Run stopped before completion'
-    : failed ? 'Run completed with errors' : 'Run completed successfully';
+    : failed ? 'Run completed with errors'
+      : result?.stop_reason === 'maxruntime' ? 'Maximum runtime reached' : 'Run completed successfully';
 
   // Surface the reason here so a failure does not require opening the log drawer.
   const firstError = (snapshot.logs ?? []).find(entry => entry.level === 'error');
@@ -2251,7 +2285,9 @@ function populateResults(snapshot) {
       ? firstError.message
       : consoleMode
         ? `Console workload exited with code ${snapshot.exitCode ?? 'unknown'}`
-        : `${executions.toLocaleString()} executions with ${errors} error(s) in ${runtime.toFixed(3)} seconds`;
+        : `${executions.toLocaleString()} executions with ${errors} error(s) in ${runtime.toFixed(3)} seconds`
+          + (result?.stop_reason === 'maxruntime'
+            ? `; ${result.cancelled_executions ?? 0} execution(s) cancelled at the runtime limit` : '');
   document.querySelector('#result-throughput').textContent = Math.round(throughput).toLocaleString();
   document.querySelector('#result-runtime').textContent = runtime.toFixed(3);
   document.querySelector('#result-executions').textContent = executions.toLocaleString();
@@ -2634,6 +2670,25 @@ function renderAverageDuration(durationMs) {
 }
 
 function applyRunSnapshot(snapshot) {
+  if (runtimeCountdown) {
+    const clock = runtimeCountdown;
+    const progress = snapshot.progress;
+    if (progress && progress.timestamp !== clock.timestamp &&
+        (progress.type === 'started' || typeof progress.elapsed_seconds === 'number')) {
+      clock.elapsed = Math.max(0, progress.elapsed_seconds ?? 0);
+      clock.anchor = performance.now();
+      clock.timestamp = progress.timestamp;
+    }
+    clock.terminal = ['completed', 'failed', 'stopped'].includes(snapshot.state)
+      || progress?.type === 'completed';
+    if (clock.terminal) {
+      clock.elapsed = snapshot.result?.metrics?.total_runtime_seconds
+        ?? progress?.elapsed_seconds
+        ?? clock.elapsed + (clock.anchor === null ? 0 : (performance.now() - clock.anchor) / 1000);
+      clock.reason = snapshot.result?.stop_reason ?? progress?.stop_reason;
+    }
+    renderRuntimeCountdown();
+  }
   workloadIsRunning = snapshot.state === 'running';
   document.querySelector('#run-detach-note').classList.toggle('hidden', !workloadIsRunning);
   renderRunLogs(snapshot.logs);
@@ -2706,13 +2761,13 @@ function applyRunSnapshot(snapshot) {
     document.querySelector('.run-state').classList.toggle('run-failed', snapshot.state === 'failed');
     document.querySelector('#nav-live-dot').classList.add('hidden');
     document.querySelector('#run-state-label').textContent = snapshot.state === 'completed'
-      ? 'Run completed'
+      ? snapshot.result?.stop_reason === 'maxruntime' ? 'Maximum runtime reached' : 'Run completed'
       : snapshot.state === 'stopped' ? 'Run stopped' : 'Run failed';
     const action = document.querySelector('#stop-run');
     action.dataset.action = 'results';
     action.classList.remove('danger');
     action.innerHTML = '<i data-lucide="chart-no-axes-combined"></i><span>View results</span>';
-    if (snapshot.state === 'completed') {
+    if (snapshot.state === 'completed' && snapshot.result?.stop_reason !== 'maxruntime') {
       const finalExecutions = snapshot.result?.configuration?.total_batches
         ?? snapshot.result?.replay_summary?.result?.events;
       if (typeof finalExecutions === 'number') {
@@ -2897,6 +2952,7 @@ function connectionProbeRequest(request) {
       statisticsSource: request.statisticsSource,
       retryCount: 0,
       retryDelaySeconds: null,
+      maxRuntimeSeconds: null,
       preparedStatements: false,
       reconnect: false,
       connectionPooling: false
@@ -2991,6 +3047,8 @@ document.querySelector('#test-connection').addEventListener('click', () => testC
 
 async function startRealRun() {
   const authenticationMode = authentication.value;
+  const maxRuntimeField = document.querySelector('#max-runtime');
+  if (!maxRuntimeField.disabled && !maxRuntimeField.reportValidity()) return;
   if (selectedMode === 'file' && !selectedSqlFile) {
     showError('Choose a SQL file before running.');
     return;
@@ -3062,6 +3120,7 @@ async function startRealRun() {
     multiSubnetFailover: document.querySelector('#multi-subnet-failover').checked,
     queryTimeoutSeconds: optionalNumber('#query-timeout'),
     preparedStatements: document.querySelector('#prepared-statements').checked,
+    maxRuntimeSeconds: selectedMode === 'replay' ? null : optionalNumber('#max-runtime'),
     reconnect: document.querySelector('#reconnect-each-iteration').checked,
     connectionPooling: document.querySelector('#connection-pooling').checked
   };

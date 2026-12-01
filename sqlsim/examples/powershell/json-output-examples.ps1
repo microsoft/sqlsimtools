@@ -38,11 +38,12 @@ Write-Host "Command: sqlsim -E -Q `"SELECT 1`nGO`nSELECT 2`nGO`nSELECT 3`" -json
 Write-Host "`n----------------------------------------`n" -ForegroundColor Cyan
 
 Write-Host "Example 3: JSON output with optional features" -ForegroundColor Yellow
-Write-Host "Command: sqlsim -E -Q `"SELECT 1`" -json -l 30 -t 60 -app `"MyTestApp`"`n" -ForegroundColor Gray
+Write-Host "Command: sqlsim -E -Q `"SELECT 1`" -json -l 30 -t 60 -maxruntime 120 -app `"MyTestApp`"`n" -ForegroundColor Gray
 # -l 30 = Login timeout (shown in configuration because explicitly set)
 # -t 60 = Query timeout (shown in configuration because explicitly set)
+# -maxruntime 120 adds max_runtime_seconds, stop_reason, and cancelled_executions
 # -app = Application name (shown in configuration because explicitly set)
-& $exe -E -Q "SELECT 1" -json -l 30 -t 60 -app "MyTestApp"
+& $exe -E -Q "SELECT 1" -json -l 30 -t 60 -maxruntime 120 -app "MyTestApp"
 
 Write-Host "`n----------------------------------------`n" -ForegroundColor Cyan
 

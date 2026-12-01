@@ -253,6 +253,7 @@
 
             <div class="field-grid two-col compact-fields">
               <label class="field"><span>Query timeout</span><div class="unit-input"><input id="query-timeout" type="number" min="0" max="86400" value="30"><span>sec</span></div></label>
+              <label class="field" id="max-runtime-field"><span>Maximum runtime (optional)</span><div class="unit-input"><input id="max-runtime" type="number" min="1" max="86400" step="1" placeholder="Unlimited" aria-describedby="max-runtime-note"><span>sec</span></div><small id="max-runtime-note">Requests cancellation at the deadline. Login, rollback, and cleanup can take longer. Not supported for replay.</small></label>
             </div>
 
             <details class="advanced">
@@ -283,6 +284,7 @@
         <div class="monitor-status">
           <div class="run-state" aria-live="polite"><span class="pulse"></span><div><strong id="run-state-label">No active run</strong><span id="run-target">Database not selected</span></div></div>
           <div class="elapsed"><span>Elapsed</span><strong id="elapsed-time">00:00:00</strong></div>
+          <div class="runtime-countdown hidden" id="runtime-countdown"><i data-lucide="timer" aria-hidden="true"></i><div><span id="runtime-countdown-label">Time remaining</span><strong id="runtime-countdown-value" role="timer" aria-label="Maximum runtime remaining">Waiting for engine</strong></div></div>
           <button class="button secondary view-log" data-open-log><i data-lucide="scroll-text"></i><span>View log</span></button>
           <button class="button danger" id="stop-run" disabled><i data-lucide="square"></i><span>Stop run</span></button>
         </div>

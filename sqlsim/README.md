@@ -92,7 +92,7 @@ See **[SETUP.md](SETUP.md)** for complete development environment setup.
 - **Prepared Statements**: Optional prepared statement mode
 - **Performance Metrics**: Detailed connection, execution, and fetch statistics, including live NDJSON streaming
 - **XEvent Trace Replay**: Replay captured Extended Events traces in fast (per-session) or stress (flattened) mode with replay summary
-- **Automated Testing**: Comprehensive smoke test and full test suite
+- **Automated Testing**: Comprehensive smoke test and full test suite, including whole-run `-maxruntime` cancellation
 
 ## Testing
 

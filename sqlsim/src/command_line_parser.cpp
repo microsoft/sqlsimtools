@@ -112,7 +112,7 @@ std::string CommandLineParser::getParamValue(int& index, char* argv[], int argc,
         // about content.
         static const std::vector<std::string> knownFlags = {
             "-c", "-S", "-d", "-E", "-A", "-T", "-U", "-P", "-l", "-t", "-N", "-C", "-F", "-R", "-M",
-            "-app", "-retry", "-retrydelay", "-n", "-r", "-p", "-Q", "-i", "-o", "-q", "-v", "-stoponerror", "-json", "-stream-json",
+            "-app", "-retry", "-retrydelay", "-maxruntime", "-n", "-r", "-p", "-Q", "-i", "-o", "-q", "-v", "-stoponerror", "-json", "-stream-json",
             "-reconnect", "-usepool", "-h", "-?", "--help", "--version",
             "-replay", "-replayfile", "-querystats", "-querystats-interval", "-querystats-file", "-workload"
         };
@@ -851,6 +851,13 @@ ParseResult CommandLineParser::parse(int argc, char* argv[], WorkloadConfig& con
                 std::cerr << "WARNING: Password provided via command line is visible in process list and history." << std::endl;
             }
         }
+        else if (arg == "-maxruntime" || arg.rfind("-maxruntime", 0) == 0) {
+            const std::string value = getParamValue(i, argv, argc, arg, "-maxruntime");
+            if (value.empty() || value.find_first_not_of("0123456789") != std::string::npos ||
+                !validateTimeout(value, config.maxRuntime, errorMsg) || config.maxRuntime < 1) {
+                return ParseResult::error("sqlsim error: -maxruntime must be an integer between 1 and 86400 seconds");
+            }
+        }
         else if (arg == "-l" || (arg.length() > 2 && arg.substr(0, 2) == "-l")) {
             std::string value = getParamValue(i, argv, argc, arg, "-l");
             if (!validateTimeout(value, config.loginTimeout, errorMsg)) {
@@ -1113,6 +1120,9 @@ ParseResult CommandLineParser::parse(int argc, char* argv[], WorkloadConfig& con
     }
     if (config.streamJsonOutput && config.finalJsonOutput && config.outputFile.empty()) {
         return ParseResult::error("sqlsim error: Combining -stream-json with -json requires -o <final-result-file>");
+    }
+    if (config.maxRuntime > 0 && !config.replayMode.empty()) {
+        return ParseResult::error("sqlsim error: -maxruntime is not supported with -replay");
     }
     
     // Warn if -n is specified in fast replay mode (thread count is determined by session count)

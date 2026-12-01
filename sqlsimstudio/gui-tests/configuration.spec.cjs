@@ -20,6 +20,7 @@ test('saves and loads a configuration without credentials', async ({ page }) => 
   await page.locator('#telemetry-mode').selectOption('console');
   await page.locator('#quiet-mode-toggle').check();
   await page.locator('#stop-on-error').check();
+  await page.locator('#max-runtime').fill('45');
 
   const downloadPromise = page.waitForEvent('download');
   await page.locator('#save-profile').click();
@@ -30,6 +31,7 @@ test('saves and loads a configuration without credentials', async ({ page }) => 
   const saved = JSON.parse(savedText);
   expect(saved.schema).toBe('sqlsimstudio.configuration');
   expect(saved.version).toBe(1);
+  expect(saved.configuration.execution.maxRuntimeSeconds).toBe(45);
   expect(savedText).not.toContain('must-not-be-saved');
   expect(saved.configuration.connection).not.toHaveProperty('secret');
 
@@ -51,6 +53,41 @@ test('saves and loads a configuration without credentials', async ({ page }) => 
   await expect(page.locator('#telemetry-mode')).toHaveValue('console');
   await expect(page.locator('#quiet-mode-toggle')).toBeChecked();
   await expect(page.locator('#stop-on-error')).toBeChecked();
+  await expect(page.locator('#max-runtime')).toHaveValue('45');
+});
+
+test('round-trips a bounded Python live configuration and rejects invalid limits', async ({ page }) => {
+  const clientPath = path.join(__dirname, '..', 'client', 'index.html');
+  await page.goto(`${pathToFileURL(clientPath).href}#configure`);
+  await page.locator('#execution-engine').selectOption('sqlpysim');
+  await page.locator('[data-mode="query"]').click();
+  await page.locator('#max-runtime').fill('60');
+  await page.locator('#telemetry-mode').selectOption('live');
+  await page.locator('#statistics-source').selectOption('runtime');
+  const checks = await page.evaluate(() => {
+    const profile = createConfigurationProfile();
+    const restored = validateConfigurationProfile(profile);
+    profile.configuration.mode = 'workload';
+    profile.configuration.source = { groups: [
+      { fileName: 'test.sql', content: 'SELECT 1;', threads: 1, iterations: 10, thinkTimeMs: 0 }
+    ] };
+    const workload = validateConfigurationProfile(profile);
+    const rejected = [];
+    for (const limit of [0, -1, 86401, 1.5]) {
+      profile.configuration.execution.maxRuntimeSeconds = limit;
+      try { validateConfigurationProfile(profile); } catch (error) { rejected.push(error.message); }
+    }
+    profile.configuration.engine = 'sqlsim';
+    profile.configuration.mode = 'replay';
+    profile.configuration.execution.maxRuntimeSeconds = 1;
+    try { validateConfigurationProfile(profile); } catch (error) { rejected.push(error.message); }
+    return { restored, workload, rejected };
+  });
+  expect(checks.restored.execution.maxRuntimeSeconds).toBe(60);
+  expect(checks.restored.execution.telemetry).toBe('live');
+  expect(checks.workload.mode).toBe('workload');
+  expect(checks.rejected).toHaveLength(5);
+  expect(checks.rejected.every(message => message.includes('Maximum runtime'))).toBe(true);
 });
 
 test('restores embedded SQL file and mixed workload sources', async ({ page }) => {
@@ -95,6 +132,7 @@ test('restores embedded SQL file and mixed workload sources', async ({ page }) =
   await expect(page.locator('#sql-file-detail')).toContainText('2 batches');
   await expect(page.locator('#file-mode .simple-threads')).toHaveValue('4');
   await expect(page.locator('#file-mode .simple-iterations')).toHaveValue('5');
+  await expect(page.locator('#max-runtime')).toHaveValue('');
 
   baseProfile.configuration.mode = 'workload';
   baseProfile.configuration.source = {

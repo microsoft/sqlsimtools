@@ -51,6 +51,9 @@ macOS instructions.
 
 sqlpysim is Python source and does not require compilation.
 
+Windows environments that require Microsoft's package-feed proxy should
+[configure pip first](sqlpysim/BUILD.md#microsoft-package-feed-proxy-windows).
+
 ```powershell
 cd sqlpysim
 python -m venv .venv

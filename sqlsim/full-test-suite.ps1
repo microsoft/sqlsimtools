@@ -1380,6 +1380,22 @@ Test-Command -Name "WAITFOR Timeout + Second Batch" -Description "Query timeout 
     -ExpectedOutput "AfterTimeout" `
     -ShouldFail $true
 
+Test-Command -Name "Maximum Runtime Cancellation" -Description "Cancel active work at the whole-run deadline and retain final JSON" `
+    -Command {
+        $runtimeFile = Join-Path $script:testDir "maxruntime-results.json"
+        $events = Invoke-Sqlsim -Q "WAITFOR DELAY '00:00:10'; SELECT 1" -n 2 -maxruntime 1 -stream-json -json -o $runtimeFile -q | ConvertFrom-Json
+        $exitCode = $LASTEXITCODE
+        $result = Get-Content -LiteralPath $runtimeFile -Raw | ConvertFrom-Json
+        if ($exitCode -ne 0 -or -not $result.success -or $result.stop_reason -ne 'maxruntime' -or
+            $result.cancelled_executions -ne 2 -or $result.metrics.total_runtime_seconds -ge 5 -or
+            $result.configuration.max_runtime_seconds -ne 1 -or $events[0].type -ne 'started' -or
+            $events[0].max_runtime_seconds -ne 1 -or $events[-1].stop_reason -ne 'maxruntime' -or
+            $events[-1].cancelled_executions -ne 2) {
+            throw 'Maximum runtime did not cancel both queries within the expected window'
+        }
+        'Maximum runtime verified'
+    } -ExpectedOutput "Maximum runtime verified"
+
 # Test: NULL values in multiple column types
 Test-Command -Name "NULL Multiple Types + Second Batch" -Description "NULL values in various types must not break next batch" `
     -Command { Invoke-Sqlsim -Q "SELECT CAST(NULL AS INT) AS NullInt, CAST(NULL AS DATETIME) AS NullDT, CAST(NULL AS DECIMAL(10,2)) AS NullDec, CAST(NULL AS UNIQUEIDENTIFIER) AS NullGuid`nGO`nSELECT 'NullTypesOK' AS Status" } `

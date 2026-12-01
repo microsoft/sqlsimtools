@@ -437,6 +437,9 @@ $html = @"
         <span><span class="cfg-label">Auth</span>$authMethod</span>
         <span><span class="cfg-label">Threads</span>$cfgThreads</span>
         <span><span class="cfg-label">Iterations</span>$cfgIterations</span>
+        $(if ($null -ne $config.max_runtime_seconds) {
+            "<span><span class='cfg-label'>Maximum runtime</span>$(ConvertTo-ReportNumber $config.max_runtime_seconds) seconds</span>"
+        })
         <span><span class="cfg-label">ODBC</span>$(ConvertTo-HtmlText $config.odbc_driver)</span>
         $workloadCard
         $editionInfo

@@ -159,6 +159,7 @@ TEST_NAMES=(
   "INSERT EXEC + Second Batch"
   "Severity 16 Error + Second Batch"
   "WAITFOR Timeout + Second Batch"
+  "Maximum Runtime Cancellation"
   "NULL Multiple Types + Second Batch"
   "Unicode Query Literals (File)"
   "Binary Data + Second Batch"
@@ -702,6 +703,18 @@ test_cmd "Severity 16 Error + Second Batch" "Severity 16 error should not preven
   "${BASE[@]}" "${AUTH[@]}" -Q "$(printf "RAISERROR('Sev16 test', 16, 1)\nGO\nSELECT 'AfterSev16' AS Status")"
 test_cmd "WAITFOR Timeout + Second Batch" "Query timeout in first batch should not prevent second batch" 1 "AfterTimeout" -- \
   "${BASE[@]}" "${AUTH[@]}" -t 1 -Q "$(printf "WAITFOR DELAY '00:00:05'\nGO\nSELECT 'AfterTimeout' AS Status")"
+runtime_file="$TEST_DIR/maxruntime-results.json"
+runtime_out="$(with_secret "$SQLSIM" "${BASE[@]}" "${AUTH[@]}" -Q "WAITFOR DELAY '00:00:10'; SELECT 1" -n 2 -maxruntime 1 -stream-json -json -o "$runtime_file" -q)"
+runtime_exit=$?
+echo "${YELLOW}TEST: Maximum Runtime Cancellation${RESET}"
+echo "${GRAY}  Description: Cancel active work at the whole-run deadline and retain final JSON${RESET}"
+if [ "$runtime_exit" -eq 0 ] \
+  && jq -e '.success and .stop_reason == "maxruntime" and .cancelled_executions == 2 and .metrics.total_runtime_seconds < 5 and .configuration.max_runtime_seconds == 1' "$runtime_file" >/dev/null \
+  && jq -s -e '.[0].type == "started" and .[0].max_runtime_seconds == 1 and .[-1].stop_reason == "maxruntime" and .[-1].cancelled_executions == 2' <<<"$runtime_out" >/dev/null; then
+  _pass
+else
+  _fail "Maximum runtime did not cancel both queries within the expected window"
+fi
 test_cmd "NULL Multiple Types + Second Batch" "NULL values in various types must not break next batch" 0 "NullTypesOK" -- \
   "${BASE[@]}" "${AUTH[@]}" -Q "$(printf "SELECT CAST(NULL AS INT) AS NullInt, CAST(NULL AS DATETIME) AS NullDT, CAST(NULL AS DECIMAL(10,2)) AS NullDec, CAST(NULL AS UNIQUEIDENTIFIER) AS NullGuid\nGO\nSELECT 'NullTypesOK' AS Status")"
 

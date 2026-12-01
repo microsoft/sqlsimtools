@@ -101,6 +101,9 @@ its executable bit, run `chmod +x ./sqlsim/x64/sqlsim`.
 
 sqlpysim requires Python 3.10 or later.
 
+Windows environments that require Microsoft's package-feed proxy should
+[configure pip before installing dependencies](sqlpysim/BUILD.md#microsoft-package-feed-proxy-windows).
+
 1. Download `sqlpysim-<version>-src.zip` from the release.
 2. On Windows, if you trust the download, unblock it so the included PowerShell
    examples run: `Unblock-File .\sqlpysim-<version>-src.zip`.

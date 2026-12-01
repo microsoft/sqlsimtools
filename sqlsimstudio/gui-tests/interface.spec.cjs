@@ -435,6 +435,79 @@ test('compares saved result files and reloads exported comparisons', async ({ pa
   await expect(page.locator('#config-statistics-a')).toHaveText('Query Store');
 });
 
+test('maximum runtime preview works for both engines and is disabled for replay', async ({ page }) => {
+  await openStudio(page);
+  await page.locator('[data-mode="query"]').click();
+  await page.locator('#max-runtime').fill('45');
+  await expect(page.locator('#command-text')).toContainText('-maxruntime 45');
+  await page.locator('#execution-engine').selectOption('sqlpysim');
+  await expect(page.locator('#command-text')).toContainText('-maxruntime 45');
+  await page.locator('#execution-engine').selectOption('sqlsim');
+  await page.locator('[data-mode="replay"]').click();
+  await expect(page.locator('#max-runtime')).toBeDisabled();
+  await expect(page.locator('#command-text')).not.toContainText('-maxruntime');
+  await page.locator('[data-mode="query"]').click();
+  await expect(page.locator('#max-runtime')).toHaveValue('45');
+});
+
+test('runtime stopwatch waits for the engine, counts across a paused tab, and reports stopping', async ({ page }) => {
+  await page.clock.install();
+  await openStudio(page);
+  await page.evaluate(() => prepareMonitor(true, {
+    telemetry: 'live', mode: 'query', database: 'tempdb', server: 'localhost',
+    threads: 2, iterations: 50, maxRuntimeSeconds: 10
+  }));
+  await expect(page.locator('#runtime-countdown-value')).toHaveText('Waiting for engine');
+  await page.clock.fastForward(5000);
+  await expect(page.locator('#runtime-countdown-value')).toHaveText('Waiting for engine');
+  await page.evaluate(() => applyRunSnapshot({
+    state: 'running', telemetry: 'live', logs: [],
+    progress: { type: 'started', timestamp: 'start', threads: 2, max_runtime_seconds: 10 }
+  }));
+  await expect(page.locator('#runtime-countdown-value')).toHaveText('00:00:10');
+  await page.clock.fastForward(7000);
+  await expect(page.locator('#runtime-countdown-value')).toHaveText('00:00:03');
+  await page.clock.fastForward(4000);
+  await expect(page.locator('#runtime-countdown-label')).toHaveText('Deadline reached');
+  await expect(page.locator('#runtime-countdown-value')).toHaveText('Stopping...');
+  await expect(page.locator('#run-state-label')).toHaveText('Running...');
+  await page.evaluate(() => applyRunSnapshot({
+    state: 'completed', telemetry: 'live', logs: [],
+    result: { success: true, stop_reason: 'maxruntime', cancelled_executions: 2,
+      configuration: { max_runtime_seconds: 10, total_batches: 5 },
+      metrics: { total_runtime_seconds: 11 } }
+  }));
+  await expect(page.locator('#runtime-countdown-label')).toHaveText('Maximum runtime reached');
+  await expect(page.locator('#result-status-title')).toHaveText('Maximum runtime reached');
+  await expect(page.locator('#result-status-detail')).toContainText('2 execution(s) cancelled');
+  await expect(page.locator('#percent-complete')).not.toHaveText('100%');
+  await page.clock.fastForward(5000);
+  await expect(page.locator('#runtime-countdown-value')).toHaveText('00:00:00');
+});
+
+test('runtime stopwatch freezes at early completion and is absent without live telemetry', async ({ page }) => {
+  await page.clock.install();
+  await openStudio(page);
+  const request = { mode: 'query', database: 'tempdb', server: 'localhost', threads: 1, iterations: 1, maxRuntimeSeconds: 30 };
+  await page.evaluate(value => prepareMonitor(false, { ...value, telemetry: 'final' }), request);
+  await expect(page.locator('#runtime-countdown')).toBeHidden();
+  await page.evaluate(value => prepareMonitor(true, { ...value, telemetry: 'live', maxRuntimeSeconds: null }), request);
+  await expect(page.locator('#runtime-countdown')).toBeHidden();
+  await page.evaluate(value => {
+    prepareMonitor(true, { ...value, telemetry: 'live' });
+    applyRunSnapshot({
+      state: 'completed', telemetry: 'live', logs: [],
+      progress: { type: 'completed', timestamp: 'end', elapsed_seconds: 2 },
+      result: { success: true, stop_reason: 'completed', configuration: { total_batches: 1 },
+        metrics: { total_runtime_seconds: 2 } }
+    });
+  }, request);
+  await expect(page.locator('#runtime-countdown-value')).toHaveText('00:00:28');
+  await page.clock.fastForward(60000);
+  await expect(page.locator('#runtime-countdown-value')).toHaveText('00:00:28');
+  await expect(page.locator('#result-status-title')).toHaveText('Run completed successfully');
+});
+
 test('shows live per-query statistics in Monitor', async ({ page }) => {
   await openStudio(page);
   const request = { telemetry: 'live', mode: 'query', database: 'tempdb', server: 'localhost', threads: 4, iterations: 10 };

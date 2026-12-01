@@ -161,10 +161,16 @@ conda activate sqlpysim
 
 The mssql-python driver is Microsoft's official native Python driver for SQL Server.
 
-**Install the tested version with pip:**
+**Install the pinned version with pip:**
 
-The package's `requirements.txt` pins the version sqlpysim is tested with
-(`mssql-python==1.18.0`). Install from it in the `sqlpysim` folder:
+The package's `requirements.txt` pins the 1.1.0 candidate
+(`mssql-python==1.19.0`) for the `Cursor.cancel()` API. Earlier Windows x64
+live results apply to 1.18.0; live compatibility validation of 1.19.0 is
+pending. Install from it in the
+`sqlpysim` folder:
+
+On Windows, if your environment requires Microsoft's package-feed proxy,
+first follow the [pip configuration instructions](BUILD.md#microsoft-package-feed-proxy-windows).
 
 ```bash
 # Linux/macOS
@@ -599,6 +605,7 @@ matching the final JSON `metrics.warnings.list` contract.
 |-----------|-------------|---------|
 | `-p` | Prepared statements (accepted with warning, not functional) | Off |
 | `-stoponerror` | Stop on first error | Off |
+| `-maxruntime <seconds>` | Whole-run cancellation deadline (integer 1-86400) | Disabled |
 | `-reconnect` | Reconnect for each iteration | Off |
 | `-usepool` | Enable connection pooling (requires `-reconnect`) | Off |
 | `-retry <count>` | Connection retry attempts (0–255) | 0 |
@@ -609,6 +616,40 @@ matching the final JSON `metrics.warnings.list` contract.
 [↑ Back to Table of Contents](#table-of-contents)
 
 ## Limits and Resource Considerations
+
+### Whole-run cancellation deadline (1.1.0)
+
+`-maxruntime <seconds>` applies to `-Q`, `-i`, `-workload`, and connection
+tests. It requires `mssql-python` 1.19.0 or later with `Cursor.cancel()`.
+The timer starts before worker connections and ramp-up. It does not replace
+finite iterations or workload JSON `duration_seconds`; earlier natural
+completion still ends the run.
+
+At the deadline, workers stop admitting new work, connection retry delays,
+ramp-up, and think-time waits are interrupted, and active execute, fetch,
+and next-result operations receive cancellation requests.
+JSON `duration_seconds` still finishes the current iteration gracefully.
+`-t` remains an independent per-query timeout.
+
+The deadline requests cancellation; it does not guarantee exact process
+exit time. In-progress login cannot be cancelled by the cursor API (use
+`-l` to bound login attempts). Driver cancellation, cleanup, and server-side
+rollback can take additional time. Already completed server work is not undone.
+
+Reaching the limit is normal bounded completion (exit 0, `success: true`)
+unless another error or cancellation-request failure occurred.
+Intentionally cancelled executions are excluded from completed-query
+throughput and error totals, and are counted separately.
+When opted in, final JSON includes `configuration.max_runtime_seconds`,
+root `stop_reason` (`maxruntime`, `completed`, or `error`), and root
+`cancelled_executions`. Completed stream events include the latter two
+fields too. If the deadline was reached, `maxruntime` takes precedence;
+also check `success` and error totals. Text output includes the stop reason
+and count. Existing output shapes are unchanged when the option is omitted.
+
+When enabled, normal and verbose configuration output (including saved
+text output with `-o`) prints `Maximum runtime: <seconds> seconds`.
+The initial `started` stream event includes `max_runtime_seconds`.
 
 sqlpysim does not impose fixed size caps on SQL text, SQL script files, or
 workload JSON files. Those inputs are memory-bound and remain subject to

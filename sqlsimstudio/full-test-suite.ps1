@@ -978,6 +978,53 @@ try {
         Assert-Rejected -Payload (New-RunPayload @{ queryTimeoutSeconds = 86401 }) -ExpectedError 'Query timeout'
     }
 
+    foreach ($limit in @(0, -1, 86401)) {
+        Test-Case "maximum runtime $limit is rejected" {
+            Assert-Rejected -Payload (New-RunPayload @{ maxRuntimeSeconds = $limit }) -ExpectedError 'Maximum runtime'
+        }
+    }
+
+    Test-Case 'maximum runtime with replay is rejected' {
+        Assert-Rejected -Payload (New-RunPayload @{
+            mode = 'replay'; query = $null; inputFileName = 'capture.xml'
+            inputContent = '<replay><event name="sql_batch_completed"><data name="batch_text"><value>SELECT 1</value></data><action name="session_id"><value>51</value></action></event></replay>'
+            replayMode = 'fast'; maxRuntimeSeconds = 1
+        }) -ExpectedError 'Maximum runtime is not supported for replay'
+    }
+
+    foreach ($runtimeEngine in @('sqlsim', 'sqlpysim')) {
+        foreach ($runtimeTelemetry in @('live', 'final')) {
+            Test-Case "$runtimeEngine maximum runtime cancels active work with $runtimeTelemetry telemetry" -RequiresServer {
+                $response = Invoke-StudioApi -Payload (New-RunPayload @{
+                    engine = $runtimeEngine; telemetry = $runtimeTelemetry
+                    query = "WAITFOR DELAY '00:00:10'; SELECT 1;"
+                    maxRuntimeSeconds = 1; queryTimeoutSeconds = 30; threads = 2; iterations = 1
+                })
+                if ($response.Status -ne [Net.HttpStatusCode]::Accepted) {
+                    return "run was not accepted: $($response.Body)"
+                }
+                $deadline = [DateTime]::UtcNow.AddSeconds(25)
+                do {
+                    Start-Sleep -Milliseconds 200
+                    $run = (Invoke-StudioApi -Method GET -Path '/api/runs/current').Json
+                } while ($run.state -notin 'completed', 'failed', 'stopped' -and [DateTime]::UtcNow -lt $deadline)
+                if ($run.state -ne 'completed' -or $run.exitCode -ne 0 -or -not $run.result.success) {
+                    return "expected successful bounded completion: $($run | ConvertTo-Json -Depth 4 -Compress)"
+                }
+                if ($run.result.stop_reason -ne 'maxruntime' -or $run.result.configuration.max_runtime_seconds -ne 1) {
+                    return 'maximum runtime was not forwarded or final stop reason was lost'
+                }
+                if ($run.result.cancelled_executions -ne 2 -or $run.result.metrics.total_runtime_seconds -ge 10) {
+                    return 'active queries were not cancelled before natural completion'
+                }
+                if ($runtimeTelemetry -eq 'live' -and $run.progress.stop_reason -ne 'maxruntime') {
+                    return 'completed stream event lost the stop reason'
+                }
+                return $null
+            }
+        }
+    }
+
     Test-Case 'certificate hostname containing a separator is rejected' {
         Assert-Rejected -Payload (New-RunPayload @{ certificateHostname = "host;x=1" }) -ExpectedError "cannot contain"
     }

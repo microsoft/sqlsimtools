@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <unordered_map>
 #include <vector>
+#include <mutex>
 
 // Forward declarations for replay types
 enum class ReplayEventType;
@@ -55,6 +56,11 @@ public:
     // Query execution
     bool execute(const std::string& query);
     bool executePrepared(const std::string& query);
+    void enableCancellation() { cancellationEnabled_ = true; }
+    bool requestCancellation();
+    bool isLastErrorCancelled() const {
+        return lastError_.rfind("HY008:", 0) == 0 || lastError_.find("\nHY008:") != std::string::npos;
+    }
     
     // Replay event execution (used by replay mode)
     bool executeReplayEvent(const ReplayEvent& event, 
@@ -98,6 +104,29 @@ public:
     void clearWarnings() { warnings_.clear(); }
 
 private:
+    template<typename Operation>
+    SQLRETURN statementCall(SQLHSTMT stmt, Operation operation) {
+        if (!cancellationEnabled_) return operation();
+        {
+            std::lock_guard<std::mutex> lock(cancellationMutex_);
+            if (cancellationRequested_) {
+                if (lastError_.empty()) lastError_ = "HY008: Maximum runtime reached";
+                return SQL_ERROR;
+            }
+            activeStatement_ = stmt;
+        }
+        SQLRETURN result = operation();
+        {
+            // SQLCancel must finish before this handle can be reused or freed.
+            std::lock_guard<std::mutex> lock(cancellationMutex_);
+            activeStatement_ = SQL_NULL_HSTMT;
+        }
+        return result;
+    }
+    bool cancellationEnabled_ = false;
+    bool cancellationRequested_ = false;
+    SQLHSTMT activeStatement_ = SQL_NULL_HSTMT;
+    std::mutex cancellationMutex_;
     void cleanup();
     void captureError(SQLSMALLINT handleType, SQLHANDLE handle);
     void captureInfoMessages(SQLHSTMT stmt);  // Capture PRINT statements

@@ -562,6 +562,7 @@ if ($LASTEXITCODE -eq 0) {
 | `-Q <query>` | Query or queries to execute (GO on its own line separates batches) | `-Q "SELECT * FROM Users"` |
 | `-i <input_file>` | File containing SQL queries (GO on its own line separates batches) | `-i queries.sql` |
 | `-t <seconds>` | Query timeout (default: driver default, range: 0-86400) | `-t 60` |
+| `-maxruntime <seconds>` | Whole-run cancellation deadline (1-86400 seconds; excludes replay) | `-maxruntime 60` |
 
 See [Limits and Resource Considerations](#limits-and-resource-considerations)
 for query, script, workload, replay, result, and concurrency limits.
@@ -1449,6 +1450,47 @@ When `duration_seconds` is set:
 **Clean shutdown behavior:** When the deadline is reached, the currently executing query and iteration complete fully — no queries are interrupted mid-flight. The thread simply does not start a new iteration. This means every counted iteration represents a complete unit of work (e.g., a full stored procedure execution / business transaction), which is important for accurate throughput measurement.
 
 This enables demo scenarios like: "Run 100 OLTP users for 60 seconds at 128 vCores, then run 200 users for 60 seconds at 192 vCores" — comparing throughput between configurations.
+
+### Whole-run cancellation deadline
+
+New in 1.1.0, `-maxruntime <seconds>` sets an opt-in whole-run limit for
+`-Q`, `-i`, `-workload`, and connection tests. Use an integer from 1 to 86400.
+The timer starts before worker connections and ramp-up. It does not replace
+iteration counts or JSON `duration_seconds`: whichever finishes first wins.
+
+At the deadline, no new work is admitted, ramp-up and think-time waits end,
+and active statement operations receive cancellation requests, including
+prepared execution and result fetching. This differs from JSON
+`duration_seconds`, which finishes the current iteration gracefully, and
+from `-t`, which times out each query independently.
+
+This is a cancellation deadline, **not an exact process-exit guarantee**.
+An in-progress login (including driver-managed connection retries) cannot be
+cancelled through the statement API; use `-l` to bound login attempts.
+Cancellation, connection cleanup, and server-side rollback may outlast the
+deadline. Cancellation cannot undo already completed server work. Replay
+explicitly rejects `-maxruntime` in this release.
+
+Reaching the limit is normal bounded completion: exit code 0 and
+`success: true` unless an unrelated error or a cancellation-request failure
+occurred. Queries interrupted with cancellation diagnostics are reported
+separately as `cancelled_executions`; they are not successful executions and
+do not contribute to completed-query throughput or error totals.
+Other SQL errors and per-query timeouts remain failures.
+
+When opted in, final JSON and the completed stream event include
+`stop_reason` (`maxruntime`, `completed`, or `error`) and
+`cancelled_executions`. If the deadline was reached, `maxruntime` takes
+precedence as the stop reason; check `success` and error totals too.
+Text output prints the same stop reason and count. Without this option,
+existing output shapes and duration semantics are unchanged.
+
+When enabled, normal and verbose configuration output (including saved
+text output with `-o`) prints `Maximum runtime: <seconds> seconds`.
+Final JSON records the limit as `configuration.max_runtime_seconds`, and
+the initial `started` stream event includes `max_runtime_seconds`.
+Saved-result HTML execution reports display the limit, and comparison
+reports treat different limits as different execution options.
 
 ### Think Time
 
@@ -2389,6 +2431,9 @@ With the `-v` flag, detailed per-operation metrics are included:
 | `configuration.prepared_statements` | boolean | Set to true when `-p` used (shown only when enabled) |
 | `configuration.login_timeout` | number | Login timeout in seconds (shown only when `-l` used) |
 | `configuration.query_timeout` | number | Query timeout in seconds (shown only when `-t` used) |
+| `configuration.max_runtime_seconds` | number | Whole-run cancellation limit in seconds (only with `-maxruntime`) |
+| `stop_reason` | string | `maxruntime`, `completed`, or `error` (only with `-maxruntime`) |
+| `cancelled_executions` | number | Executions interrupted by the maximum-runtime limit, excluded from completed execution counts (only with `-maxruntime`) |
 | `configuration.reconnect_per_iteration` | boolean | Set to true when `-reconnect` used (shown only when enabled) |
 | `configuration.connection_pooling` | boolean | Set to true when `-usepool` used (shown only when enabled) |
 | `configuration.stop_on_error` | boolean | Set to true when `-stoponerror` used (shown only when enabled) |

@@ -168,6 +168,7 @@ class WorkloadConfig:
     """Workload configuration."""
     threads: int = 1
     iterations: int = 1
+    max_runtime: int = 0
     prepared_statements: bool = False
     quiet_mode: bool = False
     verbose: bool = False
@@ -321,6 +322,7 @@ class BatchResult:
     batch_index: int
     sql: str
     success: bool = False
+    cancelled: bool = False
     rows_affected: int = 0
     execution_time_ms: float = 0.0
     error: Optional[str] = None
@@ -652,11 +654,60 @@ output = TimestampOutput()
 # Connection Manager
 # =============================================================================
 
+class RuntimeExpired(Exception):
+    """The whole-run deadline has expired."""
+
+
+class RuntimeLimit:
+    """Own cursor lifetimes while another thread requests cancellation."""
+
+    def __init__(self, seconds: int, stop: threading.Event, metrics: 'MetricsCollector'):
+        self.seconds = seconds
+        self.stop = stop
+        self.metrics = metrics
+        self.reached = False
+        self.cancelled_executions = 0
+        self.lock = threading.Lock()
+        self.cursors: set = set()
+        self.finished = threading.Event()
+        self.thread: Optional[threading.Thread] = None
+
+    def start(self):
+        self.thread = threading.Thread(target=self._watch, name="maxruntime")
+        self.thread.start()
+
+    def _watch(self):
+        if self.finished.wait(self.seconds):
+            return
+        with self.lock:
+            self.reached = True
+            self.stop.set()
+        reported = set()
+        while not self.finished.is_set():
+            with self.lock:
+                for cursor in self.cursors:
+                    try:
+                        cursor.cancel()
+                    except Exception as error:
+                        if cursor not in reported:
+                            self.metrics.record_error(
+                                f"Maximum-runtime cancellation failed: {sanitize_error_message(str(error))}",
+                                "cancellation_error")
+                            reported.add(cursor)
+            self.finished.wait(0.05)
+
+    def finish(self):
+        self.finished.set()
+        if self.thread is not None:
+            self.thread.join()
+
+
 class ConnectionManager:
     """Manages database connections."""
     
-    def __init__(self, config: ConnectionConfig):
+    def __init__(self, config: ConnectionConfig, runtime: Optional[RuntimeLimit] = None):
         self.config = config
+        self.runtime = runtime
         self.connection: Any = None
         self.connect_time_ms: float = 0.0
         
@@ -784,6 +835,8 @@ class ConnectionManager:
         # Retry logic
         last_error = None
         for attempt in range(self.config.retry_count + 1):
+            if self.runtime is not None and self.runtime.stop.is_set():
+                raise RuntimeExpired()
             try:
                 # connect(timeout=) maps to SQL_ATTR_LOGIN_TIMEOUT; the per-statement
                 # query timeout is the Connection.timeout property, set after connecting.
@@ -809,7 +862,10 @@ class ConnectionManager:
             except Exception as e:
                 last_error = e
                 if attempt < self.config.retry_count:
-                    time.sleep(self.config.retry_delay)
+                    if self.runtime is None:
+                        time.sleep(self.config.retry_delay)
+                    elif self.runtime.stop.wait(self.config.retry_delay):
+                        raise RuntimeExpired() from e
         
         raise last_error
     
@@ -822,24 +878,31 @@ class ConnectionManager:
     def query_server_edition(self) -> str:
         """Query SQL Server edition."""
         try:
-            cursor = self.connection.cursor()
-            cursor.execute("SELECT SERVERPROPERTY('Edition')")
-            row = cursor.fetchone()
-            cursor.close()
+            row = self._query_server_property("SELECT SERVERPROPERTY('Edition')")
             return str(row[0]) if row else "Unknown"
-        except:
+        except RuntimeExpired:
+            raise
+        except Exception:
             return "Unknown"
 
     def query_server_version(self) -> str:
         """Query the SQL Server product version."""
         try:
-            cursor = self.connection.cursor()
-            cursor.execute("SELECT CAST(SERVERPROPERTY('ProductVersion') AS NVARCHAR(128))")
-            row = cursor.fetchone()
-            cursor.close()
+            row = self._query_server_property("SELECT CAST(SERVERPROPERTY('ProductVersion') AS NVARCHAR(128))")
             return str(row[0]) if row and row[0] is not None else ""
+        except RuntimeExpired:
+            raise
         except Exception:
             return ""
+
+    def _query_server_property(self, query: str):
+        executor = QueryExecutor(self.connection, quiet=True, runtime=self.runtime)
+        try:
+            cursor = executor._get_cursor()
+            cursor.execute(query)
+            return cursor.fetchone()
+        finally:
+            executor.close()
     
     def __enter__(self):
         return self.connect()
@@ -859,13 +922,15 @@ class QueryExecutor:
     GO_PATTERN = re.compile(r'^\s*GO\s*$', re.MULTILINE | re.IGNORECASE)
     
     def __init__(self, connection: Any, quiet: bool = False,
-                 query_stats: bool = False, verbose: bool = False):
+                 query_stats: bool = False, verbose: bool = False,
+                 runtime: Optional[RuntimeLimit] = None):
         self.connection = connection
         self.quiet = quiet
         self.query_stats = query_stats
         self.verbose = verbose
         self.spid = 0  # SQL Server session ID, read once when query stats are enabled
         self._cursor = None  # Reusable cursor (like sqlsim's single hstmt_)
+        self.runtime = runtime
     
     @classmethod
     def split_batches(cls, sql: str) -> List[str]:
@@ -875,12 +940,33 @@ class QueryExecutor:
     
     def _get_cursor(self):
         """Get or create reusable cursor (matches sqlsim behavior)."""
+        if self.runtime is not None:
+            with self.runtime.lock:
+                if self.runtime.reached:
+                    raise RuntimeExpired()
+                if self._cursor is None:
+                    self._cursor = self.connection.cursor()
+                    if not callable(getattr(self._cursor, "cancel", None)):
+                        self._cursor.close()
+                        self._cursor = None
+                        raise RuntimeError("-maxruntime requires mssql-python 1.19.0 or later with Cursor.cancel()")
+                    self.runtime.cursors.add(self._cursor)
+                return self._cursor
         if self._cursor is None:
             self._cursor = self.connection.cursor()
         return self._cursor
     
     def close(self):
         """Close the reusable cursor."""
+        if self.runtime is not None:
+            with self.runtime.lock:
+                cursor = self._cursor
+                self._cursor = None
+                if cursor is not None:
+                    self.runtime.cursors.discard(cursor)
+            if cursor is not None:
+                cursor.close()
+            return
         if self._cursor is not None:
             cursor = self._cursor
             self._cursor = None
@@ -1015,6 +1101,7 @@ class QueryExecutor:
                     total_warnings += self._capture_messages(
                         cursor, result, result.query_stats, self.verbose)
                 except Exception as next_err:
+                    result.cancelled = self._is_cancelled(next_err)
                     # Error from a later statement in a multi-statement batch
                     error_msg = self._strip_odbc_prefix(str(next_err))
                     if len(error_msg) > 1000:
@@ -1032,6 +1119,7 @@ class QueryExecutor:
             result.warning_count = total_warnings
             
         except Exception as e:
+            result.cancelled = self._is_cancelled(e)
             error_msg = str(e)
             if len(error_msg) > 1000:
                 error_msg = error_msg[:1000]
@@ -1046,6 +1134,11 @@ class QueryExecutor:
             result.query_stats.row_count = result.rows_affected if result.success else -1
             result.query_stats.success = result.success
         return result
+
+    def _is_cancelled(self, error: Exception) -> bool:
+        return (self.runtime is not None and self.runtime.reached and
+                (isinstance(error, RuntimeExpired) or
+                 getattr(error, "sqlstate", None) == "HY008"))
 
 
 # =============================================================================
@@ -1079,6 +1172,8 @@ class MetricsCollector:
         self.end_time_iso: str = ""
         self.server_edition: str = ""
         self.server_version: str = ""
+        self.stop_reason: str = ""
+        self.cancelled_executions: int = 0
         self.first_execution_time: Optional[float] = None
         self.last_execution_time: Optional[float] = None
     
@@ -1266,6 +1361,8 @@ class WorkloadSimulator:
         self.batches = batches
         self.metrics = MetricsCollector()
         self._stop_flag = threading.Event()
+        self.runtime = (RuntimeLimit(workload_config.max_runtime, self._stop_flag, self.metrics)
+                        if workload_config.max_runtime > 0 else None)
         self._server_edition = ""
         self._edition_lock = threading.Lock()
         self._edition_queried = False
@@ -1425,8 +1522,11 @@ class WorkloadSimulator:
             payload = (
                 f'{{"type":"started","timestamp":"{timestamp}"'
                 f',"version":"{__version__}"'
-                f',"threads":{self.workload_config.threads}}}'
+                f',"threads":{self.workload_config.threads}'
             )
+            if self.workload_config.max_runtime > 0:
+                payload += f',"max_runtime_seconds":{self.workload_config.max_runtime}'
+            payload += '}'
         else:
             elapsed = time.perf_counter() - self._stream_start
             counters = self.metrics.get_live_counters()
@@ -1453,6 +1553,9 @@ class WorkloadSimulator:
                 payload += f',"server_edition":{json.dumps(server_edition)}'
             if event_type == "completed":
                 payload += f',"status":"{"success" if success else "error"}"'
+                if self.runtime is not None:
+                    reason = "maxruntime" if self.runtime.reached else "completed" if success else "error"
+                    payload += f',"stop_reason":"{reason}","cancelled_executions":{self.runtime.cancelled_executions}'
             payload += '}'
 
         with self._stream_lock:
@@ -1480,13 +1583,15 @@ class WorkloadSimulator:
         # run does not report success here either.
         has_errors = (self.metrics.total_errors > 0
                       or self.metrics.execution_failures > 0
-                      or self.metrics.execution_successes == 0)
+                      or (self.metrics.execution_successes == 0
+                          and not (self.runtime is not None and self.runtime.reached)))
         self._write_stream_event("completed", not has_errors)
     
     def _worker_thread(self, thread_id: int) -> List[str]:
         """Worker thread function."""
         messages = []
         connection = None
+        executor = None
 
         # In workload file mode each thread has its own batches, iteration
         # count, duration and think time. Otherwise every thread shares the
@@ -1503,10 +1608,14 @@ class WorkloadSimulator:
         verbose_json = self.workload_config.verbose and self.workload_config.json_output
 
         try:
+            if self._stop_flag.is_set():
+                return messages
             # Connect
-            conn_mgr = ConnectionManager(self.conn_config)
+            conn_mgr = ConnectionManager(self.conn_config, self.runtime)
             conn_mgr.connect()
             connection = conn_mgr
+            if self.runtime is not None and self.runtime.reached:
+                return messages
             
             self.metrics.record_connection(conn_mgr.connect_time_ms, True)
             if verbose_json:
@@ -1532,7 +1641,8 @@ class WorkloadSimulator:
                 connection.connection,
                 quiet=self.workload_config.quiet_mode,
                 query_stats=self.workload_config.query_stats,
-                verbose=self.workload_config.verbose
+                verbose=self.workload_config.verbose,
+                runtime=self.runtime
             )
             if self.workload_config.query_stats:
                 executor.enable_query_stats()
@@ -1558,9 +1668,11 @@ class WorkloadSimulator:
                 if self.workload_config.reconnect_per_iteration and iteration > 1:
                     executor.close()  # Close cursor before disconnecting
                     connection.close()
-                    conn_mgr = ConnectionManager(self.conn_config)
+                    conn_mgr = ConnectionManager(self.conn_config, self.runtime)
                     conn_mgr.connect()
                     connection = conn_mgr
+                    if self.runtime is not None and self.runtime.reached:
+                        break
                     self.metrics.record_connection(conn_mgr.connect_time_ms, True)
                     if verbose_json:
                         self.metrics.record_thread_connection(thread_id, conn_mgr.connect_time_ms, True)
@@ -1569,7 +1681,8 @@ class WorkloadSimulator:
                         connection.connection,
                         quiet=self.workload_config.quiet_mode,
                         query_stats=self.workload_config.query_stats,
-                        verbose=self.workload_config.verbose
+                        verbose=self.workload_config.verbose,
+                        runtime=self.runtime
                     )
                     if self.workload_config.query_stats:
                         executor.enable_query_stats()
@@ -1584,6 +1697,10 @@ class WorkloadSimulator:
                         break
                     
                     result = executor.execute_batch(batch_sql, i + 1)
+                    if result.cancelled and self.runtime is not None:
+                        with self.runtime.lock:
+                            self.runtime.cancelled_executions += 1
+                        break
                     self.metrics.record_execution(result.execution_time_ms, result.success)
                     if self.query_stats is not None and result.query_stats is not None:
                         self.query_stats.record(batch_sql, result.query_stats)
@@ -1622,11 +1739,13 @@ class WorkloadSimulator:
 
                 # Think time: simulate application-tier delay between iterations
                 if thread_think_ms > 0 and not self._stop_flag.is_set():
-                    time.sleep(thread_think_ms / 1000.0)
+                    self._stop_flag.wait(thread_think_ms / 1000.0)
             
             # Close executor when done
             executor.close()
         
+        except RuntimeExpired:
+            pass
         except Exception as e:
             safe_error = sanitize_error_message(str(e))
             self.metrics.record_connection(0, False)
@@ -1639,6 +1758,8 @@ class WorkloadSimulator:
                 self._stop_flag.set()
         
         finally:
+            if executor is not None:
+                executor.close()
             if connection:
                 connection.close()
         
@@ -1679,10 +1800,19 @@ class WorkloadSimulator:
             output.write_block(format_set(result.columns, result.rows or []))
     
     def run(self) -> bool:
+        try:
+            return self._run()
+        finally:
+            if self.runtime is not None:
+                self.runtime.finish()
+
+    def _run(self) -> bool:
         """Run the workload simulation."""
         self.metrics.start_time = time.perf_counter()
         self.metrics.start_time_iso = datetime.now().strftime(
             "%Y-%m-%dT%H:%M:%S.%f")[:-3]
+        if self.runtime is not None:
+            self.runtime.start()
         
         output.write("Connecting...")
         
@@ -1712,9 +1842,11 @@ class WorkloadSimulator:
                     # all at once.
                     futures = {}
                     for i in range(self.workload_config.threads):
+                        if self._stop_flag.is_set():
+                            break
                         futures[executor.submit(self._worker_thread, i)] = i
                         if (i + 1) % ramp == 0 and (i + 1) < self.workload_config.threads:
-                            time.sleep(self.workload_config.ramp_delay_ms / 1000.0)
+                            self._stop_flag.wait(self.workload_config.ramp_delay_ms / 1000.0)
                 else:
                     futures = {
                         executor.submit(self._worker_thread, i): i 
@@ -1726,6 +1858,12 @@ class WorkloadSimulator:
                     all_messages.extend(messages)
         
         self.metrics.end_time = time.perf_counter()
+        if self.runtime is not None:
+            self.runtime.finish()
+            self.metrics.stop_reason = ("maxruntime" if self.runtime.reached else
+                                        "error" if self.metrics.total_errors else "completed")
+            self.metrics.cancelled_executions = self.runtime.cancelled_executions
+            output.write(f"Stop reason: {self.metrics.stop_reason}; cancelled executions: {self.metrics.cancelled_executions}")
         self.metrics.end_time_iso = datetime.now().strftime(
             "%Y-%m-%dT%H:%M:%S.%f")[:-3]
 
@@ -1756,6 +1894,8 @@ class WorkloadSimulator:
         output.write("=" * 70)
         output.write("[PHASE 1] Configuration")
         output.write(f"Threads: {self.workload_config.threads}")
+        if self.workload_config.max_runtime > 0:
+            output.write(f"Maximum runtime: {self.workload_config.max_runtime} seconds")
         output.write(f"Iterations per thread: {self.workload_config.iterations}")
         output.write(f"Total batches to execute: {self.workload_config.threads * self.workload_config.iterations * len(self.batches)}")
         output.write(f"Batches in workload: {len(self.batches)}")
@@ -1947,6 +2087,9 @@ def print_json_output(conn_config: ConnectionConfig, workload_config: WorkloadCo
     json_lines.append("{")
     json_lines.append(f'  "version": "{__version__}",')
     json_lines.append(f'  "start_time": "{start_time}",')
+    if workload_config.max_runtime > 0:
+        json_lines.append(f'  "stop_reason": {json.dumps(metrics.stop_reason)},')
+        json_lines.append(f'  "cancelled_executions": {metrics.cancelled_executions},')
 
     def escape_json(value: str) -> str:
         return value.replace('\\', '\\\\').replace('"', '\\"').replace('\n', '\\n')
@@ -2002,6 +2145,8 @@ def print_json_output(conn_config: ConnectionConfig, workload_config: WorkloadCo
         configuration["login_timeout"] = conn_config.login_timeout
     if conn_config.query_timeout > 0:
         configuration["query_timeout"] = conn_config.query_timeout
+    if workload_config.max_runtime > 0:
+        configuration["max_runtime_seconds"] = workload_config.max_runtime
     if workload_config.reconnect_per_iteration:
         configuration["reconnect_per_iteration"] = True
     if workload_config.use_connection_pooling:
@@ -2242,6 +2387,13 @@ Examples:
     
     # Workload Options
     workload_group = parser.add_argument_group('Workload Options')
+    workload_group.add_argument('-maxruntime', dest='max_runtime', type=int, default=None,
+                               metavar='<seconds>',
+                               help='Cancel active work at the whole-run deadline (integer 1-86400 seconds; disabled by default). '
+                               'Starts before connections/ramp-up; natural completion may end the run earlier. '
+                               'Unlike graceful workload JSON duration_seconds or per-query -t, cancels active statements. '
+                               'Login/cleanup can exceed the limit. Requires mssql-python 1.19.0+. '
+                               'Reports stop_reason/cancelled_executions; expiry alone exits 0.')
     workload_group.add_argument('-workload', dest='workload_file', metavar='<jsonfile>',
                                help='Workload definition file (mixed workloads, per-group threads)')
     workload_group.add_argument('-n', dest='threads', type=int, default=1,
@@ -2478,6 +2630,8 @@ def validate_args(args: argparse.Namespace) -> tuple:
         errors.append("Login timeout (-l) must be between 0 and 86400 seconds")
     if args.query_timeout < 0 or args.query_timeout > 86400:
         errors.append("Query timeout (-t) must be between 0 and 86400 seconds")
+    if args.max_runtime is not None and not 1 <= args.max_runtime <= 86400:
+        errors.append("-maxruntime must be an integer between 1 and 86400 seconds")
     if args.retry_count < 0 or args.retry_count > 255:
         errors.append("Retry count (-retry) must be between 0 and 255")
     if args.retry_delay < 1 or args.retry_delay > 60:
@@ -2567,6 +2721,7 @@ def validate_args(args: argparse.Namespace) -> tuple:
     workload_config = WorkloadConfig()
     workload_config.threads = args.threads
     workload_config.iterations = args.iterations
+    workload_config.max_runtime = args.max_runtime or 0
     workload_config.prepared_statements = False
     workload_config.quiet_mode = args.quiet
     workload_config.verbose = args.verbose
@@ -2765,6 +2920,8 @@ def main():
                 output.write(f"Login timeout: {conn_config.login_timeout} seconds")
             if conn_config.query_timeout > 0:
                 output.write(f"Query timeout: {conn_config.query_timeout} seconds")
+            if workload_config.max_runtime > 0:
+                output.write(f"Maximum runtime: {workload_config.max_runtime} seconds")
             if workload_config.reconnect_per_iteration:
                 output.write("Reconnect per iteration: Yes")
             if workload_config.stop_on_error:

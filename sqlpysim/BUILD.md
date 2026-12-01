@@ -17,6 +17,32 @@ To check everything the source test suites need, including ODBC connectivity
 and the AdventureWorksLT fixture, run `..\scripts\check-test-prerequisites.ps1`
 from this directory.
 
+## Microsoft package-feed proxy (Windows)
+
+If your environment requires Microsoft's package-feed proxy, run these
+commands **before installing dependencies**:
+
+```powershell
+py -m pip config set global.index-url https://packagefeedproxy.microsoft.io/pypi/simple/
+py -m pip config list -v
+```
+
+The first command persists pip's package-index setting; it is not a
+repository-local change. The second shows the configuration files and
+settings pip loads so you can check which index is selected. If you use an
+activated virtual environment, you can replace `py` with `python` to inspect
+pip with that interpreter.
+
+Then use the normal installation commands below without an explicit
+`--index-url https://pypi.org/simple`, which would override the configured
+proxy. A `PIP_INDEX_URL` environment variable also overrides the configuration
+file. Other environments can keep their existing package-index configuration.
+
+Configuring the proxy does not guarantee that the pinned driver version is
+available in that feed. If pip cannot find it, check feed availability rather
+than downgrading the requirement or treating a source build as validation of
+the published wheel.
+
 ## Quick Install
 
 ### Option 1: pip install (Recommended)
@@ -58,7 +84,12 @@ python --version
 
 The mssql-python driver is Microsoft's native Python driver for SQL Server. Its wheels include the native connectivity layer, so no separately installed ODBC driver is required.
 
-The current tested pin is `mssql-python==1.18.0`.
+The 1.1.0 candidate pin is `mssql-python==1.19.0`, required for the
+`Cursor.cancel()` API used by `-maxruntime`. Earlier Windows x64 live smoke
+and full results apply to 1.18.0, not this new candidate. Revalidation of
+1.19.0 on Windows, Ubuntu, and Azure is pending. The full suites include a
+maximum-runtime cancellation check; unit tests exercise execute, fetch,
+next-result cancellation, retry delays, and final JSON.
 For ongoing policy and cadence, see [../DRIVER-COMPATIBILITY.md](../DRIVER-COMPATIBILITY.md).
 
 **Install:**

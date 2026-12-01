@@ -281,6 +281,16 @@ input[type="number"] { font-family: "Cascadia Mono", "Consolas", monospace; }
 @keyframes running-pulse { 50% { opacity: .45; box-shadow: 0 0 0 8px rgba(85, 201, 183, .08); } }
 .elapsed { align-items: end; }
 .elapsed strong { font: 500 16px "Cascadia Mono", "Consolas", monospace; }
+.runtime-countdown { display: flex; align-items: center; gap: 8px; color: var(--teal); }
+.runtime-countdown > div { display: flex; flex-direction: column; }
+.runtime-countdown span { font-size: 11px; color: var(--muted); }
+.runtime-countdown strong { font: 500 14px "Cascadia Mono", "Consolas", monospace; }
+.runtime-countdown svg { width: 25px; height: 25px; flex-shrink: 0; }
+.runtime-countdown.deadline-reached { color: var(--red); }
+@media (max-width: 700px) {
+  .monitor-status { flex-wrap: wrap; }
+  .runtime-countdown { flex-basis: 100%; }
+}
 .stop-icon { display: inline-block; width: 8px; height: 8px; margin-right: 5px; background: var(--red); }
 .monitor-grid { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(280px, .7fr); gap: 12px; }
 .metric-hero { padding: 18px 20px 11px; }

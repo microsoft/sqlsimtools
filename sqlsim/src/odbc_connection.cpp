@@ -460,7 +460,7 @@ bool ODBCConnection::execute(const std::string& query) {
         // Drain any remaining results from previous execution
         SQLRETURN drainRet;
         do {
-            drainRet = SQLMoreResults(hstmt_);
+            drainRet = statementCall(hstmt_, [&]() { return SQLMoreResults(hstmt_); });
         } while (drainRet == SQL_SUCCESS || drainRet == SQL_SUCCESS_WITH_INFO);
         
         // Close any existing cursor
@@ -471,7 +471,7 @@ bool ODBCConnection::execute(const std::string& query) {
         
         DEBUG_LOG("SQLExecDirectW: " << query.substr(0, 80) << (query.length() > 80 ? "..." : ""));
         auto execStart = std::chrono::steady_clock::now();
-        SQLRETURN ret = SQLExecDirectW(hstmt_, (SQLWCHAR*)wquery.c_str(), SQL_NTS);
+        SQLRETURN ret = statementCall(hstmt_, [&]() { return SQLExecDirectW(hstmt_, (SQLWCHAR*)wquery.c_str(), SQL_NTS); });
         DEBUG_LOG("SQLExecDirectW result=" << ret);
         
         auto execEnd = std::chrono::steady_clock::now();
@@ -524,7 +524,7 @@ SQLHSTMT ODBCConnection::getOrPrepareCachedStatement(const std::string& query) {
     
     // Convert UTF-8 query to UTF-16 for proper Unicode support
     std::basic_string<SQLWCHAR> wquery = utf8ToSqlwchar(query);
-    ret = SQLPrepareW(stmt, (SQLWCHAR*)wquery.c_str(), SQL_NTS);
+    ret = statementCall(stmt, [&]() { return SQLPrepareW(stmt, (SQLWCHAR*)wquery.c_str(), SQL_NTS); });
     if (!SQL_SUCCEEDED(ret)) {
         captureError(SQL_HANDLE_STMT, stmt);
         SQLFreeHandle(SQL_HANDLE_STMT, stmt);
@@ -561,7 +561,7 @@ bool ODBCConnection::executePrepared(const std::string& query) {
         // which may leave the statement in a pending state
         SQLRETURN drainRet;
         do {
-            drainRet = SQLMoreResults(stmt);
+            drainRet = statementCall(stmt, [&]() { return SQLMoreResults(stmt); });
         } while (drainRet == SQL_SUCCESS || drainRet == SQL_SUCCESS_WITH_INFO);
 
         // Close any existing cursor and reset parameters
@@ -583,7 +583,7 @@ bool ODBCConnection::executePrepared(const std::string& query) {
         
         // Execute the prepared statement
         DEBUG_LOG("executePrepared: Executing cached statement");
-        SQLRETURN ret = SQLExecute(stmt);
+        SQLRETURN ret = statementCall(stmt, [&]() { return SQLExecute(stmt); });
         
         auto end = std::chrono::steady_clock::now();
         lastExecutionTime_ = std::chrono::duration_cast<std::chrono::microseconds>(end - start);
@@ -631,7 +631,7 @@ bool ODBCConnection::fetch() {
     auto start = std::chrono::steady_clock::now();
     
     DEBUG_LOG("SQLFetch: Fetching row");
-    SQLRETURN ret = SQLFetch(hstmt_);
+    SQLRETURN ret = statementCall(hstmt_, [&]() { return SQLFetch(hstmt_); });
     DEBUG_LOG("SQLFetch result=" << ret);
     
     auto end = std::chrono::steady_clock::now();
@@ -655,7 +655,7 @@ bool ODBCConnection::nextResultSet() {
         return false;
     }
 
-    SQLRETURN ret = SQLMoreResults(hstmt_);
+    SQLRETURN ret = statementCall(hstmt_, [&]() { return SQLMoreResults(hstmt_); });
     
     // Capture any PRINT statements that came with this result set
     if (ret == SQL_SUCCESS_WITH_INFO || ret == SQL_SUCCESS) {
@@ -751,8 +751,9 @@ std::string ODBCConnection::getColumnValue(SQLUSMALLINT columnNumber) {
     // SQLGetData retrieves data in chunks if the column is larger than the buffer
     // Each call returns the next portion of data
     while (true) {
-        SQLRETURN ret = SQLGetData(hstmt_, columnNumber, SQL_C_WCHAR, buffer, 
-                                   sizeof(buffer), &indicator);
+        SQLRETURN ret = statementCall(hstmt_, [&]() {
+            return SQLGetData(hstmt_, columnNumber, SQL_C_WCHAR, buffer, sizeof(buffer), &indicator);
+        });
         
         if (indicator == SQL_NULL_DATA) {
             return "NULL";
@@ -805,6 +806,12 @@ std::string ODBCConnection::getColumnValue(SQLUSMALLINT columnNumber) {
     // Convert UTF-16 to UTF-8
     return wcharToUtf8(reinterpret_cast<const SQLWCHAR*>(fullData.c_str()), 
                        static_cast<SQLLEN>(fullData.size()));
+}
+
+bool ODBCConnection::requestCancellation() {
+    std::lock_guard<std::mutex> lock(cancellationMutex_);
+    cancellationRequested_ = true;
+    return activeStatement_ == SQL_NULL_HSTMT || SQL_SUCCEEDED(SQLCancel(activeStatement_));
 }
 
 void ODBCConnection::cleanup() {
@@ -887,6 +894,7 @@ std::string ODBCConnection::getDriverVersion() {
 }
 
 void ODBCConnection::captureError(SQLSMALLINT handleType, SQLHANDLE handle) {
+    if (lastError_ == "HY008: Maximum runtime reached") return;
     SQLWCHAR sqlState[6];
     SQLWCHAR message[SQL_MAX_MESSAGE_LENGTH];
     SQLINTEGER nativeError;

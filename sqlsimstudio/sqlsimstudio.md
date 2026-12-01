@@ -697,6 +697,31 @@ sessions during the run — Studio warns about this in the log.
 When Query Store is selected, the Run preflight verifies those requirements and
 keeps the user on Configure with the database error if validation fails.
 
+### Maximum runtime
+
+Set **Maximum runtime (optional)** to 1-86,400 seconds to forward `-maxruntime`
+to either engine in Query, SQL File, or Mixed Workload mode. Leave it empty for
+no whole-run limit. Replay does not support this option. Saved configurations
+retain the limit; older configurations default to unlimited.
+
+The engine starts its deadline before worker connections and ramp-up, after
+Studio's connection preflight and Query Store setup. At the deadline it stops
+new work and requests cancellation of active operations. Login waits, driver
+cancellation, rollback, and cleanup can exceed the limit; it is not an exact
+process-exit timer. Query timeout remains independent.
+
+With **Live progress**, Monitor shows a stopwatch with time remaining. It
+waits for engine telemetry and advances between updates even when a browser
+tab pauses its timer callbacks. At zero, it shows **Deadline reached** and
+**Stopping...**, not a claim that the process has exited. Early completion
+freezes the remaining time. Final-results-only and console runs still enforce
+the limit without showing a countdown. The browser never enforces the limit.
+
+Structured Results distinguish **Maximum runtime reached** from natural
+completion and show cancelled executions separately from errors. Other errors
+still make the run fail. Comparisons flag different maximum-runtime settings
+as different execution options.
+
 ### Query timeout
 
 Maps to `-t`. Default 30 seconds; 0 to 86,400. Zero waits indefinitely.

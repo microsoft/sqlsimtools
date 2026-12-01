@@ -398,7 +398,7 @@ The full test suite validates:
 - Basic functionality (help, queries, connection modes)
 - Prepared statements
 - File parsing and GO batch separators
-- Timeout handling (query and login)
+- Timeout handling (query and login), plus whole-run `-maxruntime` cancellation and final JSON
 - Parameter validation (all command-line options)
 - TDS 8.0 encryption modes
 - Connection-only testing

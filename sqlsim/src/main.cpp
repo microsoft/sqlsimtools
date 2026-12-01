@@ -203,6 +203,12 @@ void printUsage() {
               << "                            -Q, -i, -workload, and -replay are mutually exclusive\n"
               << "    -t <seconds>            Query timeout (default: driver default, range: 0-86400)\n\n"
               << "Workload Options:\n\n"
+              << "    -maxruntime <seconds>   Cancel active work at the whole-run deadline (1-86400)\n"
+              << "                            Starts before connections/ramp-up; not supported with -replay\n"
+              << "                            Disabled by default; natural completion may end the run earlier\n"
+              << "                            Unlike graceful JSON duration_seconds or per-query -t,\n"
+              << "                            cancels active statements; login/cleanup can exceed the limit\n"
+              << "                            Reports stop_reason/cancelled_executions; expiry alone exits 0\n"
               << "    -n <threads>            Concurrent threads (default: 1, range: 1-2147483647)\n"
               << "    -r <iterations>         Iterations per thread (default: 1, range: 1-2147483647)\n"
               << "    -p                      Use prepared statements (default: false)\n"
@@ -448,6 +454,9 @@ int main(int argc, char* argv[]) {
         if (config.queryTimeout > 0) {
             configFields.push_back(JsonOutput::jsonPair("query_timeout", config.queryTimeout));
         }
+        if (config.maxRuntime > 0) {
+            configFields.push_back(JsonOutput::jsonPair("max_runtime_seconds", config.maxRuntime));
+        }
         if (config.reconnectPerIteration) {
             configFields.push_back(JsonOutput::jsonPair("reconnect_per_iteration", true));
         }
@@ -620,6 +629,9 @@ int main(int argc, char* argv[]) {
         }
         if (config.queryTimeout > 0) {
             TS_OUT << "Query timeout: " << config.queryTimeout << " seconds" << std::endl;
+        }
+        if (config.maxRuntime > 0) {
+            TS_OUT << "Maximum runtime: " << config.maxRuntime << " seconds" << std::endl;
         }
         if (config.reconnectPerIteration) {
             TS_OUT << "Reconnect per iteration: Yes" << std::endl;

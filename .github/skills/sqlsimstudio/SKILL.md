@@ -167,6 +167,13 @@ dedicated test system for stress or load testing.
 
 ## Select telemetry and statistics
 
+**Maximum runtime (optional)** accepts 1-86400 seconds for Query, SQL file,
+and Workload runs with either engine; blank disables it and Replay rejects it.
+It forwards `-maxruntime`, requesting cancellation rather than guaranteeing
+an exact exit time. Live progress shows a stopwatch countdown after engine
+telemetry starts and "Stopping..." at zero. Login, rollback, and cleanup can
+take longer. Structured results distinguish deadline completion from errors.
+
 - **Live progress** streams aggregate progress and supports the Monitor view.
 - **Final results** minimizes monitoring overhead and maps canonical JSON when
   the run finishes.

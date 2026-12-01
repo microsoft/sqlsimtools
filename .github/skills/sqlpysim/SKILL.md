@@ -92,6 +92,16 @@ python -m pip install -r .\sqlpysim\requirements.txt
 ```
 
 ## Rules
+For 1.1.0+, `-maxruntime <seconds>` (integer 1-86400) requests whole-run
+cancellation for query, file, mixed-workload, and connection-test runs.
+It requires `mssql-python` 1.19.0+ with `Cursor.cancel()`. The timer includes
+connections and ramp-up; login, cancellation, and cleanup can outlast the
+deadline. Use `-l` to bound login. Graceful JSON `duration_seconds` and
+per-query `-t` remain independent. Opted-in final JSON and completed stream
+events add `stop_reason` and `cancelled_executions`. Deadline completion
+exits 0 unless another error occurs; inspect `success` and error totals too.
+Confirm the installed tool supports the option before using it.
+
 1. Verify any driver syntax against the official `mssql-python` docs before writing or modifying connection code. Do not invent parameters.
 2. Never append `2>&1` or pipe through `Select-String`. Capture output into a PowerShell variable if needed.
 3. Parse sqlpysim JSON with `ConvertFrom-Json`, but do not assume its schema is identical to sqlsim.

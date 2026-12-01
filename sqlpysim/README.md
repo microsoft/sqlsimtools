@@ -21,6 +21,9 @@ output differences documented in [../RELEASE-NOTES.md](../RELEASE-NOTES.md).
 
 See **[sqlpysim.md](sqlpysim.md)** for complete usage documentation.
 
+Windows environments that require Microsoft's package-feed proxy should
+[configure pip first](BUILD.md#microsoft-package-feed-proxy-windows).
+
 > [!CAUTION]
 > High thread counts (`-n`) can consume substantial CPU, memory, network
 > bandwidth, and database connections on both the client and server. Start
@@ -61,7 +64,8 @@ pip install mssql-python
 .\smoke-test.ps1
 ```
 
-**Prerequisites:** Python 3.10+ and the mssql-python driver (tested pin `==1.18.0`)
+**Prerequisites:** Python 3.10+ and the mssql-python driver (1.1.0 candidate
+pin `==1.19.0` for `-maxruntime` cancellation; live driver validation pending)
 
 Driver support policy and cadence are documented at [../DRIVER-COMPATIBILITY.md](../DRIVER-COMPATIBILITY.md).
 

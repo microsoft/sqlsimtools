@@ -10,6 +10,27 @@ Investigation does not commit the project to a fix or release date.
 [BACKLOG.md](BACKLOG.md) tracks planned project work and points here for
 release issues rather than duplicating their descriptions.
 
+## Planned for 1.1.0 (unreleased)
+
+- [#49](https://github.com/microsoft/sqlsimtools/issues/49): sqlsim and
+  sqlpysim add opt-in `-maxruntime <seconds>` whole-run cancellation for
+  query, file, mixed-workload, and connection-test runs. Existing graceful
+  workload JSON `duration_seconds` and per-query `-t` are unchanged.
+  Final JSON and completed stream events report `stop_reason` and
+  `cancelled_executions` when opted in. Deadline completion exits 0 unless
+  another error occurred. Login, cancellation, and cleanup can exceed the
+  deadline. Native replay is not included.
+- Studio exposes the same optional maximum-runtime limit for both engines,
+  persists it in configuration files, and displays a stopwatch countdown
+  with live progress. At zero it shows that cancellation/cleanup is pending;
+  structured results identify deadline completion and cancelled executions.
+- The sqlpysim candidate dependency moves to `mssql-python` 1.19.0 for its
+  public `Cursor.cancel()` API. The official source-built 1.19.0 driver
+  passes Windows x64 live smoke (53/53), full suite (94/94), and real
+  deadline cancellation checks. Published-wheel and remaining platform
+  validation remain release gates; historical results for 1.18.0 do not
+  validate 1.19.0.
+
 ## Preview status and platform availability
 
 Public Preview builds are published for general evaluation. Private Preview

@@ -101,6 +101,7 @@ internal sealed class StudioRunManager
             StatisticsSource = "none",
             RetryCount = 0,
             RetryDelaySeconds = null,
+            MaxRuntimeSeconds = null,
             PreparedStatements = false,
             Reconnect = false,
             ConnectionPooling = false
@@ -383,6 +384,11 @@ internal sealed class StudioRunManager
                 var resultText = await File.ReadAllTextAsync(run.ResultPath);
                 run.FinalResult = JsonSerializer.Deserialize<JsonElement>(resultText);
                 PromoteResultDiagnostics(run, run.FinalResult.Value);
+                if (run.FinalResult.Value.TryGetProperty("stop_reason", out var stopReason) &&
+                    stopReason.GetString() == "maxruntime")
+                {
+                    run.AddLog("Studio", "info", "Maximum runtime reached; the engine requested cancellation and returned final results.");
+                }
             }
 
             if (queryStoreCollector is not null)
@@ -461,6 +467,7 @@ internal sealed class StudioRunManager
             request.Quiet,
             request.TrustServerCertificate,
             request.StopOnError,
+            request.MaxRuntimeSeconds,
             request.StatisticsSource,
             request.Telemetry,
             WorkloadHash = workloadHash
@@ -628,6 +635,10 @@ internal sealed class StudioRunManager
         if (request.QueryTimeoutSeconds is { } queryTimeout)
         {
             AddArgument(startInfo, "-t", queryTimeout.ToString());
+        }
+        if (request.MaxRuntimeSeconds is { } maxRuntime)
+        {
+            AddArgument(startInfo, "-maxruntime", maxRuntime.ToString());
         }
         if (request.PreparedStatements)
         {
@@ -880,6 +891,8 @@ internal sealed class StudioRunManager
         if (request.Secret?.Length > 10_000) return "Credential exceeds the maximum supported length.";
         if (request.LoginTimeoutSeconds is < 0 or > 86_400) return "Login timeout must be between 0 and 86,400 seconds.";
         if (request.QueryTimeoutSeconds is < 0 or > 86_400) return "Query timeout must be between 0 and 86,400 seconds.";
+        if (request.MaxRuntimeSeconds is < 1 or > 86_400) return "Maximum runtime must be between 1 and 86,400 seconds.";
+        if (request.MaxRuntimeSeconds is not null && request.Mode == "replay") return "Maximum runtime is not supported for replay.";
         if (request.RetryCount is < 0 or > 255) return "Retry count must be between 0 and 255.";
         if (request.RetryDelaySeconds is < 1 or > 60) return "Retry delay must be between 1 and 60 seconds.";
         if (request.Encryption is not (null or "default" or "optional" or "mandatory" or "strict")) return "Unknown encryption level.";
@@ -1181,7 +1194,8 @@ internal sealed record QueryRunRequest(
     int? QueryTimeoutSeconds = null,
     bool PreparedStatements = false,
     bool Reconnect = false,
-    bool ConnectionPooling = false);
+    bool ConnectionPooling = false,
+    int? MaxRuntimeSeconds = null);
 
 internal sealed record WorkloadGroupRequest(
     string FileName,

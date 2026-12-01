@@ -14,7 +14,7 @@ setup(
     py_modules=["sqlpysim"],
     python_requires=">=3.10",
     install_requires=[
-        "mssql-python==1.18.0",
+        "mssql-python==1.19.0",
     ],
     entry_points={
         "console_scripts": [
