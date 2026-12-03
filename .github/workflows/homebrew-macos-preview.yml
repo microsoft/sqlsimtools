@@ -1,0 +1,177 @@
+name: Homebrew macOS unsupported preview
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: homebrew-macos-preview
+  cancel-in-progress: false
+
+env:
+  PREVIEW_TAG: homebrew-macos-preview-20261203.1
+  PREVIEW_VERSION: 1.1.0-preview20261203.1
+  HOMEBREW_NO_AUTO_UPDATE: '1'
+  HOMEBREW_NO_ANALYTICS: '1'
+
+jobs:
+  bottle:
+    runs-on: macos-15
+    timeout-minutes: 35
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Fetch validated 1.1.0 candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          test "$(brew --prefix)" = /opt/homebrew
+          gh api repos/microsoft/sqlsimtools/actions/runs/47125496426 \
+            --jq 'select(.conclusion == "success" and .head_sha == "460fdb3aa1d405078a5a905c095e59713362eb9d") | .id' \
+            | grep -Fx 47125496426
+          gh run download 47125496426 --repo microsoft/sqlsimtools \
+            --name sqlsimtools-macos-arm64-private-preview --dir "$RUNNER_TEMP/upstream"
+          cd "$RUNNER_TEMP/upstream"
+          shasum -a 256 -c SHA256SUMS
+          mkdir "$RUNNER_TEMP/kit" "$RUNNER_TEMP/output"
+          tar -xzf sqlsimtools-macos-arm64-tester-kit.tar.gz -C "$RUNNER_TEMP/kit"
+          grep -Fx 'Commit: 460fdb3aa1d405078a5a905c095e59713362eb9d' "$RUNNER_TEMP/kit/BUILD-INFO.txt"
+      - name: Resolve published Python wheels without compilation
+        run: |
+          set -euo pipefail
+          brew install --force-bottle python@3.11 unixodbc openssl@3
+          python="$(brew --prefix python@3.11)/bin/python3.11"
+          "$python" -m pip download --only-binary=:all: \
+            --index-url https://pypi.org/simple \
+            --requirement "$RUNNER_TEMP/kit/sqlpysim/requirements.txt" \
+            --dest "$RUNNER_TEMP/kit/homebrew-wheels"
+      - name: Prepare local tap and cached package input
+        run: |
+          set -euo pipefail
+          archive="sqlsimtools-preview-$PREVIEW_VERSION-source.tar.gz"
+          tar -C "$RUNNER_TEMP/kit" -czf "$RUNNER_TEMP/output/$archive" .
+          brew tap-new --no-git microsoft/sqlsimtools-preview
+          formula="$(brew --repository microsoft/sqlsimtools-preview)/Formula/sqlsimtools-preview.rb"
+          export SOURCE_ARCHIVE="$RUNNER_TEMP/output/$archive"
+          export SOURCE_URL="https://github.com/microsoft/sqlsimtools/releases/download/$PREVIEW_TAG/$archive"
+          ruby -rdigest -e '
+            text = File.read(ARGV[0])
+            text = text.gsub("@@SOURCE_URL@@", ENV.fetch("SOURCE_URL"))
+            text = text.gsub("@@SOURCE_SHA256@@", Digest::SHA256.file(ENV.fetch("SOURCE_ARCHIVE")).hexdigest)
+            File.write(ARGV[1], text)
+          ' release/homebrew/sqlsimtools-preview.rb.in "$formula"
+          ruby -c "$formula"
+          brew trust microsoft/sqlsimtools-preview
+          cache="$(brew --cache --build-from-source microsoft/sqlsimtools-preview/sqlsimtools-preview)"
+          mkdir -p "$(dirname "$cache")"
+          cp "$SOURCE_ARCHIVE" "$cache"
+      - name: Assemble and test bottle
+        run: |
+          set -euo pipefail
+          brew install --build-bottle microsoft/sqlsimtools-preview/sqlsimtools-preview
+          brew test microsoft/sqlsimtools-preview/sqlsimtools-preview
+          cd "$RUNNER_TEMP/output"
+          brew bottle --json --no-rebuild \
+            --root-url="https://github.com/microsoft/sqlsimtools/releases/download/$PREVIEW_TAG" \
+            microsoft/sqlsimtools-preview/sqlsimtools-preview
+          brew bottle --merge --write --no-commit ./*.bottle.json
+          ruby -rjson -e '
+            Dir["*.bottle.json"].each do |path|
+              JSON.parse(File.read(path)).each_value do |formula|
+                formula.fetch("bottle").fetch("tags").each_value do |tag|
+                  File.rename(tag.fetch("local_filename"), tag.fetch("filename"))
+                end
+              end
+            end
+          '
+          cp "$(brew --repository microsoft/sqlsimtools-preview)/Formula/sqlsimtools-preview.rb" .
+          cp "$GITHUB_WORKSPACE/release/homebrew/README.md" HOMEBREW-PREVIEW.md
+          cp "$RUNNER_TEMP/kit/BUILD-INFO.txt" BUILD-INFO.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: homebrew-preview-candidate
+          path: ${{ runner.temp }}/output/
+          if-no-files-found: error
+
+  verify:
+    needs: bottle
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: homebrew-preview-candidate
+          path: ${{ runner.temp }}/candidate
+      - name: Install only the completed bottle on a fresh runner
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          test "$(brew --prefix)" = /opt/homebrew
+          brew install --force-bottle python@3.11 unixodbc openssl@3
+          brew tap-new --no-git microsoft/sqlsimtools-preview
+          cp "$RUNNER_TEMP/candidate/sqlsimtools-preview.rb" \
+            "$(brew --repository microsoft/sqlsimtools-preview)/Formula/sqlsimtools-preview.rb"
+          brew trust microsoft/sqlsimtools-preview
+          cache="$(brew --cache --force-bottle microsoft/sqlsimtools-preview/sqlsimtools-preview)"
+          mkdir -p "$(dirname "$cache")"
+          cp "$RUNNER_TEMP/candidate/"*.bottle.tar.gz "$cache"
+          brew install --force-bottle microsoft/sqlsimtools-preview/sqlsimtools-preview
+          brew info --json=v2 sqlsimtools-preview > "$RUNNER_TEMP/receipt.json"
+          ruby -rjson -e '
+            installed = JSON.parse(File.read(ARGV[0])).fetch("formulae").first.fetch("installed")
+            abort "Not installed from a bottle" unless installed.one? && installed.first.fetch("poured_from_bottle")
+          ' "$RUNNER_TEMP/receipt.json"
+          brew test microsoft/sqlsimtools-preview/sqlsimtools-preview
+      - name: Validate installed Studio authenticated HTTP startup
+        shell: pwsh
+        run: |
+          $root = Join-Path (& brew --prefix sqlsimtools-preview) 'libexec'
+          & (Join-Path $root 'sqlsimstudio/smoke-test.ps1') `
+            -SkipBuild -StartupOnly -StudioExecutable '/opt/homebrew/bin/sqlsimstudio'
+          if ($LASTEXITCODE -ne 0) { throw 'Bottled Studio startup smoke test failed.' }
+      - name: Reinstall without compiling our tools
+        run: |
+          set -euo pipefail
+          brew uninstall sqlsimtools-preview
+          brew install --force-bottle microsoft/sqlsimtools-preview/sqlsimtools-preview
+          brew test microsoft/sqlsimtools-preview/sqlsimtools-preview
+
+  publish:
+    needs: verify
+    if: github.ref == 'refs/heads/preview/homebrew-macos-bottles-20261203'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: homebrew-preview-candidate
+          path: candidate
+      - name: Prepare public assets
+        run: |
+          set -euo pipefail
+          cd candidate
+          sha256sum ./*.tar.gz ./*.rb ./*.md ./BUILD-INFO.txt > SHA256SUMS
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-path: candidate/*
+      - name: Publish separate unsupported prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create "$PREVIEW_TAG" \
+            --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "1.1.0 development preview - Homebrew macOS ARM64 - 2026-12-03" \
+            --notes-file release/homebrew/README.md candidate/*

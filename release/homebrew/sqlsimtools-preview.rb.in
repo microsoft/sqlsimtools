@@ -1,0 +1,67 @@
+class SqlsimtoolsPreview < Formula
+  desc "Unsupported Apple Silicon preview of sqlsim, sqlpysim, and sqlsim Studio"
+  homepage "https://github.com/microsoft/sqlsimtools"
+  url "@@SOURCE_URL@@"
+  version "1.1.0-preview20261203.1"
+  sha256 "@@SOURCE_SHA256@@"
+  license "MIT"
+
+  depends_on arch: :arm64
+  depends_on macos: :sequoia
+  depends_on "openssl@3"
+  depends_on "python@3.11"
+  depends_on "unixodbc"
+
+  def install
+    libexec.install Dir["{*,.[!.]*}"]
+    python = Formula["python@3.11"].opt_bin/"python3.11"
+    system python, "-m", "venv", libexec/".venv"
+    system libexec/".venv/bin/python", "-m", "pip", "install",
+           "--no-index", "--only-binary=:all:",
+           "--find-links=#{libexec}/homebrew-wheels",
+           "-r", libexec/"sqlpysim/requirements.txt"
+    system libexec/".venv/bin/python", "-m", "pip", "check"
+
+    bin.install_symlink libexec/"sqlsim/arm64/sqlsim"
+    (bin/"sqlpysim").write <<~EOS
+      #!/bin/bash
+      exec "#{libexec}/.venv/bin/python" "#{libexec}/sqlpysim/sqlpysim.py" "$@"
+    EOS
+    (bin/"sqlsimstudio").write_env_script libexec/"sqlsimstudio/sqlsimstudio",
+      SQLSIM_STUDIO_PYTHON_PATH: (libexec/".venv/bin/python").to_s,
+      SQLSIM_STUDIO_SQLSIM_PATH: (libexec/"sqlsim/arm64/sqlsim").to_s,
+      SQLSIM_STUDIO_SQLPYSIM_PATH: (libexec/"sqlpysim/sqlpysim.py").to_s
+  end
+
+  def caveats
+    <<~EOS
+      Unsupported Homebrew experiment for Apple Silicon, macOS 15+.
+      All three tools are included. Launch Studio with: sqlsimstudio
+      Built from the 1.1.0 development branch, commit 460fdb3.
+      Tool version output remains 1.0.0 until the release version bump.
+      Developer ID signing and Apple notarization are NOT provided.
+      No live SQL or real-desktop acceptance is implied by CI success.
+
+      Live sqlsim/Studio connections require Microsoft ODBC Driver 18:
+        brew tap microsoft/mssql-release https://github.com/Microsoft/homebrew-mssql-release
+        brew trust microsoft/mssql-release
+        HOMEBREW_ACCEPT_EULA=Y brew install msodbcsql18
+      Accept the Microsoft license only if you agree to its terms.
+
+      Use only a non-production database you are authorized to test.
+      If macOS blocks execution, stop and report it. Do not disable Gatekeeper
+      or remove quarantine attributes. Do not run these commands with sudo.
+    EOS
+  end
+
+  test do
+    assert_match "1.0.0", shell_output("#{bin}/sqlsim --version")
+    assert_match "1.0.0", shell_output("#{bin}/sqlpysim --version")
+    assert_match "Usage:", shell_output("#{bin}/sqlsimstudio --help")
+    system libexec/".venv/bin/python", "-c",
+           "import importlib.metadata; import mssql_python; " \
+           "assert importlib.metadata.version('mssql-python') == '1.19.0'; " \
+           "assert callable(mssql_python.connect)"
+    system libexec/".venv/bin/python", "-m", "pip", "check"
+  end
+end

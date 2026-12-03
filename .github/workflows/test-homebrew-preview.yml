@@ -1,0 +1,102 @@
+name: Test public Homebrew preview installation
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  public-install:
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_ANALYTICS: '1'
+    steps:
+      - name: Install using the public tester instructions
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          test "$(brew --prefix)" = /opt/homebrew
+          brew tap-new --no-git microsoft/sqlsimtools-preview
+          curl --fail --location \
+            https://github.com/microsoft/sqlsimtools/releases/download/homebrew-macos-preview-20261203.1/sqlsimtools-preview.rb \
+            --output "$(brew --repository microsoft/sqlsimtools-preview)/Formula/sqlsimtools-preview.rb"
+          brew trust microsoft/sqlsimtools-preview
+          brew install --force-bottle microsoft/sqlsimtools-preview/sqlsimtools-preview
+          brew test microsoft/sqlsimtools-preview/sqlsimtools-preview
+          brew info --json=v2 sqlsimtools-preview > "$RUNNER_TEMP/receipt.json"
+          ruby -rjson -e '
+            installed = JSON.parse(File.read(ARGV[0])).fetch("formulae").first.fetch("installed")
+            abort "Not installed from a bottle" unless installed.one? && installed.first.fetch("poured_from_bottle")
+          ' "$RUNNER_TEMP/receipt.json"
+      - name: Validate installed Studio and both engine paths
+        shell: pwsh
+        run: |
+          $root = Join-Path (& brew --prefix sqlsimtools-preview) 'libexec'
+          & (Join-Path $root 'sqlsimstudio/smoke-test.ps1') `
+            -SkipBuild -StartupOnly -StudioExecutable '/opt/homebrew/bin/sqlsimstudio'
+          if ($LASTEXITCODE -ne 0) { throw 'Publicly installed Studio startup smoke test failed.' }
+          & (Join-Path $root '.venv/bin/python') -c 'import importlib.metadata; import mssql_python; assert importlib.metadata.version("mssql-python") == "1.19.0"; print(mssql_python.__file__)'
+          if ($LASTEXITCODE -ne 0) { throw 'Publicly installed Python driver import failed.' }
+      - name: Confirm Studio detects both installed engines
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $testRoot = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $testRoot | Out-Null
+          $bootstrap = Join-Path $testRoot 'bootstrap.txt'
+          $start = [Diagnostics.ProcessStartInfo]::new('/opt/homebrew/bin/sqlsimstudio')
+          $start.UseShellExecute = $false
+          $start.RedirectStandardOutput = $true
+          $start.RedirectStandardError = $true
+          $start.Environment['SQLSIMSTUDIO_SETTINGS_DIR'] = Join-Path $testRoot 'settings'
+          foreach ($argument in @('--no-open', '--bootstrap-file', $bootstrap)) {
+            $start.ArgumentList.Add($argument)
+          }
+          $process = [Diagnostics.Process]::Start($start)
+          $stdout = $process.StandardOutput.ReadToEndAsync()
+          $stderr = $process.StandardError.ReadToEndAsync()
+          try {
+            $deadline = [DateTime]::UtcNow.AddSeconds(20)
+            while (-not (Test-Path -LiteralPath $bootstrap)) {
+              if ($process.HasExited -or [DateTime]::UtcNow -gt $deadline) {
+                throw 'Installed Studio did not become ready for engine discovery.'
+              }
+              Start-Sleep -Milliseconds 100
+            }
+            $bootstrapUrl = (Get-Content -LiteralPath $bootstrap -Raw).Trim()
+            $baseUrl = ([uri]$bootstrapUrl).GetLeftPart([UriPartial]::Authority)
+            $null = Invoke-WebRequest -Uri $bootstrapUrl -SessionVariable session
+            $engines = Invoke-RestMethod -Uri "$baseUrl/api/engines" -WebSession $session
+            foreach ($name in @('sqlsim', 'sqlpysim')) {
+              $engine = $engines.$name
+              if (-not $engine.available -or $engine.version -ne '1.0.0' -or $engine.problem) {
+                throw "Installed Studio could not detect the $name engine correctly."
+              }
+            }
+            Write-Host 'Studio detected sqlsim and sqlpysim 1.0.0 with no engine problems.'
+            $comparison = Invoke-RestMethod -Uri "$baseUrl/api/live-comparison" -WebSession $session
+            if ($comparison.active -or $comparison.id) {
+              throw 'Installed Studio did not return an idle Live A/B comparison.'
+            }
+            $index = Invoke-WebRequest -Uri "$baseUrl/" -WebSession $session
+            if ($index.Content -notmatch 'live-ab\.js') {
+              throw 'Installed Studio is missing the Live A/B frontend.'
+            }
+            $null = Invoke-RestMethod -Method Post -Uri "$baseUrl/api/session/shutdown" `
+              -WebSession $session -Headers @{ Origin = $baseUrl }
+            if (-not $process.WaitForExit(10000)) { throw 'Studio did not shut down.' }
+            if ($process.ExitCode -ne 0) { throw 'Studio exited unsuccessfully.' }
+          } finally {
+            if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force }
+            $process.Dispose()
+            Remove-Item -LiteralPath $testRoot -Recurse -Force
+          }
+      - name: Uninstall and reinstall from the public bottle
+        run: |
+          set -euo pipefail
+          brew uninstall sqlsimtools-preview
+          brew install --force-bottle microsoft/sqlsimtools-preview/sqlsimtools-preview
+          brew test microsoft/sqlsimtools-preview/sqlsimtools-preview
