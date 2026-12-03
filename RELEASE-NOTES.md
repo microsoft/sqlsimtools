@@ -12,6 +12,16 @@ release issues rather than duplicating their descriptions.
 
 ## Planned for 1.1.0 (unreleased)
 
+- [#33](https://github.com/microsoft/sqlsimtools/issues/33): sqlsim formats
+  concurrent messages privately and serializes stdout/stderr writes to prevent
+  interleaved output and shared formatting-state leakage. The periodic query
+  statistics writer also stops before the final `complete` snapshot is
+  published, preventing an older periodic snapshot from overwriting it.
+  Existing text layouts, JSON schemas, and numeric precision are preserved.
+  The additional formatting and synchronization may add client-side overhead;
+  this is an intentional tradeoff for output and statistics correctness.
+  The impact depends on the workload and output mode; no fixed performance
+  percentage is claimed.
 - [#49](https://github.com/microsoft/sqlsimtools/issues/49): sqlsim and
   sqlpysim add opt-in `-maxruntime <seconds>` whole-run cancellation for
   query, file, mixed-workload, and connection-test runs. Existing graceful

@@ -681,11 +681,12 @@ with sqlsim.
 | `-h`, `-?`, `--help` | Show help message |
 | `--version` | Show version information |
 
-> **Note:** All output lines (except JSON mode) are automatically prefixed with timestamps in `YYYY-MM-DD HH:MM:SS.mmm | ` format for millisecond-precision timing.
+> **Note:** All output lines (except JSON mode) are automatically prefixed with timestamps in `YYYY-MM-DD HH:MM:SS.mmm | ` format for millisecond-precision timing. Concurrent messages are formatted privately and written under one shared stdout/stderr lock, including when both streams are redirected with `-o`. Existing field names, layouts, and numeric precision are preserved; repeated timestamps within a single SPID list and interleaved messages are corrected.
 
 `-querystats-interval` writes a first snapshot immediately, then one per
 interval, then a final snapshot marked `complete` after the last thread
-finishes. Each file is written to a temporary name in the same directory and
+finishes and the periodic snapshot writer has stopped. A periodic write cannot
+overwrite the final `complete` snapshot. Each file is written to a temporary name in the same directory and
 renamed over the target, so a reader polling the file never sees a partially
 written document.
 
@@ -1623,6 +1624,16 @@ All threads launch concurrently — the order in the JSON file determines thread
 ## Query Stats
 
 The `-querystats` parameter enables per-query server statistics collection using SET STATISTICS TIME and SET STATISTICS IO. Statistics are aggregated across all threads and displayed after execution completes.
+
+**Throughput versus diagnostic detail:** `-querystats` adds server message
+generation and client parsing/aggregation work. Adding `-json` or `-q` does not
+remove that collection overhead. For throughput-focused Studio runs that still
+need aggregate per-query server metrics, start with **Final results only +
+Query Store** rather than Runtime messages. Studio collects Query Store deltas
+separately; the sqlsim CLI does not collect Query Store statistics itself.
+Query Store has its own overhead and capture-policy limitations, and matching
+queries from other sessions can affect the deltas. Keep collection settings
+identical when comparing runs.
 
 Use the included `querystats-chart.ps1` script (or `run-querystats-report-adventureworkslt.ps1` for a one-step workflow) to generate interactive HTML performance reports from `-querystats -json` output:
 

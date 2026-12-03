@@ -206,6 +206,7 @@ metrics --> output[text / JSON / NDJSON]
 - **metrics_collector** - Thread-safe timing, errors, warnings, percentiles, replay summaries, and final/streaming output data
 - **query_stats** - Per-query aggregation from SQL Server statistics messages and execution plans
 - **xel_replay** - Converted XEvent trace parsing and replay event modeling
+- **console_output** - Private message formatting and a shared stdout/stderr write lock, preserving the existing text and JSON contracts
 
 ### Platform Architecture
 

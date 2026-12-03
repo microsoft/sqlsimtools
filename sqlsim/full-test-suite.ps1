@@ -1578,6 +1578,76 @@ Test-Command -Name "JSON Suppresses Verbose Output" -Description "Verify -json -
     } `
     -ExpectedOutput "JSON output is clean"
 
+Test-Command -Name "Query Statistics Output Isolation" -Description "Keep SPIDs intact and preserve numeric formatting with query statistics" `
+    -Command {
+        $output = Invoke-Sqlsim -Q "SELECT 1" -n 4 -r 3 -querystats -v -q
+        $spids = @($output | Where-Object { $_ -match 'SPIDs:' })
+        if ($spids.Count -ne 1 -or $spids[0] -notmatch '\|   SPIDs: \d+(, \d+){3}$' -or
+            ($output -join "`n") -notmatch 'Successful: 4 \(100\.000%\)') {
+            throw "Query statistics text is interleaved or its numeric format changed"
+        }
+        "Query statistics output is isolated"
+    } `
+    -ExpectedOutput "Query statistics output is isolated"
+
+Test-Command -Name "Live Query Statistics Final Accuracy" -Description "Match streamed counts, final JSON, and the final complete statistics snapshot" `
+    -Command {
+        $snapshotFile = Join-Path $script:testDir "test_live_accuracy_snapshot.json"
+        $resultFile = Join-Path $script:testDir "test_live_accuracy_result.json"
+        try {
+            $events = @(Invoke-Sqlsim -Q "WAITFOR DELAY '00:00:00.100'; SELECT 1 AS Value UNION ALL SELECT 2" `
+                -n 4 -r 12 -stream-json -json -o $resultFile `
+                -querystats-interval 1 -querystats-file $snapshotFile -q | ConvertFrom-Json)
+            $resultText = Get-Content -LiteralPath $resultFile -Raw
+            $result = $resultText | ConvertFrom-Json
+            $snapshot = Get-Content -LiteralPath $snapshotFile -Raw | ConvertFrom-Json
+            $previous = 0
+            foreach ($event in $events) {
+                if ($event.type -eq "started") { continue }
+                if ($event.successful_executions -lt $previous -or $event.successful_executions -gt 48 -or
+                    $event.failed_executions -ne 0) { throw "Invalid streamed execution counts" }
+                $previous = $event.successful_executions
+            }
+            if ($events[0].type -ne "started" -or $events[-1].type -ne "completed" -or
+                $events[-1].successful_executions -ne 48 -or
+                @($events | Where-Object type -eq "progress").Count -lt 1 -or
+                $result.success -ne $true -or $result.query_stats.totals.executions -ne 48 -or
+                $result.query_stats.totals.total_rows -ne 96 -or
+                $snapshot.status -ne "complete" -or $snapshot.query_stats.totals.executions -ne 48 -or
+                $snapshot.query_stats.totals.total_rows -ne 96 -or $snapshot.query_stats.totals.failures -ne 0 -or
+                $resultText -notmatch '"peak_throughput": \d+\.\d{3},') {
+                throw "Stream, canonical result, or final snapshot has incorrect counts, status, or format"
+            }
+            "Live statistics agree with the final result"
+        } finally {
+            Remove-Item -LiteralPath $snapshotFile, $resultFile -ErrorAction SilentlyContinue
+        }
+    } `
+    -ExpectedOutput "Live statistics agree with the final result"
+
+Test-Command -Name "Concurrent Error Output Integrity" -Description "Keep stop-on-error messages whole when stdout and stderr share a file" `
+    -Command {
+        $errorFile = Join-Path $script:testDir "test_concurrent_error_output.txt"
+        try {
+            Invoke-Sqlsim -Q "SELECT * FROM sqlsim_missing_output_accuracy" -n 16 -r 2 -stoponerror -o $errorFile
+            if ($LASTEXITCODE -ne 1) { throw "Expected a failing SQL statement" }
+            $lines = @(Get-Content -LiteralPath $errorFile)
+            $stops = @($lines | Where-Object { $_ -match 'STOP:' })
+            $invalid = @($lines | Where-Object {
+                [regex]::Matches($_, '\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3} \| ').Count -gt 1
+            })
+            if ($stops.Count -lt 1 -or $invalid.Count -gt 0 -or
+                @($stops | Where-Object { $_ -notmatch '^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3} \| STOP: Stopping execution due to error \(-stoponerror flag is set\)$' }).Count -gt 0) {
+                throw "Concurrent error messages are interleaved"
+            }
+            $global:LASTEXITCODE = 0
+            "Concurrent error output is intact"
+        } finally {
+            Remove-Item -LiteralPath $errorFile -ErrorAction SilentlyContinue
+        }
+    } `
+    -ExpectedOutput "Concurrent error output is intact"
+
 Write-Host "========================================" -ForegroundColor Cyan
 Write-Host "SECURITY VALIDATION TESTS" -ForegroundColor Cyan
 Write-Host "========================================`n" -ForegroundColor Cyan

@@ -632,6 +632,7 @@ Choose them independently based on the goal:
 | Watch throughput and execution progress | **Live progress** | **None** |
 | Diagnose individual slow or expensive queries while the run is active | **Live progress** | **Runtime messages** |
 | Measure maximum throughput with minimum collection overhead | **Final results only** | **None** |
+| Minimize client diagnostic overhead while retaining aggregate per-query server metrics | **Final results only** | **Query Store** |
 | Compare two clean benchmark runs | **Final results only** | **None** |
 | Analyze aggregate server-side query performance on a quiet test database | **Final results only** | **Query Store** |
 | See returned rows or troubleshoot query output | **Console output** | **None** |
@@ -642,10 +643,24 @@ Simple rules:
 - Add **Runtime messages** when you need per-query elapsed time, CPU, reads,
   execution counts, and failures.
 - Switch to **Final results only + None** for serious throughput measurements.
+- When you still need per-query server metrics, start with **Final results
+  only + Query Store** instead. This avoids live progress streaming and
+  per-execution `SET STATISTICS TIME/IO` message collection/parsing while
+  retaining aggregate server duration, CPU, I/O, and execution counts.
 - Use **Query Store** only on a quiet test database; its aggregate deltas can
   include matching work from other sessions.
 - Use **Console output** for correctness and troubleshooting, not benchmarking.
 - Keep telemetry and statistics settings identical when comparing runs.
+
+**Recommended for throughput-focused runs with per-query metrics:** choose
+**Final results only + Query Store**. Studio still records the engine's client
+timings and workload counters, then collects Query Store aggregate deltas for
+Results after completion. Query Store does not provide live per-execution
+diagnostics, actual returned rows, or client/network latency measurements.
+It has its own server-side overhead, so this is a starting configuration to
+benchmark, not a guarantee of zero overhead or universally highest throughput.
+Use **Live progress + Runtime messages** when observing per-query diagnostics
+during the run is more important than minimizing collection overhead.
 
 ### Client telemetry
 
@@ -703,6 +718,11 @@ deltas are aggregates, they can include matching queries executed by other
 sessions during the run — Studio warns about this in the log.
 When Query Store is selected, the Run preflight verifies those requirements and
 keeps the user on Configure with the database error if validation fails.
+
+Ensure Query Store's capture policy includes the workload: filtering can omit
+short or infrequent queries. Missing captured metrics do not mean zero work.
+Use an isolated test database where possible, and verify captured query text
+and execution counts before interpreting the aggregate deltas.
 
 ### Maximum runtime
 

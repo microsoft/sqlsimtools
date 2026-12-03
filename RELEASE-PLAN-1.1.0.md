@@ -21,7 +21,7 @@ still open.
 | Deferred | [#35 XEL ordering](https://github.com/microsoft/sqlsimtools/issues/35), [#39 replay timing and ordering](https://github.com/microsoft/sqlsimtools/issues/39) | Both concern replay and are deferred beyond 1.1.0 per the 2026-12-03 scope decision. #35 covers capture/conversion ordering; #39 adds timed and cross-session replay. Neither is a prerequisite for shipping 1.1.0. |
 | Deferred | [#36 parser evaluation](https://github.com/microsoft/sqlsimtools/issues/36) | Defer the generated-parser evaluation beyond 1.1.0 per the 2026-12-03 scope decision. No specific parsing failure is identified in this issue; the architectural evaluation is not a release prerequisite. |
 | Include | [#34 path length](https://github.com/microsoft/sqlsimtools/issues/34) | Implemented: remove arbitrary input/replay path caps and report OS reasons for file-open failures, with Windows long-path guidance. Windows x64/ARM64 and WSL Ubuntu builds pass. Offline validation: 9 Windows path checks (including 4,236-character input/replay paths), 7 Linux path checks, 19 Linux smoke checks, and 15 Windows replay checks. Live SQL Server 2025 validation on 2026-12-03: 48/48 smoke and 254/254 executed full-suite checks pass with `-SkipScale` and the normal capability skips, plus six end-to-end extended-path checks; see below. |
-| Decide during triage | [#33 threaded output](https://github.com/microsoft/sqlsimtools/issues/33) | Name the observable change and how to test it before putting it in 1.1. |
+| Include | [#33 threaded output](https://github.com/microsoft/sqlsimtools/issues/33) | Accuracy takes precedence over a small output-related performance cost, per the 2026-12-03 decision. Adapt the private-message/shared-lock fix without cosmetic format or JSON schema changes. Stop the periodic statistics writer before publishing the final snapshot. Validate concurrent text/error output and agreement between streamed counts, canonical results, and final statistics snapshots; measure overhead separately. |
 | Deferred | [#47 T-SQL testing idea](https://github.com/microsoft/sqlsimtools/issues/47) | Keep the prior decision; not a prerequisite for shipping 1.1. |
 
 ### Path-length fix live validation, 2026-12-03
@@ -39,6 +39,47 @@ still open.
   Result and snapshot files were parsed as JSON and temporary fixtures removed.
 - This validates the native path-handling change, not the pending Python driver
   or cross-platform/authentication release matrix.
+
+### Output and live-statistics accuracy, 2026-12-03
+
+- Implemented #33 with private message formatting and one shared stdout/stderr
+  write lock. Existing text layout, JSON fields/types, and numeric precision
+  remain compatible. The historical patch's cosmetic precision changes were
+  deliberately excluded; repeated SPID timestamps and interleaving are fixed.
+- Stop and join the periodic statistics writer before publishing the final
+  `complete` snapshot, preventing an in-flight periodic write from replacing it.
+  Output-write failures are reported explicitly and produce a failing exit.
+- Windows x64/ARM64 and WSL Ubuntu x64 builds pass; ARM64 is cross-compiled,
+  not executed. Windows full suite: 257/257 executed checks, with `-SkipScale`
+  and normal capability skips. This includes three new regressions for SPID
+  formatting, concurrent errors, and agreement between streamed counts,
+  canonical JSON, and the final snapshot (48 executions and 96 returned rows).
+- Additional validation: 9 file-path checks, 24 replay checks, 9 report checks,
+  19 Linux offline smoke checks, and 10 Linux offline failure-output trials.
+  Baseline/patched canonical JSON paths and types match with and without query
+  statistics, as do snapshot and started/progress/completed event schemas.
+  Execution/row counts are verified. PowerShell/Bash syntax, lint,
+  whitespace checks, and suite parity pass (196 shared native full-suite tests).
+- Local before/after measurements used one warm-up pair and seven alternating
+  measured pairs per mode. Median wall time changed by +8.8% for quiet JSON,
+  +2.3% for live query statistics, and -5.4% for result output. These are bounded
+  local observations, not a claim of zero overhead or cross-platform performance.
+  Accuracy takes priority; retain performance validation in the release matrix.
+- Follow-up measurements covered final-only `-json -querystats` explicitly on
+  Windows x64, using the exact pre-fix commit `cf402b0` and matching VS 2026
+  Release settings. Every run verified successful final JSON, zero failures,
+  and independently expected execution/row counts. Extended trials used one
+  warm-up pair and five alternating measured pairs: 64,000 executions/rows for
+  `SELECT 1`, and 16,000 executions/512,000 rows for a 32-row catalog query.
+  Wall-time medians changed by -14.0% and +12.7%, respectively, but paired
+  differences ranged from -29.2% to +34.4% and -39.9% to +38.0%. Shorter trials
+  also varied substantially. These shared-host results do not establish a
+  reliable overhead figure; do not treat the earlier percentages as stable
+  regression estimates. Repeat on a controlled host before making that claim.
+  The isolated baseline's x64 build passed; its fresh ARM64 configuration hit
+  an MSBuild `VCTargetsPath` error, so no ARM64 benchmark result is claimed.
+- No Studio schema change, release publication, or issue closure is implied.
+  Linux live SQL, ARM64 execution, and Azure remain release-matrix checks.
 
 ## Driver decisions for 1.1
 

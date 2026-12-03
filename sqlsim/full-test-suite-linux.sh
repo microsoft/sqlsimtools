@@ -171,6 +171,9 @@ TEST_NAMES=(
   "JSON Output to File"
   "JSON Output Multi-threaded"
   "JSON Suppresses Verbose Output"
+  "Query Statistics Output Isolation"
+  "Live Query Statistics Final Accuracy"
+  "Concurrent Error Output Integrity"
   "Password Masking - PWD Format"
   "Username Masking - UID Format"
   "Connection String Password Masking"
@@ -825,6 +828,61 @@ if [ "$first_line" = "{" ] && ! grep -q "PHASE" <<<"$jv" \
 else
   _fail "JSON output mixed with verbose text or missing verbose fields"
 fi
+
+echo "${YELLOW}TEST: Query Statistics Output Isolation${RESET}"
+echo "${GRAY}  Description: Keep SPIDs intact and preserve numeric formatting with query statistics${RESET}"
+qs_text="$(with_secret "$SQLSIM" "${BASE[@]}" "${AUTH[@]}" -Q "SELECT 1" -n 4 -r 3 -querystats -v -q)"
+spid_lines="$(grep 'SPIDs:' <<<"$qs_text")"
+if [ "$(grep -c 'SPIDs:' <<<"$qs_text")" -eq 1 ] \
+  && grep -qE '\|   SPIDs: [0-9]+(, [0-9]+){3}$' <<<"$spid_lines" \
+  && grep -q 'Successful: 4 (100.000%)' <<<"$qs_text"; then
+  _pass
+else
+  _fail "query statistics text is interleaved or its numeric format changed"
+fi
+
+echo "${YELLOW}TEST: Live Query Statistics Final Accuracy${RESET}"
+echo "${GRAY}  Description: Match streamed counts, final JSON, and the final complete statistics snapshot${RESET}"
+accuracy_snapshot="$TEST_DIR/test_live_accuracy_snapshot.json"
+accuracy_result="$TEST_DIR/test_live_accuracy_result.json"
+accuracy_events="$(with_secret "$SQLSIM" "${BASE[@]}" "${AUTH[@]}" \
+  -Q "WAITFOR DELAY '00:00:00.100'; SELECT 1 AS Value UNION ALL SELECT 2" \
+  -n 4 -r 12 -stream-json -json -o "$accuracy_result" \
+  -querystats-interval 1 -querystats-file "$accuracy_snapshot" -q)"
+accuracy_exit=$?
+if [ "$accuracy_exit" -eq 0 ] \
+  && jq -e -s '.[0].type == "started" and .[-1].type == "completed"
+    and .[-1].successful_executions == 48
+    and any(.[]; .type == "progress")
+    and ([.[] | select(.type != "started") | .successful_executions] |
+      . == sort and all(.[]; . >= 0 and . <= 48))
+    and all(.[] | select(.type != "started"); .failed_executions == 0)' <<<"$accuracy_events" >/dev/null \
+  && jq -e '.success == true and .query_stats.totals.executions == 48
+    and .query_stats.totals.total_rows == 96' "$accuracy_result" >/dev/null \
+  && jq -e '.status == "complete" and .query_stats.totals.executions == 48
+    and .query_stats.totals.total_rows == 96 and .query_stats.totals.failures == 0' "$accuracy_snapshot" >/dev/null \
+  && grep -qE '"peak_throughput": [0-9]+\.[0-9]{3},' "$accuracy_result"; then
+  _pass
+else
+  _fail "stream, canonical result, or final snapshot has incorrect counts, status, or format"
+fi
+rm -f "$accuracy_snapshot" "$accuracy_result"
+
+echo "${YELLOW}TEST: Concurrent Error Output Integrity${RESET}"
+echo "${GRAY}  Description: Keep stop-on-error messages whole when stdout and stderr share a file${RESET}"
+accuracy_errors="$TEST_DIR/test_concurrent_error_output.txt"
+with_secret "$SQLSIM" "${BASE[@]}" "${AUTH[@]}" -Q "SELECT * FROM sqlsim_missing_output_accuracy" \
+  -n 16 -r 2 -stoponerror -o "$accuracy_errors"
+accuracy_exit=$?
+if [ "$accuracy_exit" -eq 1 ] && [ -f "$accuracy_errors" ] \
+  && grep -q 'STOP:' "$accuracy_errors" \
+  && ! grep -E '\| .*[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3} \| ' "$accuracy_errors" \
+  && ! grep 'STOP:' "$accuracy_errors" | grep -qvE '^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3} \| STOP: Stopping execution due to error \(-stoponerror flag is set\)$'; then
+  _pass
+else
+  _fail "concurrent error messages are interleaved or the statement did not fail"
+fi
+rm -f "$accuracy_errors"
 
 section "CREDENTIAL MASKING TESTS"
 
