@@ -271,6 +271,17 @@ The smoke test validates essential core functionality:
 
 ### Comprehensive Testing
 
+For focused file-path regression checks without SQL Server:
+
+```powershell
+.\test-file-paths.ps1
+```
+
+The same script runs under `pwsh` on Linux. It checks OS reasons for input,
+replay, workload, workload-script, and output open failures, plus Windows
+extended-length input/replay paths longer than 4,096 characters. Empty fixtures
+verify that the long paths open successfully without executing SQL.
+
 For complete validation, run the full test suite (typically a few minutes against a local server; much longer against Azure SQL, where every round trip crosses the network).
 The full suite runs smoke-test.ps1 first, then executes extended tests:
 

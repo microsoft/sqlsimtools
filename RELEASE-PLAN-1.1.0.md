@@ -18,8 +18,27 @@ still open.
 | Include | [On-demand live validation](#on-demand-live-validation) | Add a manually started GitHub Actions workflow and a repository skill so live suites no longer depend on the maintainer's machines. Build it one platform at a time, starting with Ubuntu x64 against SQL Server 2025. |
 | Already on main | [Changes since v1.0.0](https://github.com/microsoft/sqlsimtools/compare/v1.0.0...main) | Account for packaging and CI changes when testing. The [macOS tester kits](https://github.com/microsoft/sqlsimtools/pull/44) and [Ubuntu / Windows ARM64 Studio kits](https://github.com/microsoft/sqlsimtools/pull/45) remain Private Preview. Their availability is not a public platform launch. |
 | Release gate | [macOS Homebrew tester feedback](https://github.com/microsoft/sqlsimtools/releases/tag/homebrew-macos-preview-20261203.1) | Receive and review real-Mac feedback on the updated three-tool Homebrew preview before launching 1.1.0. Resolve reported installation/launch blockers and retest fixes; green CI alone does not satisfy this gate. |
-| Decide during triage | [#39 replay timing and ordering](https://github.com/microsoft/sqlsimtools/issues/39), then [#36 parser evaluation](https://github.com/microsoft/sqlsimtools/issues/36), [#35 XEL ordering](https://github.com/microsoft/sqlsimtools/issues/35), [#34 path length](https://github.com/microsoft/sqlsimtools/issues/34), [#33 threaded output](https://github.com/microsoft/sqlsimtools/issues/33) | Review one at a time. For each, name the observable change and how to test it before putting it in 1.1. Treat #35's conversion-order question separately from #39's replay feature. |
+| Deferred | [#35 XEL ordering](https://github.com/microsoft/sqlsimtools/issues/35), [#39 replay timing and ordering](https://github.com/microsoft/sqlsimtools/issues/39) | Both concern replay and are deferred beyond 1.1.0 per the 2026-12-03 scope decision. #35 covers capture/conversion ordering; #39 adds timed and cross-session replay. Neither is a prerequisite for shipping 1.1.0. |
+| Deferred | [#36 parser evaluation](https://github.com/microsoft/sqlsimtools/issues/36) | Defer the generated-parser evaluation beyond 1.1.0 per the 2026-12-03 scope decision. No specific parsing failure is identified in this issue; the architectural evaluation is not a release prerequisite. |
+| Include | [#34 path length](https://github.com/microsoft/sqlsimtools/issues/34) | Implemented: remove arbitrary input/replay path caps and report OS reasons for file-open failures, with Windows long-path guidance. Windows x64/ARM64 and WSL Ubuntu builds pass. Offline validation: 9 Windows path checks (including 4,236-character input/replay paths), 7 Linux path checks, 19 Linux smoke checks, and 15 Windows replay checks. Live SQL Server 2025 validation on 2026-12-03: 48/48 smoke and 254/254 executed full-suite checks pass with `-SkipScale` and the normal capability skips, plus six end-to-end extended-path checks; see below. |
+| Decide during triage | [#33 threaded output](https://github.com/microsoft/sqlsimtools/issues/33) | Name the observable change and how to test it before putting it in 1.1. |
 | Deferred | [#47 T-SQL testing idea](https://github.com/microsoft/sqlsimtools/issues/47) | Keep the prior decision; not a prerequisite for shipping 1.1. |
+
+### Path-length fix live validation, 2026-12-03
+
+- Local SQL Server 2025 Developer Edition, version `17.0.5045.3`, Windows x64
+  with ODBC Driver 18 and Windows integrated authentication against `tempdb`.
+- Native smoke: 48/48. Full suite: 254/254 executed checks, including its smoke
+  phase. The two 1,024-connection scale tests were deliberately excluded with
+  `-SkipScale` on the shared machine. Read-replica/multi-subnet tests and the
+  suite's optional SQL-login-creation check retained their normal skips.
+- Six additional single-connection end-to-end checks passed through Windows
+  extended-length paths above 4,096 characters (SQL input path: 4,241):
+  SQL-file execution, replay XML execution, workload JSON plus its SQL script,
+  JSON output, streamed/final JSON output, and query-statistics snapshots.
+  Result and snapshot files were parsed as JSON and temporary fixtures removed.
+- This validates the native path-handling change, not the pending Python driver
+  or cross-platform/authentication release matrix.
 
 ## Driver decisions for 1.1
 

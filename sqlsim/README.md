@@ -98,7 +98,12 @@ See **[SETUP.md](SETUP.md)** for complete development environment setup.
 
 ### Test Suites
 
-Three test suites validate sqlsim functionality:
+The following test suites validate sqlsim functionality:
+
+**File Path Regression Tests** - Offline file-open diagnostics and Windows extended-length paths:
+```powershell
+.\test-file-paths.ps1
+```
 
 **Smoke Test** - Quick validation, typically under 30 seconds against a local server:
 ```powershell

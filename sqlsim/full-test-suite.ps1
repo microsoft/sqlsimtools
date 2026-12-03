@@ -915,11 +915,16 @@ Write-Host "========================================" -ForegroundColor Cyan
 Write-Host "SECURITY VALIDATION TESTS" -ForegroundColor Cyan
 Write-Host "========================================`n" -ForegroundColor Cyan
 
-# Test 13: Excessive file path length
+# Test 13: The operating system, not sqlsim, rejects this overlong path.
 $longPath = "x" * 5000 + ".sql"
-Test-Command -Name "Path Length Validation" -Description "Reject excessively long file paths" `
+$pathErrorPattern = if ($IsWindows -or $null -eq $IsWindows) {
+    "Cannot open input file: .*\(.*Windows paths longer than 259"
+} else {
+    "Cannot open input file: .*\(File name too long\)"
+}
+Test-Command -Name "Path Length Validation" -Description "Explain an input path longer than the operating system allows" `
     -Command { Invoke-Sqlsim -i $longPath } `
-    -ExpectedError "File path.*maximum length|Invalid file path" `
+    -ExpectedError $pathErrorPattern `
     -ShouldFail $true
 
 # Test 14: File path with null byte

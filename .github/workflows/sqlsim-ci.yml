@@ -61,6 +61,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { Write-Error "sqlsim --version failed (exit $LASTEXITCODE)"; exit 1 }
           Write-Host "Offline sanity checks passed"
 
+      - name: Test file-path handling without SQL Server
+        run: .\test-file-paths.ps1
+
       - name: Validate authentication parser matrix
         run: |
           $exe = ".\build\x64\Release\sqlsim.exe"
@@ -131,6 +134,10 @@ jobs:
 
       - name: Run offline smoke tests
         run: bash ./smoke-test-linux.sh --skip-build
+
+      - name: Test file-path handling without SQL Server
+        shell: pwsh
+        run: ./test-file-paths.ps1
 
       - name: Test safe install into an existing project
         run: bash ../release/test-overlay-install-linux.sh
