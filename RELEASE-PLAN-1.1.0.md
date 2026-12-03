@@ -17,7 +17,7 @@ still open.
 | Include | [SQL Server support policy](#sql-server-support-policy) | Fully test and validate on SQL Server 2025. Earlier versions are expected to work but are not fully tested; users report problems as issues. Update the general support statements to match. |
 | Include | [On-demand live validation](#on-demand-live-validation) | Add a manually started GitHub Actions workflow and a repository skill so live suites no longer depend on the maintainer's machines. Build it one platform at a time, starting with Ubuntu x64 against SQL Server 2025. |
 | Already on main | [Changes since v1.0.0](https://github.com/microsoft/sqlsimtools/compare/v1.0.0...main) | Account for packaging and CI changes when testing. The [macOS tester kits](https://github.com/microsoft/sqlsimtools/pull/44) and [Ubuntu / Windows ARM64 Studio kits](https://github.com/microsoft/sqlsimtools/pull/45) remain Private Preview. Their availability is not a public platform launch. |
-| Release gate | [macOS Homebrew tester feedback](https://github.com/microsoft/sqlsimtools/issues/25#issuecomment-7295797251) | Receive and review real-Mac feedback on the three-tool Homebrew preview before launching 1.1.0. Resolve reported installation/launch blockers and retest fixes; green CI alone does not satisfy this gate. |
+| Release gate | [macOS Homebrew tester feedback](https://github.com/microsoft/sqlsimtools/releases/tag/homebrew-macos-preview-20261203.1) | Receive and review real-Mac feedback on the updated three-tool Homebrew preview before launching 1.1.0. Resolve reported installation/launch blockers and retest fixes; green CI alone does not satisfy this gate. |
 | Decide during triage | [#39 replay timing and ordering](https://github.com/microsoft/sqlsimtools/issues/39), then [#36 parser evaluation](https://github.com/microsoft/sqlsimtools/issues/36), [#35 XEL ordering](https://github.com/microsoft/sqlsimtools/issues/35), [#34 path length](https://github.com/microsoft/sqlsimtools/issues/34), [#33 threaded output](https://github.com/microsoft/sqlsimtools/issues/33) | Review one at a time. For each, name the observable change and how to test it before putting it in 1.1. Treat #35's conversion-order question separately from #39's replay feature. |
 | Deferred | [#47 T-SQL testing idea](https://github.com/microsoft/sqlsimtools/issues/47) | Keep the prior decision; not a prerequisite for shipping 1.1. |
 
@@ -97,12 +97,45 @@ Re-run driver compatibility suites before accepting this candidate.
   result set, a two-group workload with `duration_seconds: 60` stopped by
   `-maxruntime 1`, consistent started/completed stream and final JSON
   output, and natural completion before the deadline.
-- [ ] Published 1.19.0 wheel validation remains pending. The configured
-  package feed offers versions only through 1.18.0, and secure PyPI wheel
-  downloads still fail TLS negotiation. The source-built wheel is not the
-  published artifact. No TLS checks were disabled, and no global Python
-  environment was changed.
+- [ ] Published 1.19.0 wheel live validation remains pending. The original
+  Windows environment's package feed offered versions only through 1.18.0,
+  and secure PyPI wheel downloads failed TLS negotiation. The source-built
+  wheel is not the published artifact. Published-wheel macOS ARM64 offline
+  validation now passes, as recorded below; that does not establish Windows
+  or live cancellation compatibility. No TLS checks were disabled, and no
+  global Python environment was changed.
 - [ ] Ubuntu, Windows ARM64 execution, and Azure validation.
+
+### Updated macOS Homebrew candidate, 2026-12-03
+
+- Published a new, unsupported
+  [Homebrew preview](https://github.com/microsoft/sqlsimtools/releases/tag/homebrew-macos-preview-20261203.1):
+  package version `1.1.0-preview20261203.1`, tool source commit
+  `460fdb3aa1d405078a5a905c095e59713362eb9d` from `1.1.0`.
+  It includes the latest Studio Live A/B, connection history, color/layout,
+  dependency, and maximum-runtime changes. Tool version output remains
+  `1.0.0` until final release stamping; the package version and `BUILD-INFO.txt`
+  identify this candidate.
+- [macOS source build and extracted-kit validation](https://github.com/microsoft/sqlsimtools/actions/runs/47125496426)
+  passed all seven offline checks, including 31 Python unit tests and 90
+  Studio offline tests. Live-only cases remain excluded.
+- [Bottle build and fresh-runner validation](https://github.com/microsoft/sqlsimtools/actions/runs/47126963599)
+  passed using published `mssql-python==1.19.0` wheels only. The first
+  packaging attempt exposed insufficient Mach-O header padding in the wheel's
+  bundled driver when Homebrew tried to rewrite its library ID. The recipe
+  now creates its isolated Python environment after pouring the bottle,
+  installing bundled wheels offline without compilation or rewriting those
+  native libraries.
+- [Exact public-install validation](https://github.com/microsoft/sqlsimtools/actions/runs/47127957679)
+  passed on a fresh Apple Silicon macOS runner: bottle receipt, Python driver
+  version/import, dependency consistency, authenticated Studio startup, both
+  engines detected, Live A/B endpoint/frontend, shutdown, and uninstall/reinstall.
+- The previous preview assets and stable `v1.0.0` release are unchanged.
+  The local tap does not auto-update; the new release includes instructions
+  for both fresh installs and replacing the November 30 preview.
+- Real-Mac Gatekeeper/browser acceptance and live SQL testing remain pending.
+  The instructions work for additional testers, who can report in their own
+  Private Preview request rather than the original tester's issue.
 
 ### Prior driver review and validation history
 
@@ -394,15 +427,17 @@ against AdventureWorksLT.
    every platform built so far on the release-candidate commit, and complete
    the manual checks it cannot cover. Tag the same tested commit only after the
    checks pass. Do not alter published 1.0.0 assets.
-4. **Review Homebrew feedback before launch.** Wait for the tester's feedback
-   in [#25](https://github.com/microsoft/sqlsimtools/issues/25) on the
-   [unsupported Homebrew preview](https://github.com/microsoft/sqlsimtools/releases/tag/homebrew-macos-preview-20261130.1).
+4. **Review Homebrew feedback before launch.** Wait for feedback in
+   [#25](https://github.com/microsoft/sqlsimtools/issues/25) or additional
+   testers' Private Preview requests on the
+   [updated unsupported Homebrew preview](https://github.com/microsoft/sqlsimtools/releases/tag/homebrew-macos-preview-20261203.1).
    Record installation and macOS security-prompt behavior for sqlsim, sqlpysim,
    and Studio, browser launch, and Studio detection of both engines; distinguish
    any live-query results from offline checks. Resolve reported installation
    or launch blockers and obtain retest feedback before tagging or publishing
-   1.1.0. The current preview uses 1.0.0 binaries, so its feedback does not
-   replace release-candidate validation. No reply or green CI is not acceptance,
+   1.1.0. The current preview uses the `1.1.0` development sources above,
+   before final version stamping, so its feedback does not replace final
+   release-candidate validation. No reply or green CI is not acceptance,
    and feedback does not itself promote macOS out of Private Preview.
 
 **When to reconsider 1.0.1:** no affected Studio call path has been confirmed.
