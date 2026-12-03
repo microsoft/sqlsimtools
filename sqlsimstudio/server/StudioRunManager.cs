@@ -28,9 +28,11 @@ internal sealed class StudioRunManager
     private readonly List<RunHistoryEntry> history = [];
     private readonly SemaphoreSlim connectionTestGate = new(1, 1);
     private StudioRun? current;
+    private readonly StudioSettingsStore settings;
 
-    public StudioRunManager()
+    public StudioRunManager(StudioSettingsStore settings)
     {
+        this.settings = settings;
         DeleteStaleWorkingDirectories();
     }
 
@@ -184,6 +186,8 @@ internal sealed class StudioRunManager
                     return ConnectionTestResult.Failed($"Query Store validation failed: {Sanitize(error.Message)}");
                 }
             }
+            if (result.Success && !settings.RememberConnection(request.Server, request.Database!))
+                return result with { Warning = "Connected, but Studio could not save this target in connection history." };
             return result;
         }
         catch (Exception error)
@@ -411,6 +415,13 @@ internal sealed class StudioRunManager
                     + "capture the failing query and message, or use Final results only.");
             }
 
+            var connected = run.LatestProgress is { } progress &&
+                progress.TryGetProperty("successful_connections", out var successes) &&
+                successes.TryGetInt64(out var count) && count > 0;
+            connected |= run.FinalResult is { } final && final.TryGetProperty("connection_stats", out var connections) &&
+                connections.TryGetProperty("count", out var connectionCount) && connectionCount.TryGetInt64(out var total) && total > 0;
+            if (connected && !settings.RememberConnection(run.Request.Server, run.Request.Database!))
+                run.AddLog("Studio", "warning", "Studio could not save this target in connection history.");
             ArchiveRun(run, terminalState);
             run.State = terminalState;
         }
@@ -840,7 +851,7 @@ internal sealed class StudioRunManager
         };
     }
 
-    private static string? Validate(QueryRunRequest request)
+    internal static string? Validate(QueryRunRequest request)
     {
         if (request.Engine is not ("sqlsim" or "sqlpysim")) return "Engine must be sqlsim or sqlpysim.";
         if (request.Mode is not ("query" or "file" or "workload" or "replay")) return "Mode must be query, file, workload, or replay.";
@@ -1211,7 +1222,8 @@ internal sealed record ConnectionTestResult(
     string? Edition,
     string? Database,
     string? Driver,
-    double? ElapsedMs)
+    double? ElapsedMs,
+    string? Warning = null)
 {
     public static ConnectionTestResult Failed(string error) =>
         new(false, error, null, null, null, null, null);

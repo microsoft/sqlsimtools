@@ -1124,7 +1124,23 @@ try {
         return $null
     }
 
-    Test-Case 'a restarted Studio applies the saved theme' {
+    Test-Case 'theme saves preserve bounded deduplicated target history and omit other fields' {
+        $entries = @(
+            @{ server = 'first-server'; database = 'first-db'; username = 'do-not-copy'; secret = 'do-not-copy' },
+            @{ server = 'FIRST-SERVER'; database = 'first-db' }
+        ) + @(1..55 | ForEach-Object { @{ server = "server-$_"; database = "database-$_" } })
+        @{ theme = 'green-gold'; recentConnections = $entries } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $settingsFile
+        $r = Invoke-StudioApi -Method PUT -Path '/api/settings' -Payload @{ theme = 'royal-blue' }
+        if ($r.Status -ne [Net.HttpStatusCode]::OK) { return "theme save failed: $($r.Body)" }
+        $savedText = Get-Content -LiteralPath $settingsFile -Raw
+        $saved = $savedText | ConvertFrom-Json
+        if ($saved.recentConnections.Count -ne 50) { return 'history was not bounded and deduplicated' }
+        if ($saved.recentConnections[0].server -ne 'first-server' -or $saved.recentConnections[1].server -ne 'server-1') { return 'history ordering changed' }
+        if ($savedText -match 'username|secret|do-not-copy') { return 'extra fields were copied into preferences' }
+        return $null
+    }
+
+    Test-Case 'a restarted Studio applies the saved theme and recent targets' {
         $null = Invoke-StudioApi -Method 'PUT' -Path '/api/settings' -Payload @{ theme = 'royal-blue' }
         $restartBootstrap = Join-Path ([IO.Path]::GetTempPath()) ("sqlsimstudio-restart-{0}.txt" -f [guid]::NewGuid().ToString('N'))
         $restarted = Start-StudioProcess -BootstrapFile $restartBootstrap
@@ -1134,10 +1150,46 @@ try {
             $session = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
             $page = Invoke-WebRequest -Uri $restartUrl -WebSession $session -MaximumRedirection 5
             if ($page.Content -notmatch 'data-saved-theme="royal-blue"') { return 'the restarted Studio did not apply the saved theme' }
+            $restartBase = ([uri]$restartUrl).GetLeftPart([UriPartial]::Authority)
+            $settings = Invoke-RestMethod -Uri "$restartBase/api/settings" -WebSession $session
+            if ($settings.recentConnections.Count -ne 50 -or $settings.recentConnections[0].database -ne 'first-db') {
+                return 'the restarted Studio lost target history'
+            }
             return $null
         } finally {
             if (-not $restarted.HasExited) { $restarted.Kill($true) }
             Remove-Item $restartBootstrap -ErrorAction SilentlyContinue
+        }
+    }
+
+    Test-Case 'clearing target history requires session and origin and preserves the theme' {
+        $noOrigin = Invoke-StudioApi -Method DELETE -Path '/api/settings/recent-connections' -NoOrigin
+        $noCookie = Invoke-StudioApi -Method DELETE -Path '/api/settings/recent-connections' -NoCookie
+        if ($noOrigin.Status -ne [Net.HttpStatusCode]::Forbidden -or $noCookie.Status -ne [Net.HttpStatusCode]::NotFound) {
+            return 'history clearing did not require the session and origin'
+        }
+        if ((Invoke-StudioApi -Method GET -Path '/api/settings').Json.recentConnections.Count -ne 50) { return 'unauthorized clearing changed history' }
+        $clear = Invoke-StudioApi -Method DELETE -Path '/api/settings/recent-connections'
+        $saved = Invoke-StudioApi -Method GET -Path '/api/settings'
+        if ($clear.Status -ne [Net.HttpStatusCode]::OK -or $saved.Json.recentConnections.Count -ne 0 -or $saved.Json.theme -ne 'royal-blue') {
+            return 'history clearing failed or changed the theme'
+        }
+        return $null
+    }
+
+    Test-Case 'history write failures are explicit and leave saved preferences intact' {
+        $temporarySettings = "$settingsFile.tmp"
+        $null = New-Item -ItemType Directory -Path $temporarySettings
+        try {
+            $before = Get-Content -LiteralPath $settingsFile -Raw
+            $clear = Invoke-StudioApi -Method DELETE -Path '/api/settings/recent-connections'
+            if ($clear.Status -ne [Net.HttpStatusCode]::InternalServerError -or $clear.Json.error -notmatch 'could not clear') {
+                return 'history persistence failure was not reported'
+            }
+            if ((Get-Content -LiteralPath $settingsFile -Raw) -ne $before) { return 'failed save replaced preferences' }
+            return $null
+        } finally {
+            Remove-Item -LiteralPath $temporarySettings
         }
     }
 
@@ -1150,6 +1202,147 @@ try {
         if ($page.Status -ne [Net.HttpStatusCode]::OK -or $page.Body -match 'data-saved-theme') { return 'the page failed or carried a theme from a corrupt file' }
         $repair = Invoke-StudioApi -Method 'PUT' -Path '/api/settings' -Payload @{ theme = 'light' }
         if ($repair.Status -ne [Net.HttpStatusCode]::OK) { return 'saving over a corrupt file failed' }
+        return $null
+    }
+
+    # -----------------------------------------------------------------------
+    # Live A/B validates the whole pair before launching either process.
+    # -----------------------------------------------------------------------
+
+    Write-Section 'Live A/B request validation'
+    function New-LivePayload {
+        @{
+            engine = 'sqlsim'; query = 'SELECT 1'; threads = 1; iterations = 1
+            a = @{ server = 'localhost'; database = 'tempdb'; authentication = 'integrated' }
+            b = @{ server = 'localhost'; database = 'master'; authentication = 'integrated' }
+        }
+    }
+
+    Test-Case 'Live A/B requires authentication and same-origin mutations' {
+        $r = Invoke-StudioApi -Path '/api/live-comparison' -Payload (New-LivePayload) -NoCookie
+        if ($r.Status -ne [Net.HttpStatusCode]::NotFound) { return 'unauthenticated live execution was not rejected' }
+        $r = Invoke-StudioApi -Path '/api/live-comparison' -Payload (New-LivePayload) -NoOrigin
+        if ($r.Status -ne [Net.HttpStatusCode]::Forbidden) { return 'live execution without an Origin was not rejected' }
+        return $null
+    }
+    Test-Case 'invalid Source B launches neither side' {
+        $payload = New-LivePayload
+        $payload.b.database = ''
+        $before = (Invoke-StudioApi -Method GET -Path '/api/live-comparison').Body
+        $r = Invoke-StudioApi -Path '/api/live-comparison' -Payload $payload
+        if ($r.Status -ne [Net.HttpStatusCode]::BadRequest -or $r.Json.error -notmatch 'Source B: Database is required') {
+            return "invalid second target was not rejected explicitly: $($r.Body)"
+        }
+        $after = (Invoke-StudioApi -Method GET -Path '/api/live-comparison').Body
+        if ($before -ne $after) { return 'validation changed the live pair or launched a source' }
+        return $null
+    }
+    Test-Case 'Live A/B rejects missing sources, credentials, and invalid shared load' {
+        foreach ($kind in @('source', 'secret', 'threads', 'query', 'runtime')) {
+            $payload = New-LivePayload
+            switch ($kind) {
+                'source' { $payload.b = $null }
+                'secret' { $payload.a.authentication = 'token' }
+                'threads' { $payload.threads = 0 }
+                'query' { $payload.query = '' }
+                'runtime' { $payload.maxRuntimeSeconds = 0 }
+            }
+            $r = Invoke-StudioApi -Path '/api/live-comparison' -Payload $payload
+            if ($r.Status -ne [Net.HttpStatusCode]::BadRequest -or -not $r.Json.error) {
+                return "invalid $kind accepted: $($r.Body)"
+            }
+        }
+        return $null
+    }
+    Test-Case 'Live A/B rejects an unknown stop source' {
+        $r = Invoke-StudioApi -Method DELETE -Path '/api/live-comparison/c'
+        if ($r.Status -ne [Net.HttpStatusCode]::BadRequest) { return "expected 400, got $($r.Status)" }
+        return $null
+    }
+    Test-Case 'Live A/B validates independent connection options before launching either source' {
+        $before = (Invoke-StudioApi -Method GET -Path '/api/live-comparison').Body
+        foreach ($side in @('a', 'b')) {
+            foreach ($option in @(
+                @{ loginTimeoutSeconds = -1 }, @{ retryCount = 256 },
+                @{ applicationName = 'invalid;app' }, @{ certificateHostname = 'invalid;host' }
+            )) {
+                $payload = New-LivePayload
+                foreach ($key in $option.Keys) { $payload[$side][$key] = $option[$key] }
+                $r = Invoke-StudioApi -Path '/api/live-comparison' -Payload $payload
+                if ($r.Status -ne [Net.HttpStatusCode]::BadRequest -or $r.Json.error -notlike "Source $($side.ToUpper()):*") {
+                    return "invalid source option was accepted: $($r.Body)"
+                }
+            }
+        }
+        if ((Invoke-StudioApi -Method GET -Path '/api/live-comparison').Body -ne $before) { return 'invalid connection options launched the pair' }
+        return $null
+    }
+    Test-Case 'Live A/B validates shared statistics and execution options before launch' {
+        $before = (Invoke-StudioApi -Method GET -Path '/api/live-comparison').Body
+        foreach ($settings in @(
+            @{ statisticsSource = 'unknown' },
+            @{ connectionPooling = $true; reconnect = $false },
+            @{ loginTimeoutSeconds = -1 },
+            @{ retryCount = 256 },
+            @{ applicationName = 'invalid;name' },
+            @{ certificateHostname = 'invalid;host' }
+        )) {
+            $payload = New-LivePayload
+            foreach ($key in $settings.Keys) { $payload[$key] = $settings[$key] }
+            $r = Invoke-StudioApi -Path '/api/live-comparison' -Payload $payload
+            if ($r.Status -ne [Net.HttpStatusCode]::BadRequest -or -not $r.Json.error) {
+                return "invalid shared option accepted: $($r.Body)"
+            }
+        }
+        if ((Invoke-StudioApi -Method GET -Path '/api/live-comparison').Body -ne $before) {
+            return 'invalid shared options changed or launched the pair'
+        }
+        return $null
+    }
+    Test-Case 'Live A/B validates scripts and mixed workloads before launching either side' {
+        $before = (Invoke-StudioApi -Method GET -Path '/api/live-comparison').Body
+        foreach ($settings in @(
+            @{ mode = 'file'; inputFileName = 'script.sql'; inputContent = '' },
+            @{ mode = 'file'; inputFileName = 'script.txt'; inputContent = 'SELECT 1' },
+            @{ mode = 'workload'; workloadGroups = @() },
+            @{ mode = 'workload'; workloadGroups = @(@{ fileName = 'group.sql'; content = 'SELECT 1'; threads = 0; iterations = 1; thinkTimeMs = 0 }) }
+        )) {
+            $payload = New-LivePayload
+            foreach ($key in $settings.Keys) { $payload[$key] = $settings[$key] }
+            $r = Invoke-StudioApi -Path '/api/live-comparison' -Payload $payload
+            if ($r.Status -ne [Net.HttpStatusCode]::BadRequest -or -not $r.Json.error) {
+                return "invalid $($settings.mode) accepted: $($r.Body)"
+            }
+        }
+        if ((Invoke-StudioApi -Method GET -Path '/api/live-comparison').Body -ne $before) {
+            return 'invalid shared input changed or launched the pair'
+        }
+        return $null
+    }
+    Test-Case 'Live A/B rejects invalid replay, Python replay, and replay maximum runtime' {
+        $before = (Invoke-StudioApi -Method GET -Path '/api/live-comparison').Body
+        foreach ($settings in @(
+            @{ inputContent = '<replay><event>' },
+            @{ inputContent = '<!DOCTYPE replay [<!ENTITY x "test">]><replay><event>&x;</event></replay>' },
+            @{ engine = 'sqlpysim' },
+            @{ replayMode = 'unknown' },
+            @{ maxRuntimeSeconds = 10 },
+            @{ inputContent = '<replay><event><action name="database_name"><value>first</value></action></event><event><action name="database_name"><value>second</value></action></event></replay>' }
+        )) {
+            $payload = New-LivePayload
+            $payload.mode = 'replay'
+            $payload.inputFileName = 'capture.xml'
+            $payload.inputContent = '<replay><event name="sql_batch_completed"><data name="batch_text"><value>SELECT 1</value></data></event></replay>'
+            $payload.replayMode = 'fast'
+            foreach ($key in $settings.Keys) { $payload[$key] = $settings[$key] }
+            $r = Invoke-StudioApi -Path '/api/live-comparison' -Payload $payload
+            if ($r.Status -ne [Net.HttpStatusCode]::BadRequest -or -not $r.Json.error) {
+                return "invalid replay accepted: $($r.Body)"
+            }
+        }
+        if ((Invoke-StudioApi -Method GET -Path '/api/live-comparison').Body -ne $before) {
+            return 'invalid replay changed or launched the pair'
+        }
         return $null
     }
 

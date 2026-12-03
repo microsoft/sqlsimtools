@@ -103,6 +103,12 @@ the default browser. Treat that URL as a temporary local credential:
 5. Review encryption and certificate settings.
 6. Use **Test connection** before starting a load.
 
+Server and Database offer editable recent-name dropdowns shared by Configure
+and Live A/B. Studio saves up to 50 successfully connected server/database pairs
+in its local per-user settings file, never credentials or SQL. Database
+suggestions depend on the entered server. Use **Clear connection history** in
+App Settings to remove them immediately without changing the theme or entered values.
+
 Supported authentication modes are Windows/Kerberos integrated, Microsoft
 Entra token, Microsoft Entra interactive, managed identity, service principal,
 and SQL authentication. Availability depends on the platform, engine, and
@@ -206,6 +212,32 @@ Export JSON when the result needs to be retained outside the current session.
 Compare session runs or imported result files only when they are successful,
 compatible final results. Keep the target, database, engine, workload, authentication mode,
 connection count, iterations, telemetry, and statistics settings equivalent.
+For an explicitly configured **Live A/B** pair, use **Compare results** after
+both sources finish successfully. This opens Compare with both sources selected,
+labels intentional target/authentication differences, and keeps overall
+throughput based on total runtime including setup. Ordinary independently
+selected runs still require equivalent targets and settings. Export/import the
+whole comparison to preserve the Live A/B context. **Present comparison** in
+Compare provides the same distraction-free view for live-pair and saved results.
+Live A/B separates setup from monitoring: configure the shared workload and
+both source connections, then select **Run** below the compact setup panels.
+Studio switches to the side-by-side live charts. After completion or stopping,
+**Edit configuration** returns to the retained inputs for another run;
+passwords and tokens must be reentered. **View comparison** returns to the
+retained charts without running again.
+Open **Statistics: None · execution options** in Live A/B setup to choose
+Runtime messages or Query Store, plus shared execution settings. Each source's
+**Connection options** independently sets login timeout, retries, application
+name, certificate hostname, read-only intent, and multi-subnet failover.
+Runtime diagnostics add overhead and appear
+under **Per-query statistics** on each source card for both engines. Query Store
+requires read-write Query Store and performance-state permission on each target;
+its aggregate deltas appear after completion, can include other sessions, and
+can include both sources when they share a database. Apply the same diagnostics
+to both sides. Pooling requires reconnect; sqlpysim reserves its application
+name and ignores prepared statements. Live telemetry and suppressed result rows
+remain fixed for A/B. Compare retains query details; export the whole comparison
+to preserve Query Store deltas, which are not part of canonical engine JSON.
 Use **Export JSON** and Compare's **Import JSON** buttons to compare results
 across Studio sessions.
 Treat differences in driver and client overhead as part of an intentional

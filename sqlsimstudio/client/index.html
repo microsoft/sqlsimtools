@@ -21,6 +21,7 @@
         <button class="view-tab active" data-view="configure" data-tooltip="Configure" title="Configure"><span class="nav-icon"><i data-lucide="sliders-horizontal"></i></span><span class="nav-label">Configure</span></button>
         <button class="view-tab" data-view="monitor" data-tooltip="Monitor" title="Monitor"><span class="nav-icon"><i data-lucide="activity"></i></span><span class="nav-label">Monitor</span><span class="live-dot hidden" id="nav-live-dot"></span></button>
         <button class="view-tab" data-view="results" data-tooltip="Results" title="Results"><span class="nav-icon"><i data-lucide="chart-no-axes-combined"></i></span><span class="nav-label">Results</span></button>
+        <button class="view-tab" data-view="live" data-tooltip="Live A/B" title="Live A/B"><span class="nav-icon"><i data-lucide="columns-2"></i></span><span class="nav-label">Live A/B</span></button>
         <button class="view-tab" data-view="compare" data-tooltip="Compare" title="Compare"><span class="nav-icon"><i data-lucide="git-compare-arrows"></i></span><span class="nav-label">Compare</span></button>
       </nav>
       <div class="sidebar-foot">
@@ -48,11 +49,8 @@
     <main>
       <section id="configure-view" class="view active">
         <div class="workspace-heading">
-          <div>
-            <p class="eyebrow">New run</p>
-            <h1>Configure workload</h1>
-            <p class="required-legend"><b class="required-mark" aria-hidden="true">*</b> Required fields</p>
-          </div>
+          <h1>Configure workload</h1>
+          <p class="required-legend"><b class="required-mark" aria-hidden="true">*</b> Required</p>
         </div>
 
         <div class="configure-grid">
@@ -73,7 +71,7 @@
               <div class="engine-note span-2" id="engine-note"><strong>Native engine</strong><span>Lowest client overhead · mixed workloads · query statistics · live monitoring</span></div>
               <label class="field span-2">
                 <span>Server <b class="required-mark" aria-hidden="true">*</b></span>
-                <input id="server" value="localhost" required spellcheck="false">
+                <input id="server" required spellcheck="false" placeholder="SQL Server name or address">
               </label>
               <label class="field span-2">
                 <span>Database <b class="required-mark" aria-hidden="true">*</b></span>
@@ -110,6 +108,8 @@
                 <label class="field"><span>Retry count</span><input id="retry-count" type="number" min="0" max="255" value="0"></label>
                 <label class="check-field span-2"><input type="checkbox" id="trust-server-certificate" checked><span>Trust server certificate</span></label>
                 <label class="check-field span-2"><input id="read-only-intent" type="checkbox"><span>Read-only application intent</span></label>
+                <label class="check-field span-2"><input id="multi-subnet-failover" type="checkbox"><span>Multi-subnet failover</span></label>
+                <label class="field span-2"><span>Certificate hostname</span><input id="certificate-hostname" maxlength="253" placeholder="Optional"></label>
               </div>
             </details>
 
@@ -124,13 +124,13 @@
             </div>
 
             <div class="segmented" role="tablist" aria-label="Workload type">
-              <button data-mode="query">Query</button>
+              <button class="active" data-mode="query">Query</button>
               <button data-mode="file">SQL file</button>
-              <button class="active" data-mode="workload" id="workload-mode-button">Workload</button>
+              <button data-mode="workload" id="workload-mode-button">Workload</button>
               <button data-mode="replay" id="replay-mode-button">Replay</button>
             </div>
 
-            <div id="query-mode" class="mode-panel hidden">
+            <div id="query-mode" class="mode-panel">
               <label class="field"><span>SQL query <b class="required-mark" aria-hidden="true">*</b></span><textarea id="query-text" required spellcheck="false">SELECT @@VERSION;</textarea></label>
               <div class="load-shape">
                 <div class="load-shape-heading"><strong>Load shape</strong><span class="batch-note">1 batch</span></div>
@@ -160,7 +160,7 @@
               </div>
             </div>
 
-            <div id="workload-mode" class="mode-panel">
+            <div id="workload-mode" class="mode-panel hidden">
               <input class="hidden" id="workload-file-input" type="file" accept=".sql,text/plain" multiple>
               <div class="workload-toolbar">
                 <div><strong><span id="workload-group-count">No workload groups</span> <b class="required-mark" aria-hidden="true">*</b></strong><span id="workload-thread-count">Add one or more SQL scripts</span></div>
@@ -225,11 +225,6 @@
                 </label>
                 <p id="telemetry-note">Streams aggregate progress once per second while the workload runs.</p>
               </div>
-              <label class="toggle-row capability-disabled" id="quiet-mode-row"><div><strong id="quiet-mode-title">Suppress result rows (<code class="cli-option">-q</code>)</strong><span id="quiet-mode-note">Required by structured JSON telemetry</span></div><input type="checkbox" class="toggle" id="quiet-mode-toggle" checked disabled></label>
-              <label class="toggle-row"><div><strong>Prepared statements</strong><span id="prepared-note">Prepare once per connection</span></div><input type="checkbox" class="toggle" id="prepared-statements"></label>
-              <label class="toggle-row"><div><strong>Reconnect each iteration</strong><span>Open a new connection per cycle</span></div><input type="checkbox" class="toggle" id="reconnect-each-iteration"></label>
-              <label class="toggle-row" id="pooling-row"><div><strong>Connection pooling</strong><span id="pooling-note">Requires reconnect</span></div><input type="checkbox" class="toggle" id="connection-pooling" disabled></label>
-              <label class="toggle-row"><div><strong>Stop on first error</strong><span>Cancel all active workers</span></div><input type="checkbox" class="toggle" id="stop-on-error"></label>
               <div class="statistics-source" id="query-stats-row">
                 <label class="field">
                   <span id="statistics-source-label">Studio server statistics</span>
@@ -249,20 +244,17 @@
                   </ul>
                 </div>
               </div>
-            </div>
-
-            <div class="field-grid two-col compact-fields">
-              <label class="field"><span>Query timeout</span><div class="unit-input"><input id="query-timeout" type="number" min="0" max="86400" value="30"><span>sec</span></div></label>
-              <label class="field" id="max-runtime-field"><span>Maximum runtime (optional)</span><div class="unit-input"><input id="max-runtime" type="number" min="1" max="86400" step="1" placeholder="Unlimited" aria-describedby="max-runtime-note"><span>sec</span></div><small id="max-runtime-note">Requests cancellation at the deadline. Login, rollback, and cleanup can take longer. Not supported for replay.</small></label>
-            </div>
-
-            <details class="advanced">
-              <summary>Advanced execution options</summary>
-              <div class="detail-fields">
-                <label class="check-field"><input id="multi-subnet-failover" type="checkbox"><span>Multi-subnet failover</span></label>
-                <label class="field"><span>Certificate hostname</span><input id="certificate-hostname" maxlength="253" placeholder="Optional"></label>
+              <div class="field-grid two-col compact-fields">
+                <label class="field"><span>Query timeout</span><div class="unit-input"><input id="query-timeout" type="number" min="0" max="86400" value="30"><span>sec</span></div></label>
+                <label class="field" id="max-runtime-field"><span>Maximum runtime</span><div class="unit-input"><input id="max-runtime" type="number" min="1" max="86400" step="1" placeholder="Unlimited" aria-describedby="max-runtime-note"><span>sec</span></div></label>
+                <p class="field-note" id="max-runtime-note">Cancels at the limit; cleanup may take longer.</p>
               </div>
-            </details>
+              <label class="toggle-row capability-disabled" id="quiet-mode-row"><div><strong id="quiet-mode-title">Suppress result rows (<code class="cli-option">-q</code>)</strong><span id="quiet-mode-note">Result rows suppressed in this telemetry mode</span></div><input type="checkbox" class="toggle" id="quiet-mode-toggle" checked disabled></label>
+              <label class="toggle-row"><div><strong>Prepared statements</strong><span id="prepared-note">Prepare once per connection</span></div><input type="checkbox" class="toggle" id="prepared-statements"></label>
+              <label class="toggle-row"><div><strong>Reconnect each iteration</strong><span>Open a new connection per cycle</span></div><input type="checkbox" class="toggle" id="reconnect-each-iteration"></label>
+              <label class="toggle-row" id="pooling-row"><div><strong>Connection pooling</strong><span id="pooling-note">Requires reconnect</span></div><input type="checkbox" class="toggle" id="connection-pooling" disabled></label>
+              <label class="toggle-row"><div><strong>Stop on first error</strong><span>Cancel all active workers</span></div><input type="checkbox" class="toggle" id="stop-on-error"></label>
+            </div>
 
             <div class="run-summary" id="run-summary">
               <div><span id="execution-summary-label">Estimated executions</span><strong id="estimated-executions">0</strong></div>
@@ -274,9 +266,9 @@
         <div class="command-bar">
           <div class="command-preview">
             <span><i data-lucide="terminal"></i>Command preview</span>
-            <code id="command-text">sqlsim -S localhost -d &lt;database&gt; -E -workload &lt;private-temp&gt;/workload.json -stream-json -json -o studio-results.json -q</code>
+            <code id="command-text">sqlsim -S &lt;server&gt; -d &lt;database&gt; -E -Q "SELECT @@VERSION;" -n 10 -r 100 -stream-json -json -o studio-results.json -q</code>
           </div>
-          <button class="button primary run-button" id="run-workload"><i data-lucide="play"></i><span id="run-label">Run workload</span></button>
+          <button class="button primary run-button" id="run-workload"><i data-lucide="play"></i><span id="run-label">Run query</span></button>
         </div>
       </section>
 
@@ -414,6 +406,168 @@
         </div>
       </section>
 
+      <section id="live-view" class="view" data-stage="setup">
+        <div class="workspace-heading">
+          <div><h1>Live A/B</h1><p class="result-subtitle" id="live-stage-description">Configure two sources and one shared workload, then run the comparison.</p></div>
+          <div class="heading-actions live-monitor-only">
+            <button type="button" class="button secondary" id="live-edit">Edit configuration</button>
+            <button type="button" class="button secondary" id="live-compare" title="Open both successful final results in Compare." disabled>Compare results</button>
+            <button type="button" class="button secondary" id="live-stop" disabled>Stop</button>
+          </div>
+        </div>
+        <p id="live-status" role="status">Ready. Both sources use the same query, script, workload, or replay and shared execution settings.</p>
+        <form id="live-form">
+          <section class="panel live-shared live-setup-only" id="live-shared">
+            <div class="live-workload-heading">
+              <h2>Shared workload</h2>
+              <label class="live-mode-selector">Workload type<select id="live-mode"><option value="query">Query</option><option value="file">SQL file</option><option value="workload">Workload</option><option value="replay">Replay</option></select></label>
+            </div>
+            <div data-live-panel="query">
+              <label>SQL query<textarea id="live-query" required spellcheck="false">SELECT @@VERSION;</textarea></label>
+            </div>
+            <div data-live-panel="file" class="hidden">
+              <div class="live-upload-card">
+                <span class="live-upload-icon"><i data-lucide="file-code-2"></i></span>
+                <div class="live-upload-copy"><strong>SQL script</strong><span id="live-sql-file-caption">.sql · up to 1 MB · shared by both sources</span></div>
+                <button class="button secondary" type="button" data-live-browse="live-sql-file" aria-describedby="live-sql-file-caption"><i data-lucide="folder-open"></i>Select script</button>
+                <input class="hidden" id="live-sql-file" type="file" accept=".sql,text/plain" disabled>
+              </div>
+              <p id="live-sql-summary">Choose a SQL script. The same content runs on both sources.</p>
+              <details class="hidden" id="live-sql-preview"><summary>Script preview (first 20,000 characters)</summary><pre></pre></details>
+            </div>
+            <div data-live-panel="workload" class="hidden">
+              <div class="live-upload-card">
+                <span class="live-upload-icon"><i data-lucide="file-json"></i></span>
+                <div class="live-upload-copy"><strong>Shared workload JSON</strong><span id="live-workload-json-caption">One .json file · inline SQL groups · up to 10 MB</span></div>
+                <button class="button secondary" type="button" data-live-browse="live-workload-json" aria-describedby="live-workload-json-caption"><i data-lucide="folder-open"></i>Select workload</button>
+                <input class="hidden" id="live-workload-json" type="file" accept=".json,application/json" disabled>
+              </div>
+              <details class="live-input-help"><summary>Workload JSON requirements</summary><p>The JSON defines every group's queries, connections, iterations, and think time. Both sources run this same definition. To change it, edit the file and select it again. External script paths and duration_seconds are not supported.</p></details>
+              <p id="live-workload-summary">Select one workload JSON shared by both sources.</p>
+              <details class="hidden" id="live-workload-preview"><summary>Workload JSON preview (first 20,000 characters, read-only)</summary><pre></pre></details>
+            </div>
+            <div data-live-panel="replay" class="hidden">
+              <div class="live-upload-card">
+                <span class="live-upload-icon"><i data-lucide="history"></i></span>
+                <div class="live-upload-copy"><strong>XEvent replay capture</strong><span id="live-replay-file-caption">Converted .xml · up to 100 MB · shared by both sources</span></div>
+                <button class="button secondary" type="button" data-live-browse="live-replay-file" aria-describedby="live-replay-file-caption"><i data-lucide="folder-open"></i>Select capture</button>
+                <input class="hidden" id="live-replay-file" type="file" accept=".xml,text/xml,application/xml" disabled>
+              </div>
+              <p id="live-replay-summary">Choose a converted replay XML file.</p>
+              <label>Replay mode<select id="live-replay-mode" disabled><option value="fast">Session order (fast)</option><option value="stress">Load stress</option></select></label>
+              <details class="live-input-help"><summary>Replay behavior and database routing — review before running</summary>
+                <p>Replay requires the native sqlsim engine. Session order uses one worker per captured session; stress mode distributes recognized work across the selected connections. Timestamps determine order, not pacing. Maximum runtime is not supported.</p>
+                <p class="live-replay-warning">Review captured SQL before running. Database routing metadata is redirected independently to Source A and Source B; SQL text, USE statements, and explicit database-qualified names are not rewritten. Session state, transactions, and think time are not reproduced. Only single-database captures are supported.</p>
+              </details>
+              <details class="hidden" id="live-replay-preview"><summary>Captured SQL preview (first 20 events, up to 20,000 characters)</summary><pre></pre></details>
+            </div>
+            <div class="live-options">
+              <label>Engine<select id="live-engine"><option value="sqlsim">sqlsim · Native ODBC</option><option value="sqlpysim">sqlpysim · mssql-python</option></select></label>
+              <label><span id="live-threads-label">Connections per source</span><input id="live-threads" type="number" min="1" max="10000" value="1" required></label>
+              <label><span id="live-iterations-label">Iterations per connection</span><input id="live-iterations" type="number" min="1" max="2147483647" value="1" required></label>
+              <label>Query timeout (seconds)<input id="live-timeout" type="number" min="0" max="86400" value="30" required></label>
+              <label>Maximum runtime (seconds)<input id="live-runtime" type="number" min="1" max="86400" placeholder="Unlimited"></label>
+            </div>
+            <details class="live-advanced">
+              <summary id="live-options-summary">Statistics: None · execution options</summary>
+              <label class="live-statistics-field">Server statistics<select id="live-statistics-source" aria-describedby="live-statistics-note"><option value="none">None · throughput only</option><option value="runtime">Runtime messages · per execution</option><option value="query-store">Query Store · aggregate delta</option></select></label>
+              <p class="live-input-help hidden" id="live-statistics-note"></p>
+              <div class="live-advanced-grid">
+                <label class="check-field"><input id="live-prepared" type="checkbox"><span>Prepared statements <small id="live-prepared-note">Prepare once per connection</small></span></label>
+                <label class="check-field"><input id="live-reconnect" type="checkbox"><span>Reconnect each iteration</span></label>
+                <label class="check-field"><input id="live-pooling" type="checkbox" disabled><span>Connection pooling <small>Requires reconnect</small></span></label>
+                <label class="check-field"><input id="live-stop-on-error" type="checkbox" checked><span>Stop on first error</span></label>
+              </div>
+            </details>
+          </section>
+          <section class="panel live-scoreboard live-monitor-only" id="live-scoreboard" aria-label="Measured performance comparison">
+            <div class="live-scoreboard-copy">
+              <div class="live-scoreboard-heading"><p class="eyebrow">Measured performance</p><span id="live-comparison-phase">Ready</span></div>
+              <h2 id="live-comparison-title">One workload. Two perspectives.</h2>
+              <p id="live-comparison-detail">Run both sources to compare measured throughput. Live readings are provisional.</p>
+            </div>
+            <div class="live-delta"><strong id="live-throughput-delta">--</strong><span>B vs A overall throughput</span></div>
+          </section>
+          <div class="live-grid">
+            <section id="live-a" class="panel live-source" aria-label="Source A"></section>
+            <section id="live-b" class="panel live-source" aria-label="Source B"></section>
+          </div>
+          <div class="live-setup-actions live-setup-only">
+            <p>One workload runs on both sources. Different databases on the same server still share resources.</p>
+            <div class="heading-actions">
+              <button type="button" class="button secondary hidden" id="live-monitor">View comparison</button>
+              <button type="submit" class="button primary" id="live-run"><i data-lucide="play"></i>Run</button>
+            </div>
+          </div>
+        </form>
+        <p class="live-note live-monitor-only">Both executions are launched together, not synchronized at the SQL statement level. Authentication and connection setup can differ. Different targets are intentional; differences are not proof of cause. Live telemetry is always enabled; statistics and execution options are shared by both sources. Closing the browser does not stop either workload.</p>
+        <template id="live-source-template">
+          <div class="live-source-heading"><h2></h2><strong data-live-state>Idle</strong></div>
+          <p data-live-target>Connection not configured</p>
+          <div class="live-connection">
+            <div class="live-connection-fields">
+              <label>Server<input name="server" placeholder="SQL Server name or address" maxlength="253" required autocomplete="off"></label>
+              <label>Database<input name="database" placeholder="Database name" maxlength="128" required autocomplete="off"></label>
+              <label class="live-auth">Authentication<select name="authentication"></select></label>
+              <label>Encryption<select name="encryption"><option value="mandatory">Mandatory</option><option value="strict">Strict</option><option value="optional">Optional</option><option value="default">Driver default</option></select></label>
+              <label data-live-user-label><span>Username</span><input name="username" maxlength="1024" autocomplete="off"></label>
+              <label data-live-secret-label><span>Password</span><input name="secret" type="password" maxlength="10000" autocomplete="off"></label>
+              <p class="live-auth-note"></p>
+              <label class="live-trust"><input name="trustServerCertificate" type="checkbox">Trust server certificate</label>
+            </div>
+            <details class="live-connection-options">
+              <summary>Connection options</summary>
+              <div class="live-advanced-grid">
+                <label>Login timeout (seconds)<input name="loginTimeoutSeconds" type="number" min="0" max="86400" value="15"></label>
+                <label>Retry count<input name="retryCount" type="number" min="0" max="255" value="0"></label>
+                <label>Application name<input name="applicationName" maxlength="128" value="sqlsimstudio" placeholder="Driver default"></label>
+                <label>Certificate hostname<input name="certificateHostname" maxlength="253" placeholder="Optional"></label>
+                <label class="check-field"><input name="readOnlyIntent" type="checkbox"><span>Read-only intent</span></label>
+                <label class="check-field"><input name="multiSubnetFailover" type="checkbox"><span>Multi-subnet failover</span></label>
+              </div>
+            </details>
+          </div>
+          <div class="live-rate">
+            <span>Overall throughput</span>
+            <div><strong data-live-metric="throughput">--</strong><span>exec/sec</span></div>
+            <small data-live-rate-note>Waiting for engine measurements</small>
+          </div>
+          <div class="live-chart-heading"><span>Throughput over time</span><span data-live-scale>Shared scale</span></div>
+          <div class="live-throughput-chart" data-live-chart role="img">
+            <svg viewBox="0 0 600 180" preserveAspectRatio="none" aria-hidden="true">
+              <path class="live-chart-grid" d="M0 10H600 M0 90H600 M0 170H600"></path>
+              <path class="live-chart-area" data-live-area></path>
+              <path class="live-chart-line" data-live-line></path>
+              <circle class="live-chart-point hidden" data-live-point r="4"></circle>
+            </svg>
+            <span class="live-chart-empty" data-live-chart-empty>Waiting for throughput samples</span>
+          </div>
+          <div class="live-chart-axis"><span>0 s</span><span data-live-chart-end>--</span></div>
+          <dl class="live-metrics" aria-live="off">
+            <div><dt>Elapsed</dt><dd data-live-metric="elapsed">Not measured</dd></div>
+            <div><dt>Completed executions</dt><dd data-live-metric="executions">Not measured</dd></div>
+            <div><dt>Errors</dt><dd data-live-metric="errors">Not measured</dd></div>
+            <div><dt>Avg. execution</dt><dd data-live-metric="execution">Not measured</dd></div>
+            <div><dt>Process exit code</dt><dd data-live-metric="exit">Not available</dd></div>
+          </dl>
+          <details class="live-query-details">
+            <summary>Per-query statistics</summary>
+            <p class="live-note" data-live-query-note>Statistics were not collected.</p>
+            <div class="live-query-report hidden" data-live-query-report>
+              <div class="query-report-table" data-live-query-table>
+                <div class="query-report-header"><span>Query</span><span>Executions</span><span>SPIDs</span><span>Avg elapsed</span><span>Avg CPU</span><span>Avg logical reads</span><span>Failures</span></div>
+              </div>
+            </div>
+          </details>
+          <div class="heading-actions">
+            <button class="button secondary" type="button" data-live-stop disabled>Stop source</button>
+            <button class="button secondary" type="button" data-live-export disabled>Save result</button>
+          </div>
+          <details class="live-diagnostics"><summary>Execution log</summary><pre data-live-log>No execution yet.</pre></details>
+        </template>
+        <p class="live-note live-monitor-only">Charts share the same scale and show up to 300 measured samples per source. Overall throughput includes connection and setup time. Each timeline starts with its own engine; the sources are not synchronized.</p>
+      </section>
+
       <section id="compare-view" class="view">
         <div class="workspace-heading">
           <div>
@@ -422,6 +576,7 @@
             <p class="result-subtitle">Compare final-result runs from this session or saved JSON result files</p>
           </div>
           <div class="heading-actions">
+            <button class="button secondary" id="present-comparison" type="button" aria-controls="comparison-presentation-dialog" aria-pressed="false" disabled>Present comparison</button>
             <button class="button secondary" id="export-comparison" title="Export both runs and the computed comparison"><i data-lucide="download"></i>Export comparison</button>
           </div>
         </div>
@@ -447,7 +602,7 @@
 
         <div class="hidden" id="comparison-analysis">
           <section class="delta-grid">
-            <div class="delta-card" id="delta-throughput"><span>Throughput</span><div><strong>0.0%</strong><small>higher is better</small></div><p><b>0</b><i>&rarr;</i><b>0 exec/sec</b></p></div>
+            <div class="delta-card" id="delta-throughput"><span data-comparison-throughput-label>Throughput</span><div><strong>0.0%</strong><small>higher is better</small></div><p><b>0</b><i>&rarr;</i><b>0 exec/sec</b></p></div>
             <div class="delta-card" id="delta-runtime"><span>Total duration</span><div><strong>0.0%</strong><small>lower is better</small></div><p><b>0.000 s</b><i>&rarr;</i><b>0.000 s</b></p></div>
             <div class="delta-card" id="delta-execution"><span>Avg. execution</span><div><strong>0.0%</strong><small>lower is better</small></div><p><b>0.000 ms</b><i>&rarr;</i><b>0.000 ms</b></p></div>
             <div class="delta-card" id="delta-connection"><span>Avg. connection</span><div><strong>0.0%</strong><small>lower is better</small></div><p><b>0.00 ms</b><i>&rarr;</i><b>0.00 ms</b></p></div>
@@ -458,7 +613,7 @@
           <section class="panel comparison-chart-panel">
             <div class="section-title"><div><h2>Metric comparison</h2><p>Normalized candidate change from baseline</p></div><div class="legend"><span class="legend-a"></span>A baseline <span class="legend-b"></span>B candidate</div></div>
             <div class="comparison-bars">
-              <div class="comparison-bar-row" data-comparison-metric="throughput"><span>Throughput</span><div><i class="bar-a" style="width:0%"></i><i class="bar-b" style="width:0%"></i></div><strong>0.0%</strong></div>
+              <div class="comparison-bar-row" data-comparison-metric="throughput"><span data-comparison-throughput-label>Throughput</span><div><i class="bar-a" style="width:0%"></i><i class="bar-b" style="width:0%"></i></div><strong>0.0%</strong></div>
               <div class="comparison-bar-row" data-comparison-metric="runtime"><span>Total duration</span><div><i class="bar-a" style="width:0%"></i><i class="bar-b" style="width:0%"></i></div><strong>0.0%</strong></div>
               <div class="comparison-bar-row" data-comparison-metric="execution"><span>Avg execution</span><div><i class="bar-a" style="width:0%"></i><i class="bar-b" style="width:0%"></i></div><strong>0.0%</strong></div>
               <div class="comparison-bar-row" data-comparison-metric="connection"><span>Avg connection</span><div><i class="bar-a" style="width:0%"></i><i class="bar-b" style="width:0%"></i></div><strong>0.0%</strong></div>
@@ -478,7 +633,7 @@
             <div class="config-diff-table">
               <div><strong>Setting</strong><strong>A · Baseline</strong><strong>B · Candidate</strong><strong>Status</strong></div>
               <div><span>Workload checksum</span><code id="config-workload-a">-</code><code id="config-workload-b">-</code><span class="ok">Match</span></div>
-              <div><span>Target</span><code id="config-target-a">-</code><code id="config-target-b">-</code><span class="ok">Match</span></div>
+              <div><span>Target</span><code id="config-target-a">-</code><code id="config-target-b">-</code><span class="ok" id="config-target-status">Match</span></div>
               <div><span>Connections / iterations</span><code id="config-load-a">-</code><code id="config-load-b">-</code><span class="ok">Match</span></div>
               <div><span>Statistics</span><code id="config-statistics-a">-</code><code id="config-statistics-b">-</code><span class="ok">Match</span></div>
               <div><span>Telemetry</span><code id="config-telemetry-a">-</code><code id="config-telemetry-b">-</code><span class="ok">Match</span></div>
@@ -500,6 +655,7 @@
         </div>
       </section>
     </main>
+    <dialog id="comparison-presentation-dialog" aria-label="Comparison presentation"></dialog>
     </div>
 
     <dialog class="app-settings-dialog" id="app-settings-dialog" aria-labelledby="app-settings-title">
@@ -522,7 +678,10 @@
             <option value="green-gold">Green &amp; Gold</option>
           </select>
         </label>
-        <p class="settings-note">Applies only to sqlsim Studio on this browser. It does not change sqlsim workload settings.</p>
+        <p class="settings-note">Applies only to sqlsim Studio for your user account. It does not change sqlsim workload settings.</p>
+        <p class="settings-note">Recent server and database names are saved only in your local user profile. Credentials are never saved.</p>
+        <p class="settings-note">Clearing history takes effect immediately, without changing entered values.</p>
+        <button class="button secondary" id="clear-connection-history" type="button">Clear connection history</button>
       </div>
       <div class="settings-actions">
         <button class="button secondary" id="cancel-app-settings" type="button">Cancel</button>
@@ -536,8 +695,8 @@
         <button class="icon-button" id="close-shutdown" title="Cancel" aria-label="Cancel shutdown"><i data-lucide="x"></i></button>
       </div>
       <div class="settings-content">
-        <p class="settings-note" id="shutdown-detail"><strong>Any running workload will be terminated.</strong> Studio stops the sqlsim or sqlpysim process it started, closes every connection that process holds open on your database, deletes this session's temporary files, and exits. This page will stop working.</p>
-        <p class="settings-note hidden" id="shutdown-run-warning"><strong>A workload is running right now.</strong> It will be stopped part-way through, and partial results are not kept.</p>
+        <p class="settings-note" id="shutdown-detail"><strong>All running workloads will be terminated, including both Live A/B sources.</strong> Studio stops every sqlsim or sqlpysim process it started, closes their database connections, deletes this session's temporary files, and exits. This page will stop working.</p>
+        <p class="settings-note hidden" id="shutdown-run-warning"><strong>Work is running right now.</strong> Active workloads will be stopped part-way through, and partial results are not kept.</p>
       </div>
       <div class="settings-actions">
         <button class="button secondary" id="cancel-shutdown" type="button">Cancel</button>
@@ -566,5 +725,6 @@
   </div>
   <script src="vendor/lucide.min.js"></script>
   <script src="app.js"></script>
+  <script src="live-ab.js"></script>
 </body>
 </html>

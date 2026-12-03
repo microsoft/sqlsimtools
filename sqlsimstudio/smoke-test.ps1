@@ -142,7 +142,7 @@ try {
             throw 'Authenticated Studio UI is missing or references a remote script.'
         }
         if ($pageContent -notmatch 'class="required-mark"' -or
-            $pageContent -notmatch 'id="server" value="localhost" required' -or
+            $pageContent -notmatch 'id="server" required' -or
             $pageContent -match 'Ramp batch' -or
             $pageContent -notmatch 'id="test-connection"><i data-lucide="plug-zap"') {
             throw 'Studio required-field or connection-test presentation is invalid.'

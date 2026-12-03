@@ -21,6 +21,42 @@ function writeTemporaryFile(name, contents) {
   return target;
 }
 
+test('opens the SQL query editor by default and keeps mixed workloads opt-in', async ({ page }) => {
+  await openStudio(page);
+
+  await expect(page.locator('[data-mode="query"]')).toHaveClass('active');
+  await expect(page.locator('#query-mode')).toBeVisible();
+  await expect(page.locator('#workload-mode')).toBeHidden();
+  await expect(page.locator('#run-label')).toHaveText('Run query');
+  await expect(page.locator('#command-text')).toContainText('-Q "SELECT @@VERSION;"');
+  await expect(page.locator('#command-text')).not.toContainText('-workload');
+  await expect(page.locator('#estimated-executions')).toHaveText('1,000');
+
+  await page.locator('[data-mode="workload"]').click();
+  await expect(page.locator('#workload-mode')).toBeVisible();
+  await expect(page.locator('#run-label')).toHaveText('Run workload');
+  await expect(page.locator('#command-text')).toContainText('-workload');
+});
+
+test('keeps Configure compact with the required legend alongside the title', async ({ page }) => {
+  await openStudio(page);
+  const heading = page.locator('#configure-view .workspace-heading');
+  await expect(heading.locator('.eyebrow')).toHaveCount(0);
+  await expect(heading.locator('.required-legend')).toHaveText('* Required');
+
+  for (const width of [1440, 1000, 375]) {
+    await page.setViewportSize({ width, height: 1000 });
+    const title = await heading.locator('h1').boundingBox();
+    const legend = await heading.locator('.required-legend').boundingBox();
+    const panels = await page.locator('.configure-grid').boundingBox();
+    expect(Math.abs(title.y + title.height / 2 - legend.y - legend.height / 2),
+      `Title and legend share a row at ${width}px`).toBeLessThan(2);
+    expect(legend.x - title.x - title.width,
+      `Required legend stays beside the title at ${width}px`).toBeCloseTo(12, 0);
+    expect(panels.y, `Configure controls start near the top at ${width}px`).toBeLessThanOrEqual(130);
+  }
+});
+
 test('never shows a load shape total it has not calculated', async ({ page }) => {
   await openStudio(page);
 
@@ -153,8 +189,12 @@ test('rejects malformed or unsupported replay XML during preflight', async ({ pa
 });
 
 test('defaults connection options to the SSMS-equivalent settings', async ({ page }) => {
-  await openStudio(page);
+  await page.goto(clientUrl);
 
+  await expect(page.locator('#server')).toHaveValue('');
+  await expect(page.locator('#server')).toHaveAttribute('placeholder', 'SQL Server name or address');
+  await expect(page.locator('#server')).toHaveAttribute('required', '');
+  await expect(page.locator('#command-text')).toContainText('-S <server>');
   await expect(page.locator('#encryption')).toHaveValue('mandatory');
   await expect(page.locator('#trust-server-certificate')).toBeChecked();
   await expect(page.locator('#application-name')).toHaveValue('sqlsimstudio');
@@ -191,6 +231,26 @@ test('gates connection pooling behind reconnect', async ({ page }) => {
   await expect(page.locator('#command-text')).not.toContainText('-usepool');
 });
 
+test('explains result-row suppression when switching telemetry modes', async ({ page }) => {
+  await openStudio(page);
+  const quiet = page.locator('#quiet-mode-toggle');
+  const note = page.locator('#quiet-mode-note');
+  await expect(note).toHaveText('Result rows suppressed in this telemetry mode');
+  for (const mode of ['workload', 'query']) {
+    await page.locator(`[data-mode="${mode}"]`).click();
+    await page.locator('#telemetry-mode').selectOption('console');
+    await expect(quiet).toBeEnabled();
+    await expect(quiet).not.toBeChecked();
+    await expect(note).toHaveText('Leave off to include rows from the first execution');
+    for (const telemetry of ['live', 'final']) {
+      await page.locator('#telemetry-mode').selectOption(telemetry);
+      await expect(quiet).toBeDisabled();
+      await expect(quiet).toBeChecked();
+      await expect(note).toHaveText('Result rows suppressed in this telemetry mode');
+    }
+  }
+});
+
 test('offers only implemented controls', async ({ page }) => {
   await openStudio(page);
 
@@ -209,6 +269,26 @@ test('offers only implemented controls', async ({ page }) => {
 
   for (const value of ['integrated', 'token', 'interactive', 'managed', 'service-principal', 'sql']) {
     await expect(page.locator(`#authentication option[value="${value}"]`)).not.toHaveAttribute('disabled', '');
+  }
+});
+
+test('prioritizes telemetry, server statistics, and timing above execution toggles', async ({ page }) => {
+  await openStudio(page);
+  await expect(page.locator('details:has(#certificate-hostname) summary')).toHaveText('Connection options');
+  await expect(page.locator('details:has(#multi-subnet-failover) summary')).toHaveText('Connection options');
+  for (const width of [1440, 1280, 1121, 1000, 800, 375]) {
+    await page.setViewportSize({ width, height: 1000 });
+    for (const source of ['none', 'runtime', 'query-store']) {
+      await page.locator('#statistics-source').selectOption(source);
+      const telemetry = await page.locator('.telemetry-mode').boundingBox();
+      const statistics = await page.locator('#query-stats-row').boundingBox();
+      const toggles = await page.locator('#quiet-mode-row').boundingBox();
+      const timing = await page.locator('.execution-panel .compact-fields').boundingBox();
+      expect(statistics.y).toBeGreaterThanOrEqual(telemetry.y);
+      expect(timing.y).toBeGreaterThanOrEqual(Math.max(
+        telemetry.y + telemetry.height, statistics.y + statistics.height));
+      expect(toggles.y).toBeGreaterThanOrEqual(timing.y + timing.height);
+    }
   }
 });
 
@@ -433,6 +513,96 @@ test('compares saved result files and reloads exported comparisons', async ({ pa
   await expect(page.locator('#candidate-run option:checked')).toHaveText('Imported · saved-comparison.json (B)');
   await expect(page.locator('#comparison-status-title')).toHaveText('Runs are comparable');
   await expect(page.locator('#config-statistics-a')).toHaveText('Query Store');
+});
+
+test('timing inputs stay aligned with concise labels', async ({ page }) => {
+  await openStudio(page);
+  for (const width of [1440, 1000, 800]) {
+    await page.setViewportSize({ width, height: 1000 });
+    const timeout = await page.locator('#query-timeout').boundingBox();
+    const runtime = await page.locator('#max-runtime').boundingBox();
+    expect(Math.abs(timeout.y - runtime.y), `Timing input alignment at ${width}px`).toBeLessThan(1);
+    const note = await page.locator('#max-runtime-note').boundingBox();
+    expect(note.x).toBeLessThanOrEqual(timeout.x);
+    expect(note.y).toBeGreaterThan(runtime.y);
+    const placeholderFits = await page.locator('#max-runtime').evaluate(input => {
+      const style = getComputedStyle(input);
+      const context = document.createElement('canvas').getContext('2d');
+      context.font = style.font;
+      const availableWidth = input.getBoundingClientRect().width
+        - parseFloat(style.borderLeftWidth) - parseFloat(style.borderRightWidth)
+        - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - 20;
+      return context.measureText(input.placeholder).width <= availableWidth;
+    });
+    expect(placeholderFits, `Unlimited fits with units and number controls at ${width}px`).toBe(true);
+  }
+});
+
+test('starting a run opens Monitor at the top after scrolling Configure', async ({ page }) => {
+  await openStudio(page);
+  await page.setViewportSize({ width: 1000, height: 600 });
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  await page.evaluate(() => prepareMonitor(true, {
+    telemetry: 'live', mode: 'query', database: 'tempdb', server: 'localhost',
+    threads: 2, iterations: 100, maxRuntimeSeconds: 30
+  }));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+  await expect(page.locator('.monitor-status')).toBeInViewport();
+});
+
+test('progress never rounds up or claims completion while the run is active', async ({ page }) => {
+  await openStudio(page);
+  await page.evaluate(() => prepareMonitor(true, {
+    telemetry: 'live', mode: 'query', database: 'tempdb', server: 'localhost',
+    threads: 1, iterations: 200
+  }));
+  const snapshot = (state, completed, reason = 'completed') => ({
+    state, telemetry: 'live', logs: [],
+    progress: {
+      type: state === 'running' ? 'progress' : 'completed', timestamp: `${state}-${completed}`,
+      successful_executions: completed, failed_executions: 0, elapsed_seconds: 10
+    },
+    result: state === 'running' ? null : {
+      success: true, stop_reason: reason, configuration: { total_batches: 200 },
+      metrics: { total_runtime_seconds: 10 }
+    }
+  });
+  for (const completed of [199, 200]) {
+    await page.evaluate(value => applyRunSnapshot(value), snapshot('running', completed));
+    await expect(page.locator('#percent-complete')).toHaveText('99%');
+    await expect(page.locator('#overall-progress-bar')).toHaveAttribute('style', 'width: 99%;');
+  }
+  await page.evaluate(value => applyRunSnapshot(value), snapshot('completed', 200));
+  await expect(page.locator('#percent-complete')).toHaveText('100%');
+  await page.evaluate(value => applyRunSnapshot(value), snapshot('completed', 50));
+  await expect(page.locator('#execution-count')).toHaveText('50');
+  await expect(page.locator('#progress-count')).toHaveText('50 / 200');
+  await expect(page.locator('#percent-complete')).toHaveText('25%');
+  await page.evaluate(value => applyRunSnapshot(value), snapshot('completed', 100, 'maxruntime'));
+  await expect(page.locator('#percent-complete')).toHaveText('50%');
+});
+
+test('GO-separated query batches are included in estimates and progress', async ({ page }) => {
+  await openStudio(page);
+  await page.locator('[data-mode="query"]').click();
+  await page.locator('#query-mode .simple-threads').fill('1');
+  await page.locator('#query-mode .simple-iterations').fill('1');
+  await page.locator('#query-text').fill('SELECT 1;\nGO\nWAITFOR DELAY \'00:00:10\';');
+  await expect(page.locator('#query-mode .simple-total')).toHaveText('2');
+  await expect(page.locator('#estimated-executions')).toHaveText('2');
+  await page.evaluate(() => {
+    prepareMonitor(true, {
+      telemetry: 'live', mode: 'query', query: document.querySelector('#query-text').value,
+      database: 'tempdb', server: 'localhost', threads: 1, iterations: 1
+    });
+    applyRunSnapshot({
+      state: 'running', telemetry: 'live', logs: [],
+      progress: { type: 'progress', timestamp: 'first-batch', successful_executions: 1 }
+    });
+  });
+  await expect(page.locator('#progress-count')).toHaveText('1 / 2');
+  await expect(page.locator('#percent-complete')).toHaveText('50%');
 });
 
 test('maximum runtime preview works for both engines and is disabled for replay', async ({ page }) => {
@@ -858,6 +1028,90 @@ test('keeps every mixed workload column inside its table', async ({ page }) => {
   }
 });
 
+test('makes Light fields distinct and readable across views and follows the system palette', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  await openStudio(page);
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  const field = page.locator('#server');
+  await field.blur();
+  await field.evaluate(async element => {
+    await Promise.all(element.getAnimations().map(animation => animation.finished));
+  });
+  const palette = await page.evaluate(() => {
+    const field = document.querySelector('#server');
+    const style = getComputedStyle(field);
+    return {
+      canvas: getComputedStyle(document.body).backgroundColor,
+      panel: getComputedStyle(field.closest('.panel')).backgroundColor,
+      field: style.backgroundColor, text: style.color, border: style.borderTopColor,
+      placeholder: getComputedStyle(field, '::placeholder').color,
+      secondary: getComputedStyle(document.querySelector('.panel-heading p')).color
+    };
+  });
+  const luminance = color => color.match(/\d+(?:\.\d+)?/g).slice(0, 3)
+    .map(value => Number(value) / 255)
+    .map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4)
+    .reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0);
+  const contrast = (a, b) => (Math.max(luminance(a), luminance(b)) + 0.05) /
+    (Math.min(luminance(a), luminance(b)) + 0.05);
+  expect(new Set([palette.canvas, palette.panel, palette.field]).size).toBe(3);
+  expect(contrast(palette.text, palette.field)).toBeGreaterThanOrEqual(4.5);
+  expect(contrast(palette.placeholder, palette.field)).toBeGreaterThanOrEqual(4.5);
+  expect(contrast(palette.secondary, palette.canvas)).toBeGreaterThanOrEqual(4.5);
+  expect(contrast(palette.border, palette.field)).toBeGreaterThanOrEqual(3);
+  await expect(field).toHaveCSS('box-shadow', /inset/);
+  await field.focus();
+  await field.evaluate(async element => {
+    await Promise.all(element.getAnimations().map(animation => animation.finished));
+  });
+  const focused = await field.evaluate(element => ({
+    background: getComputedStyle(element).backgroundColor,
+    border: getComputedStyle(element).borderTopColor,
+    ring: getComputedStyle(element).boxShadow
+  }));
+  expect(contrast(focused.border, focused.background)).toBeGreaterThanOrEqual(3);
+  expect(focused.ring).not.toBe('none');
+  expect(focused.ring).toContain('inset');
+
+  await page.locator('[data-mode="workload"]').click();
+  await page.locator('#workload-json-input').setInputFiles({
+    name: 'theme-workload.json', mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ workloads: [
+      { queries: ['SELECT 1;'], threads: 1, iterations: 1 },
+      { queries: ['SELECT 2;'], threads: 1, iterations: 1 }
+    ] }))
+  });
+  const rows = await page.locator('#workload-rows .workload-row').evaluateAll(elements =>
+    elements.map(element => getComputedStyle(element).backgroundColor));
+  expect(rows).toHaveLength(2);
+  expect(rows[0]).not.toBe(rows[1]);
+  await page.screenshot({ path: test.info().outputPath('light-configure.png'), fullPage: true, animations: 'disabled' });
+  await page.locator('[data-view="live"]').click();
+  await page.screenshot({ path: test.info().outputPath('light-live-setup.png'), animations: 'disabled' });
+  await page.evaluate(() => {
+    window.fetch = async () => new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } });
+  });
+  await page.locator('[data-view="compare"]').click();
+  await importComparisonResult(page, 'baseline', 'before.json', comparisonResult({ runtime: 2 }));
+  await importComparisonResult(page, 'candidate', 'after.json', comparisonResult({ runtime: 1 }));
+  await page.locator('#show-differences').click();
+  await page.screenshot({ path: test.info().outputPath('light-compare.png'), fullPage: true, animations: 'disabled' });
+  await page.locator('#open-app-settings').click();
+  await page.screenshot({ path: test.info().outputPath('light-settings.png'), animations: 'disabled' });
+  await page.locator('#cancel-app-settings').click();
+
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect(field).not.toHaveCSS('background-color', palette.field);
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await expect(field).toHaveCSS('background-color', palette.field);
+  await page.locator('#open-app-settings').click();
+  await page.locator('#app-theme').selectOption('green');
+  await expect(field).not.toHaveCSS('background-color', palette.field);
+  await page.locator('#cancel-app-settings').click();
+});
+
 test('applies, persists, and cancels the named color themes', async ({ page }) => {
   await openStudio(page);
   const themes = {
@@ -891,6 +1145,28 @@ test('applies, persists, and cancels the named color themes', async ({ page }) =
   await page.locator('#apply-app-settings').click();
   await expect(html).toHaveAttribute('data-theme', 'light');
   await expect(html).not.toHaveAttribute('data-accent', /.+/);
+});
+
+test('keeps input bevels and focus highlights across all themes', async ({ page }) => {
+  await openStudio(page);
+  for (const theme of ['light', 'dark', 'blue', 'red-blue', 'royal-blue', 'green', 'green-black', 'green-gold']) {
+    await page.locator('#open-app-settings').click();
+    await page.locator('#app-theme').selectOption(theme);
+    await page.locator('#apply-app-settings').click();
+    for (const selector of ['#server', '#execution-engine', '#query-text']) {
+      const field = page.locator(selector);
+      await field.blur();
+      await expect(field, `${theme} ${selector} has an inset edge`).toHaveCSS('box-shadow', /inset/);
+      await field.focus();
+      await field.evaluate(async element => {
+        await Promise.all(element.getAnimations().map(animation => animation.finished));
+      });
+      const shadow = await field.evaluate(element => getComputedStyle(element).boxShadow);
+      expect(shadow, `${theme} ${selector} retains its bevel when focused`).toContain('inset');
+      expect(shadow, `${theme} ${selector} also has an outer focus ring`).toMatch(/3px/);
+    }
+    await page.screenshot({ path: test.info().outputPath(`bevel-${theme}.png`), animations: 'disabled' });
+  }
 });
 
 test('keeps every primary view and overlay inside responsive viewports', async ({ page }) => {

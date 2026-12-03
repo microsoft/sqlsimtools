@@ -14,6 +14,7 @@ let lastProgressTimestamp = null;
 // running leaves it running against the database, so that case is confirmed
 // with the user rather than allowed to happen silently.
 let workloadIsRunning = false;
+let liveComparisonIsRunning = false;
 // Set once the user confirms Shut down, so the deliberate exit is not also
 // challenged by the unsaved-work prompt.
 let shuttingDown = false;
@@ -22,7 +23,7 @@ let shuttingDown = false;
 let previousTick = null;
 let intervalRate = null;
 let liveStatisticsSource = 'none';
-let selectedMode = 'workload';
+let selectedMode = 'query';
 let selectedEngine = 'sqlsim';
 let selectedSqlFile = null;
 let selectedReplayFile = null;
@@ -171,9 +172,100 @@ function applyEntraInteractiveSupport(supported) {
     authentication.value = 'token';
     syncAuthenticationFields();
   }
+  document.querySelectorAll('.live-source select[name="authentication"]').forEach(select => {
+    select.querySelector('option[value="interactive"]').disabled = !supported;
+    if (!supported && select.value === 'interactive') {
+      select.value = 'token';
+      select.dispatchEvent(new Event('change'));
+    }
+  });
 }
 
 const appSettingsDialog = document.querySelector('#app-settings-dialog');
+let recentConnections = [];
+const connectionHistoryFields = [];
+
+function renderConnectionSuggestions() {
+  const servers = document.querySelector('#recent-servers');
+  if (!servers) return;
+  const names = new Map();
+  for (const target of recentConnections) {
+    if (!names.has(target.server.toLowerCase())) names.set(target.server.toLowerCase(), target.server);
+  }
+  const option = value => {
+    const element = document.createElement('option');
+    element.value = value;
+    return element;
+  };
+  servers.replaceChildren(...Array.from(names.values(), option));
+  for (const { server, databases } of connectionHistoryFields) {
+    const values = new Set(recentConnections
+      .filter(target => target.server.toLowerCase() === server.value.trim().toLowerCase())
+      .map(target => target.database));
+    databases.replaceChildren(...Array.from(values, option));
+  }
+}
+
+async function loadRecentConnections() {
+  if (!isServerMode()) return;
+  const response = await fetch('/api/settings', { credentials: 'same-origin', cache: 'no-store' });
+  if (!response.ok) throw new Error('Studio could not load recent connections.');
+  const saved = await response.json();
+  const targets = saved.recentConnections ?? [];
+  if (!Array.isArray(targets) || targets.some(target =>
+    typeof target?.server !== 'string' || typeof target?.database !== 'string'))
+    throw new Error('Studio returned invalid connection history.');
+  recentConnections = targets;
+  renderConnectionSuggestions();
+}
+
+function refreshConnectionHistory() {
+  loadRecentConnections().catch(error => showError(error.message));
+}
+
+function attachConnectionHistory(server, database, key) {
+  if (!document.querySelector('#recent-servers')) {
+    const servers = document.createElement('datalist');
+    servers.id = 'recent-servers';
+    document.body.append(servers);
+  }
+  const databases = document.createElement('datalist');
+  databases.id = `recent-databases-${key}`;
+  document.body.append(databases);
+  server.setAttribute('list', 'recent-servers');
+  database.setAttribute('list', databases.id);
+  server.autocomplete = database.autocomplete = 'off';
+  connectionHistoryFields.push({ server, databases });
+  server.addEventListener('input', renderConnectionSuggestions);
+  server.addEventListener('change', renderConnectionSuggestions);
+  server.addEventListener('focus', refreshConnectionHistory);
+  database.addEventListener('focus', refreshConnectionHistory);
+  renderConnectionSuggestions();
+}
+
+document.querySelector('#clear-connection-history').addEventListener('click', async event => {
+  const button = event.currentTarget;
+  if (!isServerMode()) {
+    showError('Start sqlsim Studio to clear saved connection history.');
+    return;
+  }
+  button.disabled = true;
+  try {
+    const response = await studioFetch('/api/settings/recent-connections', { method: 'DELETE' });
+    if (!response.ok) {
+      const failure = await response.json();
+      throw new Error(failure.error || 'Studio could not clear connection history.');
+    }
+    recentConnections = [];
+    renderConnectionSuggestions();
+    showToast('Connection history cleared');
+  } catch (error) {
+    showError(error.message);
+  } finally {
+    button.disabled = false;
+  }
+});
+
 const appTheme = document.querySelector('#app-theme');
 let originalThemePreference = storedTheme();
 let pendingThemePreference = originalThemePreference;
@@ -379,6 +471,18 @@ modeButtons.forEach(button => button.addEventListener('click', () => {
 }));
 
 const statisticsSource = document.querySelector('#statistics-source');
+function statisticsSourceNote(source, replay = false) {
+  if (source === 'runtime') {
+    return replay
+      ? 'Replay performance metrics compare exact SQL-text matches with original XEvent duration, CPU, reads, rows, and outcomes. Adds workload overhead.'
+      : 'Per-execution CPU, elapsed time, and I/O from SET STATISTICS TIME/IO. Adds workload overhead to both engines.';
+  }
+  if (source === 'query-store') {
+    return 'Studio compares Query Store snapshots before and after the run. Requires Query Store plus database performance-state permission. Results are aggregated and may include other sessions executing the same query.';
+  }
+  return 'Live monitoring remains available without server statistics.';
+}
+
 statisticsSource.addEventListener('change', () => {
   const source = statisticsSource.value;
   const note = document.querySelector('#statistics-source-note');
@@ -386,15 +490,7 @@ statisticsSource.addEventListener('change', () => {
   const preflight = document.querySelector('#query-store-preflight');
   container.classList.toggle('warning', source === 'query-store');
   preflight.classList.toggle('hidden', source !== 'query-store');
-  if (source === 'runtime') {
-    note.textContent = selectedMode === 'replay'
-      ? 'Replay diagnostics compare exact SQL-text matches with original XEvent duration, CPU, reads, rows, and outcomes. Adds workload overhead.'
-      : 'Per-execution CPU, elapsed time, and I/O from SET STATISTICS TIME/IO. Adds workload overhead; sqlsim only.';
-  } else if (source === 'query-store') {
-    note.textContent = 'Studio compares Query Store snapshots before and after the run. Requires Query Store plus database performance-state permission. Results are aggregated and may include other sessions executing the same query.';
-  } else {
-    note.textContent = 'Live monitoring remains available without server statistics.';
-  }
+  note.textContent = statisticsSourceNote(source, selectedMode === 'replay');
   refreshIcons();
   updateCommandPreview();
   const replayDiagnostics = document.querySelector('#replay-diagnostics');
@@ -404,12 +500,12 @@ statisticsSource.addEventListener('change', () => {
 function syncReplayDiagnostics() {
   const replay = selectedMode === 'replay';
   document.querySelector('#statistics-source-label').textContent =
-    replay ? 'Replay diagnostics' : 'Studio server statistics';
+    replay ? 'Replay performance metrics' : 'Studio server statistics';
   const diagnostics = document.querySelector('#replay-diagnostics');
   diagnostics.checked = statisticsSource.value === 'runtime';
   if (replay && statisticsSource.value === 'runtime') {
     document.querySelector('#statistics-source-note').textContent =
-      'Replay diagnostics compare exact SQL-text matches with original XEvent metrics. Adds workload overhead.';
+      'Replay performance metrics compare exact SQL-text matches with original XEvent metrics. Adds workload overhead.';
   }
 }
 
@@ -428,7 +524,7 @@ telemetryMode.addEventListener('change', () => {
   quietRow.classList.toggle('capability-disabled', !consoleMode);
   document.querySelector('#quiet-mode-note').textContent = consoleMode
     ? 'Leave off to include rows from the first execution'
-    : 'Required by structured JSON telemetry';
+    : 'Result rows suppressed in this telemetry mode';
   document.querySelector('#telemetry-note').textContent = telemetryMode.value === 'live'
     ? 'Streams aggregate progress once per second while the workload runs.'
     : telemetryMode.value === 'final'
@@ -555,13 +651,19 @@ document.querySelector('#execution-engine').addEventListener('change', event => 
 // Recalculated rather than trusting the markup, so a displayed total is always derived.
 const loadShapeRefreshers = [];
 
+function countSqlBatches(content) {
+  return Math.max(1, content.split(/^\s*GO\s*(?:--.*)?$/gmi).filter(value => value.trim()).length);
+}
+
 document.querySelectorAll('.load-shape').forEach(loadShape => {
   const threads = loadShape.querySelector('.simple-threads');
   const iterations = loadShape.querySelector('.simple-iterations');
   const total = loadShape.querySelector('.simple-total');
   if (!threads || !iterations || !total) return;
   const updateTotal = () => {
-    const batches = Number(total.dataset.batches || 1);
+    const batches = loadShape.closest('#query-mode')
+      ? countSqlBatches(document.querySelector('#query-text').value)
+      : Number(total.dataset.batches || 1);
     const executions = Math.max(1, Number(threads.value)) * Math.max(1, Number(iterations.value)) * batches;
     total.textContent = executions.toLocaleString();
   };
@@ -577,6 +679,11 @@ document.querySelectorAll('.load-shape').forEach(loadShape => {
 function refreshLoadShapeTotals() {
   loadShapeRefreshers.forEach(refresh => refresh());
 }
+
+document.querySelector('#query-text').addEventListener('input', () => {
+  refreshLoadShapeTotals();
+  updateRunSummary();
+});
 
 function replayChildValue(eventElement, childType, name) {
   const child = Array.from(eventElement.children).find(element =>
@@ -769,21 +876,29 @@ function renderSqlFilePreview(content) {
   preview.classList.remove('hidden');
 }
 
-async function selectInputFile(file, kind) {
-  if (!file) return;
+async function readStudioInputFile(file, kind) {
   const isSql = kind === 'sql';
   const expectedExtension = isSql ? '.sql' : '.xml';
   const maximumBytes = isSql ? 1_000_000 : 100_000_000;
   if (!file.name.toLowerCase().endsWith(expectedExtension)) {
-    showError(`Choose a ${expectedExtension} file.`);
-    return;
+    throw new Error(`Choose a ${expectedExtension} file.`);
   }
   if (file.size > maximumBytes) {
-    showError(`${file.name} exceeds the ${isSql ? '1 MB' : '100 MB'} limit.`);
+    throw new Error(`${file.name} exceeds the ${isSql ? '1 MB' : '100 MB'} limit.`);
+  }
+  return { name: file.name, content: await file.text(), size: file.size };
+}
+
+async function selectInputFile(file, kind) {
+  if (!file) return;
+  let content;
+  try {
+    ({ content } = await readStudioInputFile(file, kind));
+  } catch (error) {
+    showError(error.message);
     return;
   }
-
-  const content = await file.text();
+  const isSql = kind === 'sql';
   if (isSql) {
     selectedSqlFile = { name: file.name, content };
     document.querySelector('#sql-file-title').textContent = file.name;
@@ -863,7 +978,7 @@ function updateRunSummary() {
     const iterations = Math.max(1, Number(document.querySelector(`${panel} .simple-iterations`).value));
     const batches = selectedMode === 'file'
       ? Math.max(1, Number(document.querySelector('#file-mode .simple-total').dataset.batches || 1))
-      : 1;
+      : countSqlBatches(document.querySelector('#query-text').value);
     threads = Math.max(1, Number(document.querySelector(`${panel} .simple-threads`).value));
     executions = threads * iterations * batches;
   }
@@ -875,22 +990,32 @@ function updateRunSummary() {
 
 function renderWorkloadGroups() {
   const rows = document.querySelector('#workload-rows');
+  renderWorkloadRows(rows, workloadGroups, updateWorkloadTotals, index => {
+    workloadGroups.splice(index, 1);
+    renderWorkloadGroups();
+  });
+  updateWorkloadTotals();
+  updateCommandPreview();
+  refreshIcons();
+}
+
+function renderWorkloadRows(rows, groups, onChange, onRemove) {
   rows.replaceChildren();
-  if (workloadGroups.length === 0) {
+  if (groups.length === 0) {
     const empty = document.createElement('div');
     empty.className = 'workload-empty';
     empty.textContent = 'Select SQL scripts to create independently configured workload groups.';
     rows.appendChild(empty);
   }
 
-  workloadGroups.forEach((group, index) => {
+  groups.forEach((group, index) => {
     const row = document.createElement('div');
     row.className = 'workload-row';
     row.innerHTML = '<div class="script-cell"><span class="file-icon">SQL</span><div><strong></strong><span></span></div></div>' +
-      '<input class="group-threads" type="number" min="1" aria-label="Connections">' +
-      '<input class="group-iterations" type="number" min="1" aria-label="Iterations per connection">' +
-      '<div class="unit-input"><input class="group-think" type="number" min="0" aria-label="Think time"><span>ms</span></div>' +
-      '<button class="row-action remove-group" title="Remove group" aria-label="Remove group"><i data-lucide="trash-2"></i></button>';
+      '<input class="group-threads" type="number" min="1" max="10000" required aria-label="Connections">' +
+      '<input class="group-iterations" type="number" min="1" max="2147483647" required aria-label="Iterations per connection">' +
+      '<div class="unit-input"><input class="group-think" type="number" min="0" max="86400000" required aria-label="Think time"><span>ms</span></div>' +
+      '<button type="button" class="row-action remove-group" title="Remove group" aria-label="Remove group"><i data-lucide="trash-2"></i></button>';
     row.querySelector('.script-cell strong').textContent = group.fileName;
     row.querySelector('.script-cell span:last-child').textContent = `${group.batchCount} batch${group.batchCount === 1 ? '' : 'es'}`;
     const threads = row.querySelector('.group-threads');
@@ -899,18 +1024,14 @@ function renderWorkloadGroups() {
     threads.value = group.threads;
     iterations.value = group.iterations;
     thinkTime.value = group.thinkTimeMs;
-    threads.addEventListener('input', () => { group.threads = Math.max(1, Number(threads.value)); updateWorkloadTotals(); });
-    iterations.addEventListener('input', () => { group.iterations = Math.max(1, Number(iterations.value)); updateWorkloadTotals(); });
+    threads.addEventListener('input', () => { group.threads = Math.max(1, Number(threads.value)); onChange(); });
+    iterations.addEventListener('input', () => { group.iterations = Math.max(1, Number(iterations.value)); onChange(); });
     thinkTime.addEventListener('input', () => { group.thinkTimeMs = Math.max(0, Number(thinkTime.value)); });
     row.querySelector('.remove-group').addEventListener('click', () => {
-      workloadGroups.splice(index, 1);
-      renderWorkloadGroups();
+      onRemove(index);
     });
     rows.appendChild(row);
   });
-  updateWorkloadTotals();
-  updateCommandPreview();
-  refreshIcons();
 }
 
 async function addWorkloadFiles(files) {
@@ -1397,6 +1518,40 @@ document.querySelector('#baseline-run').addEventListener('change', renderCompari
 document.querySelector('#candidate-run').addEventListener('change', renderComparison);
 
 const COMPARISON_NOISE_PERCENT = 2;
+const comparisonView = document.querySelector('#compare-view');
+const comparisonPresentation = document.querySelector('#comparison-presentation-dialog');
+const presentComparisonButton = document.querySelector('#present-comparison');
+const comparisonViewHome = comparisonView.parentElement;
+const comparisonViewNext = comparisonView.nextElementSibling;
+let comparisonPresentationScroll = 0;
+
+presentComparisonButton.addEventListener('click', () => {
+  if (comparisonPresentation.open) {
+    comparisonPresentation.close();
+    return;
+  }
+  comparisonPresentationScroll = window.scrollY;
+  comparisonPresentation.append(comparisonView);
+  presentComparisonButton.textContent = 'Exit presentation';
+  presentComparisonButton.setAttribute('aria-pressed', 'true');
+  document.body.classList.add('comparison-presenting');
+  comparisonPresentation.showModal();
+  comparisonPresentation.scrollTop = 0;
+});
+
+comparisonPresentation.addEventListener('close', () => {
+  comparisonViewHome.insertBefore(comparisonView, comparisonViewNext);
+  document.body.classList.remove('comparison-presenting');
+  presentComparisonButton.textContent = 'Present comparison';
+  presentComparisonButton.setAttribute('aria-pressed', 'false');
+  renderComparison();
+  presentComparisonButton.focus({ preventScroll: true });
+  window.scrollTo({ top: comparisonPresentationScroll, left: 0, behavior: 'instant' });
+});
+
+window.addEventListener('hashchange', () => {
+  if (window.location.hash !== '#compare' && comparisonPresentation.open) comparisonPresentation.close();
+});
 
 function comparisonExecutionCount(result) {
   const configuration = result?.configuration || {};
@@ -1405,12 +1560,14 @@ function comparisonExecutionCount(result) {
 }
 
 // These definitions match sqlsim/examples/reports/comparison-report.ps1.
-function comparisonMetrics(run) {
+function comparisonMetrics(run, overall = false) {
   const result = run.result || {};
   const metrics = result.metrics || {};
-  const executions = comparisonExecutionCount(result);
+  const executions = overall
+    ? result.replay_summary?.result?.events ?? metrics.query_execution_operations?.total ?? comparisonExecutionCount(result)
+    : comparisonExecutionCount(result);
   const runtime = Number(metrics.total_runtime_seconds) || 0;
-  const elapsed = Number(result.execution_elapsed_seconds) || runtime;
+  const elapsed = overall ? runtime : Number(result.execution_elapsed_seconds) || runtime;
   const queryTime = Number(metrics.total_query_execution_time_seconds);
   const verboseExecution = Number(metrics.query_execution_operations?.avg_elapsed_ms) || 0;
   return {
@@ -1479,7 +1636,34 @@ function normalizedQueryText(text) {
 }
 
 // Matching is by normalized SQL text, the same rule comparison-report.ps1 uses.
-function queryComparisonRows(baselineResult, candidateResult) {
+function queryStoreQueryStatistics(queryStore) {
+  const grouped = new Map();
+  for (const query of queryStore?.queries || []) {
+    const key = normalizedQueryText(query.queryText);
+    if (!key) continue;
+    const row = grouped.get(key) || { query: key, executions: 0, failures: 0, elapsed: 0, cpu: 0, reads: 0 };
+    row.executions += query.executionCount;
+    row.failures += query.executionType === 0 ? 0 : query.executionCount;
+    row.elapsed += query.averageDurationMs * query.executionCount;
+    row.cpu += query.averageCpuMs * query.executionCount;
+    row.reads += query.averageLogicalReads * query.executionCount;
+    grouped.set(key, row);
+  }
+  return [...grouped.values()].map(row => ({
+    query: row.query, executions: row.executions, failures: row.failures,
+    total_elapsed_ms: { avg: row.executions ? row.elapsed / row.executions : 0 },
+    server_cpu_ms: { avg: row.executions ? row.cpu / row.executions : 0 },
+    logical_reads: { avg: row.executions ? row.reads / row.executions : 0 }
+  }));
+}
+
+function comparisonQueries(run) {
+  return run.statisticsSource === 'query-store'
+    ? queryStoreQueryStatistics(run.queryStore)
+    : run.result?.query_stats?.queries;
+}
+
+function queryComparisonRows(baselineRun, candidateRun) {
   const index = queries => {
     const map = new Map();
     (Array.isArray(queries) ? queries : []).forEach(query => {
@@ -1488,8 +1672,8 @@ function queryComparisonRows(baselineResult, candidateResult) {
     });
     return map;
   };
-  const baseline = index(baselineResult?.query_stats?.queries);
-  const candidate = index(candidateResult?.query_stats?.queries);
+  const baseline = index(comparisonQueries(baselineRun));
+  const candidate = index(comparisonQueries(candidateRun));
   const weight = query => (Number(query?.total_elapsed_ms?.avg) || 0) * (Number(query?.executions) || 0);
   return [...new Set([...baseline.keys(), ...candidate.keys()])]
     .map(key => ({ key, a: baseline.get(key), b: candidate.get(key) }))
@@ -1518,8 +1702,11 @@ function renderQueryComparison(baseline, candidate) {
   const table = document.querySelector('#query-comparison-table');
   const empty = document.querySelector('#query-comparison-empty');
   table.querySelectorAll('.query-comparison-row').forEach(row => row.remove());
-  const hasStatistics = run => Array.isArray(run.result?.query_stats?.queries) && run.result.query_stats.queries.length > 0;
+  const hasStatistics = run => comparisonQueries(run)?.length > 0;
   if (!hasStatistics(baseline) || !hasStatistics(candidate)) {
+    empty.textContent = baseline.statisticsSource === 'query-store' && candidate.statisticsSource === 'query-store'
+      ? 'Query Store did not capture a query delta on both sides. Check capture policy and other activity.'
+      : 'Collect per-query statistics in both runs to compare individual queries.';
     empty.classList.remove('hidden');
     table.classList.add('hidden');
     return;
@@ -1528,7 +1715,7 @@ function renderQueryComparison(baseline, candidate) {
   table.classList.remove('hidden');
   const value = (query, read) => query ? Number(read(query)) || 0 : null;
   const milliseconds = number => `${number.toFixed(3)} ms`;
-  queryComparisonRows(baseline.result, candidate.result).forEach((pair, index) => {
+  queryComparisonRows(baseline, candidate).forEach((pair, index) => {
     const row = document.createElement('div');
     row.className = 'query-comparison-row';
     const label = document.createElement('div');
@@ -1553,6 +1740,7 @@ function renderQueryComparison(baseline, candidate) {
 const MAX_IMPORTED_RUNS = 20;
 const comparisonProfiles = new WeakMap();
 let importedRuns = [];
+let liveComparisonRuns = [];
 let importSequence = 0;
 
 function isPlainObject(value) {
@@ -1560,7 +1748,7 @@ function isPlainObject(value) {
 }
 
 function comparisonRuns() {
-  return [...importedRuns, ...runHistory];
+  return [...liveComparisonRuns, ...importedRuns, ...runHistory];
 }
 
 function findComparisonRun(id) {
@@ -1596,7 +1784,7 @@ function resultEngine(configuration) {
   return configuration.odbc_driver === 'mssql-python' ? 'sqlpysim' : 'sqlsim';
 }
 
-function resultWorkloadIdentity(result) {
+function resultWorkloadIdentity(result, retargeted = false) {
   const configuration = result.configuration;
   if (configuration.replay_mode) {
     return {
@@ -1612,7 +1800,7 @@ function resultWorkloadIdentity(result) {
           executions: query.executions,
           sessions: query.sessions,
           capturedSpids: query.captured_spids,
-          databases: query.databases
+          databases: retargeted ? null : query.databases
         }))
         : null
     };
@@ -1629,27 +1817,27 @@ function resultWorkloadIdentity(result) {
   return { batches: configuration.batches };
 }
 
-function resultExecutionOptions(configuration) {
+function resultExecutionOptions(configuration, independentTargets = false) {
   const option = (name, fallback = null) => configuration[name] ?? fallback;
   return {
-    authentication: option('authentication'),
-    applicationName: option('application_name'),
+    authentication: independentTargets ? null : option('authentication'),
+    applicationName: independentTargets ? null : option('application_name'),
     preparedStatements: option('prepared_statements', false),
     reconnectPerIteration: option('reconnect_per_iteration', false),
     connectionPooling: option('connection_pooling', false),
     rampBatchSize: option('ramp_batch_size', 0),
     rampDelayMs: option('ramp_delay_ms', 0),
     stopOnError: option('stop_on_error', false),
-    loginTimeout: option('login_timeout', 0),
+    loginTimeout: independentTargets ? null : option('login_timeout', 0),
     queryTimeout: option('query_timeout', 0),
     maxRuntime: option('max_runtime_seconds', 0),
-    retryCount: option('retry_count', 1),
+    retryCount: independentTargets ? null : option('retry_count', 1),
     retryDelay: option('retry_delay', 10),
-    encryption: option('encryption'),
-    trustServerCertificate: option('trust_server_certificate', false),
-    certificateHostname: option('certificate_hostname'),
-    readOnlyIntent: option('read_only_intent', false),
-    multiSubnetFailover: option('multi_subnet_failover', false),
+    encryption: independentTargets ? null : option('encryption'),
+    trustServerCertificate: independentTargets ? null : option('trust_server_certificate', false),
+    certificateHostname: independentTargets ? null : option('certificate_hostname'),
+    readOnlyIntent: independentTargets ? null : option('read_only_intent', false),
+    multiSubnetFailover: independentTargets ? null : option('multi_subnet_failover', false),
     quiet: option('quiet_mode', false)
   };
 }
@@ -1697,13 +1885,33 @@ function resultProfileDifferences(baseline, candidate) {
   return differences;
 }
 
-function usesImportedResult(baseline, candidate) {
-  return baseline.source === 'imported' || candidate.source === 'imported';
+function usesCanonicalComparisonProfile(baseline, candidate) {
+  return [baseline, candidate].some(run => ['imported', 'live-ab'].includes(run.source));
+}
+
+function isLiveComparisonPair(baseline, candidate) {
+  return !!baseline?.liveComparisonId && baseline.liveComparisonId === candidate?.liveComparisonId &&
+    ['a', 'b'].includes(baseline.liveComparisonSide) &&
+    candidate.liveComparisonSide === (baseline.liveComparisonSide === 'a' ? 'b' : 'a');
+}
+
+function liveComparisonProfile(run) {
+  const workload = stableJson(resultWorkloadIdentity(run.result, true));
+  return {
+    ...resultComparisonProfile(run),
+    target: null,
+    workload,
+    workloadHash: fingerprint(workload),
+    executionOptions: stableJson(resultExecutionOptions(run.result.configuration, true))
+  };
 }
 
 function comparisonDifferences(baseline, candidate) {
   if (baseline.id === candidate.id) return ['same run selected twice'];
-  if (usesImportedResult(baseline, candidate)) {
+  if (isLiveComparisonPair(baseline, candidate)) {
+    return resultProfileDifferences(liveComparisonProfile(baseline), liveComparisonProfile(candidate));
+  }
+  if (usesCanonicalComparisonProfile(baseline, candidate)) {
     return resultProfileDifferences(resultComparisonProfile(baseline), resultComparisonProfile(candidate));
   }
   const differences = [];
@@ -1719,19 +1927,24 @@ function comparisonDifferences(baseline, candidate) {
 }
 
 function comparisonRunLabel(run) {
+  if (run.source === 'live-ab') return `Live A/B · Source ${run.liveComparisonSide.toUpperCase()} · ${run.server}/${run.database}`;
   if (run.source === 'imported') return `Imported · ${run.fileName}`;
   return `${run.mode} · ${run.database} · ${new Date(run.completedAt).toLocaleString()}`;
 }
 
-function renderRunPicker(prefix, run) {
+function formatComparisonThroughput(value) {
+  return `${value.toLocaleString(undefined, { maximumSignificantDigits: 4 })} exec/sec`;
+}
+
+function renderRunPicker(prefix, run, overall = false) {
   if (!run) {
     document.querySelector(`#${prefix}-summary`).textContent = `No ${prefix} selected`;
     document.querySelector(`#${prefix}-throughput`).textContent = '0 exec/sec';
     return;
   }
-  const metrics = comparisonMetrics(run);
+  const metrics = comparisonMetrics(run, overall);
   document.querySelector(`#${prefix}-summary`).textContent = `${run.database} on ${run.server} · ${run.threads} connection${run.threads === 1 ? '' : 's'}`;
-  document.querySelector(`#${prefix}-throughput`).textContent = `${Math.round(metrics.throughput).toLocaleString()} exec/sec`;
+  document.querySelector(`#${prefix}-throughput`).textContent = formatComparisonThroughput(metrics.throughput);
 }
 
 function renderComparison() {
@@ -1741,8 +1954,13 @@ function renderComparison() {
   const empty = document.querySelector('#comparison-empty');
   const analysis = document.querySelector('#comparison-analysis');
   const detailsButton = document.querySelector('#show-differences');
-  renderRunPicker('baseline', baseline);
-  renderRunPicker('candidate', candidate);
+  const livePair = isLiveComparisonPair(baseline, candidate);
+  presentComparisonButton.disabled = !comparisonPresentation.open;
+  document.querySelectorAll('[data-comparison-throughput-label]').forEach(label => {
+    label.textContent = livePair ? 'Overall throughput' : 'Throughput';
+  });
+  renderRunPicker('baseline', baseline, livePair);
+  renderRunPicker('candidate', candidate, livePair);
 
   if (!baseline || !candidate) {
     status.classList.add('invalid');
@@ -1772,17 +1990,23 @@ function renderComparison() {
   }
 
   status.classList.remove('invalid');
+  presentComparisonButton.disabled = false;
   document.querySelector('#comparison-status-icon').innerHTML = '<i data-lucide="circle-check"></i>';
   document.querySelector('#comparison-status-title').textContent = 'Runs are comparable';
   document.querySelector('#comparison-status-detail').textContent = 'Target, workload, load shape, statistics, telemetry, and execution options match.';
+  if (livePair) {
+    document.querySelector('#comparison-status-title').textContent = 'Shared Live A/B workload';
+    document.querySelector('#comparison-status-detail').textContent =
+      'Targets and connection/authentication settings may differ intentionally. Overall throughput includes setup time. Different targets are not proof of cause.';
+  }
   empty.classList.add('hidden');
   analysis.classList.remove('hidden');
   detailsButton.classList.remove('hidden');
 
-  const baselineMetrics = comparisonMetrics(baseline);
-  const candidateMetrics = comparisonMetrics(candidate);
+  const baselineMetrics = comparisonMetrics(baseline, livePair);
+  const candidateMetrics = comparisonMetrics(candidate, livePair);
   const outcomes = [
-    renderDeltaCard('delta-throughput', baselineMetrics.throughput, candidateMetrics.throughput, value => `${Math.round(value).toLocaleString()} exec/sec`, true),
+    renderDeltaCard('delta-throughput', baselineMetrics.throughput, candidateMetrics.throughput, formatComparisonThroughput, true),
     renderDeltaCard('delta-runtime', baselineMetrics.runtime, candidateMetrics.runtime, value => `${value.toFixed(3)} s`, false),
     renderDeltaCard('delta-execution', baselineMetrics.execution, candidateMetrics.execution, value => `${value.toFixed(3)} ms`, false),
     renderDeltaCard('delta-connection', baselineMetrics.connection, candidateMetrics.connection, value => `${value.toFixed(2)} ms`, false,
@@ -1804,13 +2028,17 @@ function renderComparison() {
       : improved === 0 ? 'No measured change' : 'Candidate has mixed results';
   document.querySelector('#comparison-verdict-detail').textContent = `${improved} metric(s) improved, ${unchanged} unchanged, and ${regressed} regressed.`;
 
-  const mixed = usesImportedResult(baseline, candidate);
-  const baselineProfile = mixed ? resultComparisonProfile(baseline) : null;
-  const candidateProfile = mixed ? resultComparisonProfile(candidate) : null;
+  const mixed = usesCanonicalComparisonProfile(baseline, candidate);
+  const baselineProfile = livePair ? liveComparisonProfile(baseline) : mixed ? resultComparisonProfile(baseline) : null;
+  const candidateProfile = livePair ? liveComparisonProfile(candidate) : mixed ? resultComparisonProfile(candidate) : null;
   document.querySelector('#config-workload-a').textContent = (mixed ? baselineProfile.workloadHash : baseline.workloadHash).slice(0, 12);
   document.querySelector('#config-workload-b').textContent = (mixed ? candidateProfile.workloadHash : candidate.workloadHash).slice(0, 12);
   document.querySelector('#config-target-a').textContent = `${baseline.server}/${baseline.database}`;
   document.querySelector('#config-target-b').textContent = `${candidate.server}/${candidate.database}`;
+  const targetDiffers = baseline.server.toLowerCase() !== candidate.server.toLowerCase() ||
+    baseline.database.toLowerCase() !== candidate.database.toLowerCase();
+  document.querySelector('#config-target-status').textContent = livePair && targetDiffers ? 'Intentional' : 'Match';
+  document.querySelector('#config-target-status').className = livePair && targetDiffers ? 'informational' : 'ok';
   document.querySelector('#config-load-a').textContent = mixed ? baselineProfile.loadLabel : `${baseline.threads} / ${baseline.iterations}`;
   document.querySelector('#config-load-b').textContent = mixed ? candidateProfile.loadLabel : `${candidate.threads} / ${candidate.iterations}`;
   document.querySelector('#config-statistics-a').textContent = comparisonStatisticsLabel(baseline.statisticsSource);
@@ -1836,7 +2064,7 @@ function renderComparison() {
     state.textContent = differs ? 'Differs' : 'Match';
     state.className = differs ? 'informational' : 'ok';
   });
-  if (informationalDifferences > 0) {
+  if (informationalDifferences > 0 && !livePair) {
     document.querySelector('#comparison-status-detail').textContent =
       'Target, workload, load shape, statistics, telemetry, and execution options match. Engine, ODBC driver, or SQL Server details differ; that may be the change under test.';
   }
@@ -1879,8 +2107,10 @@ function populateRunPickers(preferred = {}) {
   }
 
   for (const select of [baselineSelect, candidateSelect]) {
-    const children = importedRuns.length && runHistory.length
-      ? [comparisonOptionGroup('Imported files', importedRuns), comparisonOptionGroup('This session', runHistory)]
+    const groups = [['Live A/B', liveComparisonRuns], ['Imported files', importedRuns], ['This session', runHistory]]
+      .filter(([, values]) => values.length > 0);
+    const children = groups.length > 1
+      ? groups.map(([label, values]) => comparisonOptionGroup(label, values))
       : runs.map(comparisonOption);
     if (ids.length < 2) {
       const placeholder = document.createElement('option');
@@ -1926,8 +2156,15 @@ function validateComparableResult(result, label) {
   }
 }
 
-function importedComparisonRun(result, label, statisticsSource, telemetry) {
+function importedComparisonRun(result, label, statisticsSource, telemetry, queryStore = null) {
   validateComparableResult(result, label);
+  if (queryStore !== null && (!isPlainObject(queryStore) || !Array.isArray(queryStore.queries) ||
+      typeof queryStore.warning !== 'string' || queryStore.queries.some(query =>
+        !isPlainObject(query) || typeof query.queryText !== 'string' ||
+        ![query.executionCount, query.executionType, query.averageDurationMs, query.averageCpuMs, query.averageLogicalReads]
+          .every(value => Number.isFinite(value) && value >= 0)))) {
+    throw new Error(`${label} contains invalid Query Store statistics.`);
+  }
   const configuration = result.configuration;
   return {
     id: `imported-${++importSequence}`,
@@ -1946,6 +2183,7 @@ function importedComparisonRun(result, label, statisticsSource, telemetry) {
     telemetry: ['live', 'final'].includes(telemetry) ? telemetry : null,
     workloadHash: null,
     comparisonKey: null,
+    queryStore,
     result
   };
 }
@@ -1953,12 +2191,30 @@ function importedComparisonRun(result, label, statisticsSource, telemetry) {
 function importedComparisonRuns(value, fileName) {
   if (isPlainObject(value) && value.schema === 'sqlsim-comparison') {
     if (value.version !== 1) throw new Error(`${fileName} uses an unsupported comparison version.`);
-    return [['baseline', 'A'], ['candidate', 'B']].map(([side, letter]) =>
-      importedComparisonRun(value[side]?.result, `${fileName} (${letter})`, value[side]?.statisticsSource, value[side]?.telemetry));
+    if (value.context !== undefined && value.context !== 'live-ab') throw new Error(`${fileName} uses an unsupported comparison context.`);
+    const runs = [['baseline', 'A'], ['candidate', 'B']].map(([side, letter]) =>
+      importedComparisonRun(value[side]?.result, `${fileName} (${letter})`, value[side]?.statisticsSource, value[side]?.telemetry, value[side]?.queryStore ?? null));
+    if (value.context === 'live-ab') {
+      const pairId = `imported-live-${++importSequence}`;
+      runs.forEach((run, index) => {
+        validateLiveComparisonResult(run.result);
+        run.liveComparisonId = pairId;
+        run.liveComparisonSide = index === 0 ? 'a' : 'b';
+      });
+    }
+    return runs;
   }
   return [importedComparisonRun(value, fileName)];
 }
 
+function validateLiveComparisonResult(result) {
+  if (result.stop_reason === 'maxruntime' || result.cancelled_executions > 0 || result.metrics.errors?.total > 0) {
+    throw new Error('Live A/B comparison requires two successful, complete results without cancellations or errors.');
+  }
+  if (!(result.metrics.total_runtime_seconds > 0)) {
+    throw new Error('Live A/B comparison requires a positive measured total runtime for each source.');
+  }
+}
 const comparisonResultInput = document.querySelector('#comparison-result-input');
 let comparisonImportSide = 'baseline';
 for (const side of ['baseline', 'candidate']) {
@@ -2068,15 +2324,16 @@ function getPlannedExecutions(request) {
       (total, group) => total + group.threads * group.iterations * group.batchCount, 0);
   }
   if (request.mode === 'file' && selectedSqlFile) {
-    const batches = selectedSqlFile.content.split(/^\s*GO\s*(?:--.*)?$/gmi).filter(value => value.trim()).length;
-    return request.threads * request.iterations * Math.max(1, batches);
+    return request.threads * request.iterations * countSqlBatches(selectedSqlFile.content);
   }
   if (request.mode === 'replay' && selectedReplayFile?.summary) {
     const passes = Math.max(1, request.iterations);
     const stressMultiplier = request.replayMode === 'stress' ? Math.max(1, request.threads) : 1;
     return selectedReplayFile.summary.recognizedEvents * passes * stressMultiplier;
   }
-  return request.mode === 'query' ? request.threads * request.iterations : 0;
+  return request.mode === 'query'
+    ? request.threads * request.iterations * countSqlBatches(request.query ?? '')
+    : 0;
 }
 
 function prepareMonitor(liveTelemetry, request) {
@@ -2146,6 +2403,21 @@ function prepareMonitor(liveTelemetry, request) {
     document.querySelector('#elapsed-time').textContent = formatElapsed(elapsedSeconds);
     renderRuntimeCountdown();
   }, 1000);
+  window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+}
+
+function renderExecutionProgress(completed, terminal) {
+  const percent = plannedExecutions > 0
+    ? Math.min(terminal ? 100 : 99, Math.floor(completed / plannedExecutions * 100))
+    : 0;
+  document.querySelector('#execution-count').textContent = completed.toLocaleString();
+  document.querySelector('#percent-complete').textContent = plannedExecutions > 0
+    ? `${percent}%` : terminal ? 'Ended' : 'Running';
+  document.querySelector('#overall-progress-bar').style.width = `${percent}%`;
+  document.querySelector('#aggregate-progress-bar').style.width = `${percent}%`;
+  document.querySelector('#progress-count').textContent = plannedExecutions > 0
+    ? `${completed.toLocaleString()} / ${plannedExecutions.toLocaleString()}`
+    : `${completed.toLocaleString()} completed`;
 }
 
 function renderRuntimeCountdown() {
@@ -2670,6 +2942,7 @@ function renderAverageDuration(durationMs) {
 }
 
 function applyRunSnapshot(snapshot) {
+  const terminal = ['completed', 'failed', 'stopped'].includes(snapshot.state);
   if (runtimeCountdown) {
     const clock = runtimeCountdown;
     const progress = snapshot.progress;
@@ -2679,8 +2952,7 @@ function applyRunSnapshot(snapshot) {
       clock.anchor = performance.now();
       clock.timestamp = progress.timestamp;
     }
-    clock.terminal = ['completed', 'failed', 'stopped'].includes(snapshot.state)
-      || progress?.type === 'completed';
+    clock.terminal = terminal || progress?.type === 'completed';
     if (clock.terminal) {
       clock.elapsed = snapshot.result?.metrics?.total_runtime_seconds
         ?? progress?.elapsed_seconds
@@ -2696,7 +2968,6 @@ function applyRunSnapshot(snapshot) {
     const completed = (snapshot.progress.successful_executions || 0) + (snapshot.progress.failed_executions || 0);
     const successfulConnections = snapshot.progress.successful_connections || 0;
     const failedConnections = snapshot.progress.failed_connections || 0;
-    const percent = plannedExecutions > 0 ? Math.min(100, Math.round(completed / plannedExecutions * 100)) : 0;
     // The engine counts executions only on completion, so a query slower than the
     // one-second progress interval reports zero. Say so rather than drawing a zero.
     const awaitingFirstResult = completed === 0 && successfulConnections > 0;
@@ -2717,7 +2988,7 @@ function applyRunSnapshot(snapshot) {
     // engine's cumulative figure rather than showing nothing.
     const displayRate = intervalRate ?? (snapshot.progress.throughput_per_second || 0);
 
-    document.querySelector('#execution-count').textContent = completed.toLocaleString();
+    renderExecutionProgress(completed, terminal);
     document.querySelector('#execution-target').textContent = awaitingFirstResult
       ? 'None completed yet'
       : plannedExecutions > 0 ? `of ${plannedExecutions.toLocaleString()} planned` : 'Reported by engine';
@@ -2731,12 +3002,6 @@ function applyRunSnapshot(snapshot) {
       ? `${successfulConnections.toLocaleString()} connected, running`
       : `${successfulConnections.toLocaleString()} successful`;
     document.querySelector('#failed-connection-count').textContent = failedConnections.toLocaleString();
-    document.querySelector('#percent-complete').textContent = plannedExecutions > 0 ? `${percent}%` : 'Running';
-    document.querySelector('#overall-progress-bar').style.width = `${percent}%`;
-    document.querySelector('#aggregate-progress-bar').style.width = `${percent}%`;
-    document.querySelector('#progress-count').textContent = plannedExecutions > 0
-      ? `${completed.toLocaleString()} / ${plannedExecutions.toLocaleString()}`
-      : `${completed.toLocaleString()} completed`;
     document.querySelector('#progress-errors').textContent = `${snapshot.progress.errors || 0} errors`;
     if (typeof snapshot.progress.elapsed_seconds === 'number') {
       elapsedSeconds = Math.floor(snapshot.progress.elapsed_seconds);
@@ -2754,7 +3019,8 @@ function applyRunSnapshot(snapshot) {
   }
   if (snapshot.telemetry === 'live') renderLiveQueryStatistics(snapshot.liveQueryStats);
 
-  if (['completed', 'failed', 'stopped'].includes(snapshot.state)) {
+  if (terminal) {
+    refreshConnectionHistory();
     window.clearInterval(runPollTimer);
     window.clearInterval(elapsedTimer);
     document.querySelector('.run-state').classList.remove('running');
@@ -2768,16 +3034,16 @@ function applyRunSnapshot(snapshot) {
     action.classList.remove('danger');
     action.innerHTML = '<i data-lucide="chart-no-axes-combined"></i><span>View results</span>';
     if (snapshot.state === 'completed' && snapshot.result?.stop_reason !== 'maxruntime') {
-      const finalExecutions = snapshot.result?.configuration?.total_batches
+      const finalExecutions = snapshot.result?.metrics?.query_execution_operations?.total
+        ?? (typeof snapshot.progress?.successful_executions === 'number'
+            || typeof snapshot.progress?.failed_executions === 'number'
+          ? (snapshot.progress.successful_executions || 0) + (snapshot.progress.failed_executions || 0)
+          : null)
+        ?? snapshot.result?.query_stats?.totals?.executions
+        ?? snapshot.result?.configuration?.total_batches
         ?? snapshot.result?.replay_summary?.result?.events;
       if (typeof finalExecutions === 'number') {
-        document.querySelector('#execution-count').textContent = finalExecutions.toLocaleString();
-        document.querySelector('#percent-complete').textContent = '100%';
-        document.querySelector('#overall-progress-bar').style.width = '100%';
-        document.querySelector('#aggregate-progress-bar').style.width = '100%';
-        document.querySelector('#progress-count').textContent = plannedExecutions > 0
-          ? `${finalExecutions.toLocaleString()} / ${plannedExecutions.toLocaleString()}`
-          : `${finalExecutions.toLocaleString()} completed`;
+        renderExecutionProgress(finalExecutions, true);
       }
     }
     populateResults(snapshot);
@@ -2807,7 +3073,7 @@ document.querySelector('#export-results-json').addEventListener('click', () => {
 });
 
 function comparisonSide(run) {
-  const mixedProfile = run.source === 'imported' ? resultComparisonProfile(run) : null;
+  const mixedProfile = ['imported', 'live-ab'].includes(run.source) ? resultComparisonProfile(run) : null;
   return {
     id: run.id,
     source: run.source === 'imported' ? 'imported' : 'session',
@@ -2823,6 +3089,7 @@ function comparisonSide(run) {
     telemetry: comparisonTelemetry(run),
     workloadHash: mixedProfile ? mixedProfile.workloadHash : run.workloadHash,
     completedAt: run.completedAt,
+    ...(run.queryStore ? { queryStore: run.queryStore } : {}),
     result: run.result
   };
 }
@@ -2835,12 +3102,14 @@ document.querySelector('#export-comparison').addEventListener('click', () => {
     return;
   }
 
-  const a = comparisonMetrics(baseline);
-  const b = comparisonMetrics(candidate);
+  const livePair = isLiveComparisonPair(baseline, candidate);
+  const a = comparisonMetrics(baseline, livePair);
+  const b = comparisonMetrics(candidate, livePair);
   const differences = comparisonDifferences(baseline, candidate);
   const bundle = {
     schema: 'sqlsim-comparison',
     version: 1,
+    ...(livePair ? { context: 'live-ab' } : {}),
     generated: new Date().toISOString(),
     comparable: differences.length === 0,
     noiseThresholdPercent: COMPARISON_NOISE_PERCENT,
@@ -2857,7 +3126,8 @@ document.querySelector('#export-comparison').addEventListener('click', () => {
   const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
   downloadBlob(new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' }),
     `sqlsim-comparison-${stamp}.json`);
-  showToast('Comparison exported. Render it with comparison-report.ps1.');
+  showToast(livePair ? "Comparison exported. Reopen it with Compare's Import JSON."
+    : 'Comparison exported. Render it with comparison-report.ps1.');
 });
 
 // sqlsim workload JSON tolerates // and /* */ comments; JSON.parse does not.
@@ -2866,22 +3136,40 @@ function stripJsonComments(text) {
     match => match.startsWith('"') ? match : ' ');
 }
 
-function importWorkloadDefinition(text) {
+function importWorkloadDefinition(text, { strict = false } = {}) {
   const definition = JSON.parse(stripJsonComments(text));
   const groups = definition?.workloads;
   if (!Array.isArray(groups) || groups.length === 0) {
     throw new Error('The workload file has no "workloads" array.');
   }
   if (groups.length > 20) throw new Error('Studio supports a maximum of 20 workload groups.');
+  if (strict && Object.hasOwn(definition, 'duration_seconds')) {
+    throw new Error('duration_seconds is not supported in Live A/B workload JSON. Use per-group iterations or the shared Maximum runtime setting.');
+  }
 
   const imported = [];
   const skipped = [];
   let totalBytes = 0;
   groups.forEach((group, index) => {
     const label = `Group ${index + 1}`;
+    if (strict && !isPlainObject(group)) throw new Error(`${label} must be a JSON object.`);
     if (!Array.isArray(group.queries) || group.queries.length === 0) {
+      if (strict) throw new Error(`${label} requires inline queries. External SQL file paths are not supported.`);
       skipped.push(group.file ? `${label} (references ${group.file})` : label);
       return;
+    }
+    if (strict) {
+      if (group.queries.some(query => typeof query !== 'string' || !query.trim())) {
+        throw new Error(`${label} queries must be non-empty SQL strings.`);
+      }
+      for (const [name, minimum, maximum] of [
+        ['threads', 1, 10_000], ['iterations', 1, 2_147_483_647], ['think_time_ms', 0, 86_400_000]
+      ]) {
+        if (group[name] !== undefined &&
+            (!Number.isInteger(group[name]) || group[name] < minimum || group[name] > maximum)) {
+          throw new Error(`${label} ${name} must be an integer between ${minimum.toLocaleString()} and ${maximum.toLocaleString()}.`);
+        }
+      }
     }
     const content = group.queries.map(query => String(query)).join('\nGO\n');
     const bytes = new TextEncoder().encode(content).length;
@@ -3029,6 +3317,8 @@ async function testConnection(request = null, source = 'test') {
         result.driver ? `driver ${result.driver}` : null
       ].filter(Boolean).join(' · ');
       showConnectionTestResult(`Connected in ${Math.round(result.elapsedMs)} ms — ${details}`, 'success');
+      if (result.warning) showError(result.warning);
+      refreshConnectionHistory();
       return result;
     } else {
       showConnectionTestResult(result.error || 'Connection failed.', 'error');
@@ -3189,7 +3479,7 @@ window.addEventListener('resize', drawChart);
 // can stop a tab closing, and its wording cannot be changed, so the banner
 // below explains what that generic prompt is about.
 window.addEventListener('beforeunload', event => {
-  if (!isServerMode() || !workloadIsRunning || shuttingDown) return;
+  if (!isServerMode() || !(workloadIsRunning || liveComparisonIsRunning) || shuttingDown) return;
   // preventDefault is the current standard; returnValue is what older browsers
   // still read. Neither controls the text the browser shows.
   event.preventDefault();
@@ -3200,20 +3490,22 @@ window.addEventListener('beforeunload', event => {
 // guard is armed during a run and disarmed afterwards. A browser will not let
 // an automated close be confirmed or cancelled, so the condition is the only
 // part that can be asserted.
-window.__studioRunActive = () => isServerMode() && workloadIsRunning && !shuttingDown;
+window.__studioRunActive = () => isServerMode() && (workloadIsRunning || liveComparisonIsRunning) && !shuttingDown;
 
 // Studio has no window and no console, so this is the only deliberate way to
 // stop it. Confirm first: shutting down kills a running workload, and the page
 // stops working immediately afterwards.
 const shutdownDialog = document.querySelector('#shutdown-dialog');
 document.querySelector('#shutdown-studio').addEventListener('click', async () => {
-  let running = false;
+  let running = workloadIsRunning || liveComparisonIsRunning;
   try {
     const response = await fetch('/api/runs/current', { credentials: 'same-origin', cache: 'no-store' });
     if (response.ok) {
       const snapshot = await response.json();
-      running = snapshot.state === 'running';
+      running = running || ['starting', 'running', 'stopping'].includes(snapshot.state);
     }
+    const liveResponse = await fetch('/api/live-comparison', { credentials: 'same-origin', cache: 'no-store' });
+    if (liveResponse.ok) running = running || (await liveResponse.json()).active;
   } catch {
     // Studio is already gone; the dialog still explains what shutting down does.
   }
@@ -3255,12 +3547,14 @@ document.querySelector('#confirm-shutdown').addEventListener('click', async () =
 
 window.addEventListener('load', refreshIcons);
 window.addEventListener('load', connectStudioRuntime);
+attachConnectionHistory(document.querySelector('#server'), document.querySelector('#database'), 'configure');
+window.addEventListener('load', refreshConnectionHistory);
 window.addEventListener('hashchange', () => {
   const view = window.location.hash.slice(1);
-  if (['configure', 'monitor', 'results', 'compare'].includes(view)) switchView(view);
+  if (['configure', 'monitor', 'results', 'live', 'compare'].includes(view)) switchView(view);
 });
 const initialView = window.location.hash.slice(1);
-if (['configure', 'monitor', 'results', 'compare'].includes(initialView)) {
+if (['configure', 'monitor', 'results', 'live', 'compare'].includes(initialView)) {
   switchView(initialView);
   if (initialView === 'compare') loadRunHistory().catch(error => showError(error.message));
 }

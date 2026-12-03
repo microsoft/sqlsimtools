@@ -22,6 +22,7 @@
     <EmbeddedResource Include="..\client\index.html" LogicalName="SqlsimStudio.Assets.index.html" />
     <EmbeddedResource Include="..\client\styles.css" LogicalName="SqlsimStudio.Assets.styles.css" />
     <EmbeddedResource Include="..\client\app.js" LogicalName="SqlsimStudio.Assets.app.js" />
+    <EmbeddedResource Include="..\client\live-ab.js" LogicalName="SqlsimStudio.Assets.live-ab.js" />
     <EmbeddedResource Include="..\client\vendor\lucide.min.js" LogicalName="SqlsimStudio.Assets.vendor.lucide.min.js" />
     <EmbeddedResource Include="..\..\assets\sqlsim-icon.svg" LogicalName="SqlsimStudio.Assets.sqlsim-icon.svg" />
   </ItemGroup>

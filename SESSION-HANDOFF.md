@@ -1,0 +1,169 @@
+# Session handoff: 1.1.0 and sqlsim Studio
+
+Updated: 2026-12-03. Continue on branch `1.1.0` in
+`microsoft/sqlsimtools`; its upstream is `origin/1.1.0`.
+This is a portable conversation handoff, not a full chat transcript.
+Private session files, credentials, connection history, browser bootstrap
+URLs, binaries, virtual environments, and local test captures are not included.
+
+## Resume on another computer
+
+```powershell
+git fetch origin
+git switch 1.1.0
+git pull --ff-only origin 1.1.0
+```
+
+Ask the next agent to read this file and the repository instructions before
+continuing. The user has not requested a release, tag, pull request, or merge.
+Do not commit to `main`.
+
+## Earlier work already pushed
+
+- `7d11473`: whole-run `-maxruntime` support in sqlsim and sqlpysim, plus the
+  Studio countdown and results integration.
+- `3d56760`: 1.1.0 validation evidence and the real-Mac Homebrew feedback gate.
+
+`-maxruntime` requests cancellation rather than guaranteeing an exact process
+exit time. Login, rollback, and cleanup can exceed the deadline. Replay rejects
+this option. It differs from graceful workload `duration_seconds` and the
+per-query `-t` timeout.
+
+## Studio work saved with this handoff
+
+### Independent Live A/B and Compare
+
+- Query, SQL file, workload JSON, and native Replay share one workload across
+  two independently configured connections. Stop either source independently.
+- Compact setup switches to monitoring after Run. Edit configuration returns
+  to retained inputs after the sources stop; accepted runs clear secrets.
+  Refresh reattaches running workloads but does not restore editable uploads.
+- Completed successful pairs open in the existing Compare screen and its
+  presentation view. Explicit pair metadata permits intentional connection
+  differences without weakening ordinary independent-run comparisons.
+- Overall throughput includes setup and connection time. Export/import the
+  whole comparison to preserve Live A/B context and Query Store deltas.
+- Per-source implementation:
+  [StudioLiveComparison.cs](sqlsimstudio/server/StudioLiveComparison.cs),
+  [live-ab.js](sqlsimstudio/client/live-ab.js), and
+  [live-ab.spec.cjs](sqlsimstudio/gui-tests/live-ab.spec.cjs).
+
+### Statistics and connection settings
+
+- Shared statistics: None, Runtime messages, or Query Store.
+- Shared execution controls: prepared statements, reconnect, pooling, and
+  stop on error. Pooling requires reconnect.
+- Each source has its own Connection options disclosure: login timeout,
+  retries, application name, certificate hostname, read-only intent, and
+  multi-subnet failover.
+- Native sources default application name to `sqlsimstudio`, matching
+  Configure. sqlpysim disables that field and uses its reserved driver name.
+  Native overrides and engine switching retain the existing capability rules.
+- Per-query statistics are expandable under each source. Runtime snapshots
+  can be shown live; stopped runs retain partial data. Query Store compares
+  independent before/after snapshots after completion and may include other
+  sessions, including the peer when both sources share a database.
+- Configure now labels Replay collection as **Replay performance metrics**,
+  not Replay diagnostics. Certificate hostname and multi-subnet controls are
+  under Connection options.
+- Live telemetry and suppressed result rows remain fixed for Live A/B.
+
+### Recent connections
+
+- Editable Server and Database dropdown suggestions are shared across
+  Configure and both Live A/B sources.
+- Only successful probes or runs with confirmed connections update history.
+  Database suggestions are scoped to the entered server.
+- Up to 50 recent server/database pairs are persisted, most recent first,
+  alongside the theme in the local per-user settings file.
+- Credentials, usernames, SQL, and other connection settings are not stored.
+- App Settings has Clear connection history. Clearing acts immediately,
+  preserves the theme and entered values, and is not undone by Cancel.
+- History read/clear APIs use Studio's existing session and Origin controls.
+  Save failures are surfaced without failing an otherwise successful connection.
+- Settings store: [StudioSettings.cs](sqlsimstudio/server/StudioSettings.cs).
+  `SQLSIMSTUDIO_SETTINGS_DIR` isolates preferences in tests.
+
+### Appearance and layout approved by the user
+
+- Plain Light/System-light: blue-gray workspace `#e6edf5`, light silver fields
+  `#dce0e3`, and navy field text `#041e42`.
+- All themes have a subtle inset field bevel while keeping their own colors
+  and focus highlights.
+- Full-width connection/default selectors avoid clipped values. Default
+  setup and Run fit 1280x720 and 1366x720 in all workload modes and tested
+  authentication layouts. Advanced disclosures start collapsed.
+
+## Validation completed
+
+- Combined interface and Live A/B browser suite: 65 passed; the opt-in real SQL
+  case was skipped in that fixture run.
+- After the final application-name default fix: five focused browser tests
+  passed, covering default request payloads, native overrides, Python exclusion,
+  and compact/readable setup.
+- Offline API full suite: 90 passed, eight live-only cases skipped.
+- Packaged Windows x64 build and startup/security smoke passed.
+- Opt-in real SQL browser test passed after the final default fix. It verified
+  both native sources received `sqlsimstudio`, independent login timeouts,
+  runtime statistics and Compare, stop behavior, workload modes, Python
+  execution, history updates and failed-login exclusion, persistence warnings,
+  and owned-process cleanup.
+- Settings tests cover bounded/deduplicated history, theme preservation,
+  restart persistence, extra-field exclusion, authenticated clearing, and
+  explicit write failures.
+- Canonical skill/plugin synchronization and validation passed.
+- The updated normal Studio build was reopened on the original computer.
+  Do not interrupt an active workload when rebuilding or restarting there.
+
+## Build and test on the next computer
+
+Use the `sqlsimtools-build` skill and each tool's own scripts. Studio embeds
+its frontend, so source edits require a rebuild/restart. Studio builds require
+an existing native sqlsim build; build that first if this is a fresh checkout.
+Check terminal context before rerunning work the user already completed.
+
+```powershell
+cd sqlsim
+.\build.ps1 -Clean -Architecture x64
+cd ..\sqlsimstudio
+.\build.ps1 -Runtime win-x64
+.\smoke-test.ps1 -SkipBuild -StartupOnly -StudioExecutable .\build\win-x64\sqlsimstudio.exe
+.\full-test-suite.ps1 -SkipBuild -OfflineOnly -StudioExecutable .\build\win-x64\sqlsimstudio.exe
+npm run test:gui -- gui-tests/interface.spec.cjs gui-tests/live-ab.spec.cjs
+```
+
+Use existing dependency manifests. Restore GUI packages with `npm ci` only
+when missing dependencies require it. Browser tests use installed Edge on
+Windows. For the opt-in real SQL test, set `SQLSIMSTUDIO_EXE`,
+`SQLSIMSTUDIO_SERVER`, and optionally `SQLSIM_STUDIO_PYTHON_PATH` to paths and a
+test target available on the new computer; do not copy private machine paths.
+
+```powershell
+npm run test:gui -- gui-tests/live-ab.spec.cjs --grep 'runs two real source connections'
+```
+
+The canonical Studio skill and user manual were updated. After future skill
+edits, run the root plugin sync and validation scripts; do not edit generated
+plugin copies.
+
+## Open findings and deliberately deferred work
+
+- A real two-database A/B run showed a large runtime difference with equal
+  execution counts and zero errors. Engine timings confirmed it was not a
+  Studio arithmetic issue; long-tail behavior was observed. The exact SQL,
+  wait, index, or cache cause has not been established. Use Runtime messages
+  on the next diagnostic run; do not invent a root cause or rerun large loads
+  without the user's direction.
+- Query Store was OFF on one of the tested databases. Real positive Query
+  Store validation remains unproven for those targets; fixture/export/import
+  coverage passed, and the disabled-prerequisite error was confirmed.
+  Never enable Query Store or change database settings without authorization.
+- Separate databases on the same SQL instance still share CPU, I/O, memory,
+  and tempdb; they are not isolated machines.
+- Real-Mac Homebrew feedback remains a release gate. See the existing
+  [1.1.0 release plan](RELEASE-PLAN-1.1.0.md).
+- Official Python wheel validation/downloads and global driver installs
+  remain deliberately deferred. Do not resume them implicitly. The original
+  machine used an isolated Python environment for real tests.
+- A local `sqlsimtools.code-workspace` edit was intentionally excluded from
+  this commit because it is unrelated to the Studio feature work.
