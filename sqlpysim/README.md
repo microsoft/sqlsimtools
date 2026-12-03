@@ -65,7 +65,8 @@ pip install mssql-python
 ```
 
 **Prerequisites:** Python 3.10+ and the mssql-python driver (1.1.0 candidate
-pin `==1.19.0` for `-maxruntime` cancellation; live driver validation pending)
+pin `==1.19.0` for `-maxruntime` cancellation; published-wheel Windows x64
+live validation passes, with the remaining release matrix pending)
 
 Driver support policy and cadence are documented at [../DRIVER-COMPATIBILITY.md](../DRIVER-COMPATIBILITY.md).
 

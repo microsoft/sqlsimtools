@@ -35,11 +35,11 @@ release issues rather than duplicating their descriptions.
   with live progress. At zero it shows that cancellation/cleanup is pending;
   structured results identify deadline completion and cancelled executions.
 - The sqlpysim candidate dependency moves to `mssql-python` 1.19.0 for its
-  public `Cursor.cancel()` API. The official source-built 1.19.0 driver
+  public `Cursor.cancel()` API. The published Windows x64 1.19.0 wheel
   passes Windows x64 live smoke (53/53), full suite (94/94), and real
-  deadline cancellation checks. Published-wheel and remaining platform
-  validation remain release gates; historical results for 1.18.0 do not
-  validate 1.19.0.
+  deadline cancellation checks, plus 31/31 unit tests. Remaining platform
+  and authentication validation remain release gates; historical results
+  for 1.18.0 do not validate 1.19.0.
 
 ## Preview status and platform availability
 

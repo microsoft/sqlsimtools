@@ -157,13 +157,37 @@ Re-run driver compatibility suites before accepting this candidate.
   result set, a two-group workload with `duration_seconds: 60` stopped by
   `-maxruntime 1`, consistent started/completed stream and final JSON
   output, and natural completion before the deadline.
-- [ ] Published 1.19.0 wheel live validation remains pending. The original
-  Windows environment's package feed offered versions only through 1.18.0,
-  and secure PyPI wheel downloads failed TLS negotiation. The source-built
-  wheel is not the published artifact. Published-wheel macOS ARM64 offline
-  validation now passes, as recorded below; that does not establish Windows
-  or live cancellation compatibility. No TLS checks were disabled, and no
-  global Python environment was changed.
+- [x] Published 1.19.0 Windows x64 wheel live validation, 2026-12-03, on
+  commit `bee0d5a`: installed the official
+  `mssql_python-1.19.0-cp313-cp313-win_amd64.whl` into a new isolated Python
+  3.13.17 environment, not the earlier source-built wheel. Its SHA-256 is
+  `dcec78528976020cfe0aef89beab12021eda14a35dc1269e7e8fb0ffd341b247`,
+  matching PyPI. The installed `mssql-python-odbc` 18.6.2.2 and
+  `mssql-python-rs` 0.5.0 wheel hashes also match PyPI. `pip check`, driver
+  import, and the public `Cursor.cancel()` API check pass.
+  Windows integrated authentication against SQL Server 2025
+  (17.0.5045.3, Enterprise Developer Edition) at `tcp:localhost,1433`, using
+  `tempdb`: smoke 53/53, full suite 94/94, and unit tests 31/31; no suite
+  tests skipped.
+  Four additional live checks pass: combined NDJSON/canonical JSON with two
+  cancelled executions; SQL-file cancellation after the initial result set;
+  a two-group, 60-second workload interrupted by `-maxruntime 1`; and natural
+  completion before a ten-second limit. The two ten-second queries cancelled
+  in 1.020 seconds of reported runtime with zero SQL errors, `success: true`,
+  and exit 0. The SQL-file and mixed-workload cases each reported 1.017
+  seconds. Natural completion recorded six successful executions, zero
+  cancellations, and `stop_reason: completed`.
+  The configured Windows feed still offered only through 1.18.0, and Windows
+  HTTPS clients still hit TLS handshake failures at the PyPI download host.
+  Downloading the unchanged official wheel through WSL HTTPS succeeded;
+  Windows pip installed it locally and resolved dependencies from the
+  configured feed. All three native driver component hashes were verified
+  against PyPI. No TLS checks were disabled or global Python packages changed.
+  Logs, the install report, wheel provenance, and focused result JSON are
+  retained in the session evidence.
+- [x] Published-wheel macOS ARM64 offline validation passes, as recorded
+  below; it does not establish live cancellation or authentication
+  compatibility on macOS.
 - [ ] Ubuntu, Windows ARM64 execution, and Azure validation.
 
 ### Updated macOS Homebrew candidate, 2026-12-03
