@@ -14,14 +14,6 @@ class SqlsimtoolsPreview < Formula
 
   def install
     libexec.install Dir["{*,.[!.]*}"]
-    python = Formula["python@3.11"].opt_bin/"python3.11"
-    system python, "-m", "venv", libexec/".venv"
-    system libexec/".venv/bin/python", "-m", "pip", "install",
-           "--no-index", "--only-binary=:all:",
-           "--find-links=#{libexec}/homebrew-wheels",
-           "-r", libexec/"sqlpysim/requirements.txt"
-    system libexec/".venv/bin/python", "-m", "pip", "check"
-
     bin.install_symlink libexec/"sqlsim/arm64/sqlsim"
     (bin/"sqlpysim").write <<~EOS
       #!/bin/bash
@@ -31,6 +23,17 @@ class SqlsimtoolsPreview < Formula
       SQLSIM_STUDIO_PYTHON_PATH: (libexec/".venv/bin/python").to_s,
       SQLSIM_STUDIO_SQLSIM_PATH: (libexec/"sqlsim/arm64/sqlsim").to_s,
       SQLSIM_STUDIO_SQLPYSIM_PATH: (libexec/"sqlpysim/sqlpysim.py").to_s
+  end
+
+  def post_install
+    # Keep wheel-native libraries out of Homebrew's Mach-O linkage rewriting.
+    python = Formula["python@3.11"].opt_bin/"python3.11"
+    system python, "-m", "venv", libexec/".venv"
+    system libexec/".venv/bin/python", "-m", "pip", "install",
+           "--no-index", "--only-binary=:all:",
+           "--find-links=#{libexec}/homebrew-wheels",
+           "-r", libexec/"sqlpysim/requirements.txt"
+    system libexec/".venv/bin/python", "-m", "pip", "check"
   end
 
   def caveats

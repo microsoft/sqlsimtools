@@ -24,8 +24,12 @@ fail the build; the driver's source is never compiled.
 
 ## What CI checks
 
-The workflow builds a Homebrew bottle from the newly validated tester kit and an
-isolated Python environment. A separate, fresh macOS runner installs the
+The workflow builds a Homebrew bottle from the newly validated tester kit and
+the published Python wheels. Homebrew's `post_install` hook creates an isolated
+Python environment from those bundled wheels, without network downloads or
+compilation. This leaves the wheel's native libraries intact instead of asking
+Homebrew to rewrite their Mach-O library IDs, which lack sufficient header
+padding. A separate, fresh macOS runner installs the
 completed bottle, checks Homebrew's `poured_from_bottle` receipt, tests both
 engines, and runs the existing authenticated Studio startup smoke test.
 It uninstalls/reinstalls the bottle and repeats the checks. Dependencies
