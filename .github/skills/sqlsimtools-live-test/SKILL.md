@@ -46,12 +46,13 @@ host limits, SQL settings, and sampled host/container resources. Failed cases
 remain failures and do not prevent subsequent ladder cases. This diagnostic
 mode does not replace either unchanged 1024-connection full-suite test.
 
-Native full/scale runs provision the disposable SQL Server with 2048 maximum
-workers. The four-core runner's automatic 512-worker setting showed substantial
-`THREADPOOL` waits during the login burst. This fixture-only setting provides
-headroom for the unchanged 1024-connection gate; it is not a general production
-tuning recommendation. SQL authentication, encryption, and test thresholds are
-unchanged. The effective setting and before/after waits are retained in artifacts.
+The standard four-core runner has not passed the 1024-connection gate.
+[Baseline diagnostics](https://github.com/microsoft/sqlsimtools/actions/runs/47406798868)
+showed near-four-core SQL Server CPU saturation and substantial `THREADPOOL`
+waits. [Increasing workers to 2048](https://github.com/microsoft/sqlsimtools/actions/runs/47407834589)
+still failed both 1024-connection cases, so that experiment was removed.
+Do not treat more workers or a longer login timeout as a demonstrated fix.
+Keep failures visible; a higher-capacity SQL target remains the next experiment.
 
 Find the run just started and wait for its result:
 

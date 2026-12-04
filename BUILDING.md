@@ -246,11 +246,13 @@ retaining full per-case JSON/errors and sampled host/container resources.
 It is a diagnostic mode, not a substitute for passing the full suite's
 unchanged 1024-connection gate.
 
-Native full/scale runs configure only their disposable SQL Server container
-with 2048 maximum worker threads, rather than the four-core host's automatic
-512-worker default. The baseline exhibited `THREADPOOL` waits during the login
-burst. This is a scale-fixture setting, not a recommendation to change a real
-database server; authentication, encryption, and test thresholds are unchanged.
+The 1024-connection gate remains unresolved on the standard four-core runner.
+[Baseline diagnostics](https://github.com/microsoft/sqlsimtools/actions/runs/47406798868)
+showed SQL Server CPU saturation and substantial `THREADPOOL` waits.
+[A disposable-server trial with 2048 workers](https://github.com/microsoft/sqlsimtools/actions/runs/47407834589)
+also failed both 1024-connection cases; that setting was removed. Authentication,
+encryption, and test thresholds remain unchanged. A higher-capacity SQL target
+is the next experiment, not yet a verified fix.
 
 ## Install a source build into a project
 
