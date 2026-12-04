@@ -7,6 +7,31 @@ for 1.1; the Studio dependency fix is required. SQL Server 2025 is the fully
 validated on-premises target. The user-facing feature scope and ship date are
 still open.
 
+## Resume on another computer (2026-12-03 handoff)
+
+- Check out and pull branch `1.1.0`. Completed work is committed through
+  `d4b2faa` (published Python wheel validation), including `bee0d5a`
+  (concurrent output/final statistics accuracy) and `cf402b0` (native paths).
+  This document is the portable handoff; local chat history, virtual
+  environments, binaries, and raw session logs are not transferred by Git.
+- Next: Ubuntu x64 live validation of sqlsim and sqlpysim against SQL Server
+  2025, using the published `mssql-python==1.19.0` wheel. Run each tool's own
+  smoke/full suites and verify cancellation and live-statistics accuracy.
+  Windows x64 published-wheel validation is complete: smoke 53/53, full
+  94/94, unit 31/31, and four focused live checks; details below.
+- Do not run the 1024-connection scale tests on a shared machine. Keep that
+  coverage explicitly pending for a suitable dedicated target. Linux live
+  SQL, Windows ARM64 execution, and Azure/authentication coverage remain
+  open; cross-compilation and offline checks do not satisfy these gates.
+- Remaining work includes the support-policy documentation updates below,
+  real-Mac Homebrew feedback, the fresh VS 2026 ARM64 configuration issue,
+  final version stamping, and an RC dry run with archive inspection before
+  tagging. No stable performance overhead estimate is established for #33.
+- The Homebrew preview uses source `460fdb3`, before the #33 and #34 fixes.
+  Do not treat that preview as validation of the latest branch.
+- No release has been published and no release tag has been created for
+  1.1.0. Continue validation rather than tagging or publishing automatically.
+
 ## Scope decisions
 
 | Status | Work | Decision |
