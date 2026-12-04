@@ -175,6 +175,10 @@ Builds are organized by architecture:
 
 After building, validate your build with the test suites:
 
+Both full suites retain complete command output when a command check fails,
+including connection errors at the end of verbose scale runs. Successful
+checks remain concise unless verbose output is requested.
+
 ### Ubuntu Offline and Live Tests
 
 The Linux suites are native Bash counterparts of the PowerShell suites, so a

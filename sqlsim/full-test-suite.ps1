@@ -263,7 +263,7 @@ function Test-Command {
             }
             $script:testsPassed++
         } else {
-            Write-Host "  Output: $($output.Substring(0, [Math]::Min(500, $output.Length)))" -ForegroundColor DarkGray
+            Write-Host "  Output: $output" -ForegroundColor DarkGray
             $script:testsFailed++
             
             if ($script:StopOnError) {

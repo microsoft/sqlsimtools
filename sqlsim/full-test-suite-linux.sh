@@ -335,7 +335,15 @@ GREEN=$'\033[32m'; RED=$'\033[31m'; YELLOW=$'\033[33m'; CYAN=$'\033[36m'; GRAY=$
 
 section() { echo "${CYAN}========================================${RESET}"; echo "${CYAN}$1${RESET}"; echo "${CYAN}========================================${RESET}"; echo; }
 _pass() { echo "  ${GREEN}PASSED${RESET}"; passed=$((passed+1)); echo; }
-_fail() { echo "  ${RED}FAILED${RESET}${1:+: $1}"; failed=$((failed+1)); echo; [ "$STOP_ON_ERROR" -eq 1 ] && exit 1; return 0; }
+_fail() {
+  echo "  ${RED}FAILED${RESET}${1:+: $1}"
+  if [ "$#" -gt 1 ]; then
+    printf '  Command output:\n%s\n' "$2"
+  fi
+  failed=$((failed+1)); echo
+  [ "$STOP_ON_ERROR" -eq 1 ] && exit 1
+  return 0
+}
 _skip() { echo "  ${YELLOW}SKIPPED${RESET}${1:+: $1}"; skipped=$((skipped+1)); echo; }
 
 # test_cmd <name> <desc> <should_fail> <expect_regex> -- <args...>
@@ -347,12 +355,12 @@ test_cmd() {
   local out rc
   out="$(with_secret "$SQLSIM" "$@" 2>&1)"; rc=$?
   if [ "$should_fail" -eq 1 ]; then
-    [ "$rc" -eq 0 ] && { _fail "expected non-zero exit code but got 0"; return; }
+    [ "$rc" -eq 0 ] && { _fail "expected non-zero exit code but got 0" "$out"; return; }
   else
-    [ "$rc" -ne 0 ] && { _fail "exit code $rc"; return; }
+    [ "$rc" -ne 0 ] && { _fail "exit code $rc" "$out"; return; }
   fi
   if [ -n "$expect" ] && ! grep -qiE "$expect" <<<"$out"; then
-    _fail "output didn't contain expected: $expect"; return
+    _fail "output didn't contain expected: $expect" "$out"; return
   fi
   _pass
 }
