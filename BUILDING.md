@@ -246,6 +246,12 @@ retaining full per-case JSON/errors and sampled host/container resources.
 It is a diagnostic mode, not a substitute for passing the full suite's
 unchanged 1024-connection gate.
 
+Native full/scale runs configure only their disposable SQL Server container
+with 2048 maximum worker threads, rather than the four-core host's automatic
+512-worker default. The baseline exhibited `THREADPOOL` waits during the login
+burst. This is a scale-fixture setting, not a recommendation to change a real
+database server; authentication, encryption, and test thresholds are unchanged.
+
 ## Install a source build into a project
 
 To build sqlsim from this checkout and install it, with its manual, examples,

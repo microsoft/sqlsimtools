@@ -206,6 +206,15 @@ jobs:
             < "$SQLSERVER_PASSWORD_FILE"
           cat "$RUNNER_TEMP/live-test-logs/sqlserver-version.log"
 
+      - name: Configure disposable SQL Server scale capacity
+        id: scale-capacity
+        if: "!cancelled() && steps.sqlserver-ready.outcome == 'success' && steps.selection.outputs.tool != 'sqlpysim' && steps.selection.outputs.suite != 'smoke'"
+        run: |
+          "$GITHUB_WORKSPACE/sqlsim/build/linux-x64/sqlsim" \
+            -S 127.0.0.1,1433 -d master -U sa -P - -C -l 10 \
+            -Q "EXECUTE sp_configure 'show advanced options', 1; RECONFIGURE; EXECUTE sp_configure 'max worker threads', 2048; RECONFIGURE; EXECUTE sp_configure 'show advanced options', 0; RECONFIGURE; SELECT max_workers_count FROM sys.dm_os_sys_info" \
+            < "$SQLSERVER_PASSWORD_FILE" | tee "$RUNNER_TEMP/live-test-logs/scale-capacity.log"
+
       - name: Run sqlsim smoke suite
         id: sqlsim-smoke
         if: "!cancelled() && steps.sqlserver-ready.outcome == 'success' && steps.selection.outputs.suite != 'scale' && (steps.selection.outputs.tool == 'all' || steps.selection.outputs.tool == 'sqlsim')"
@@ -219,7 +228,7 @@ jobs:
 
       - name: Run focused scale diagnostics
         id: sqlsim-scale
-        if: "!cancelled() && steps.sqlserver-ready.outcome == 'success' && steps.selection.outputs.suite == 'scale'"
+        if: "!cancelled() && steps.scale-capacity.outcome == 'success' && steps.selection.outputs.suite == 'scale'"
         timeout-minutes: 25
         run: |
           sqlsim="$GITHUB_WORKSPACE/sqlsim/build/linux-x64/sqlsim"
@@ -310,7 +319,7 @@ jobs:
 
       - name: Run sqlsim full suite
         id: sqlsim-full
-        if: "!cancelled() && steps.sqlserver-ready.outcome == 'success' && (steps.selection.outputs.tool == 'all' || steps.selection.outputs.tool == 'sqlsim') && steps.selection.outputs.suite == 'full'"
+        if: "!cancelled() && steps.scale-capacity.outcome == 'success' && (steps.selection.outputs.tool == 'all' || steps.selection.outputs.tool == 'sqlsim') && steps.selection.outputs.suite == 'full'"
         working-directory: sqlsim
         timeout-minutes: 40
         run: |
@@ -356,6 +365,7 @@ jobs:
           SQLSIM_SMOKE: ${{ steps.sqlsim-smoke.outcome }}
           SQLSIM_FULL: ${{ steps.sqlsim-full.outcome }}
           SQLSIM_SCALE: ${{ steps.sqlsim-scale.outcome }}
+          SCALE_CAPACITY: ${{ steps.scale-capacity.outcome }}
           SQLPYSIM_SMOKE: ${{ steps.sqlpysim-smoke.outcome }}
           SQLPYSIM_FULL: ${{ steps.sqlpysim-full.outcome }}
         run: |
@@ -374,6 +384,9 @@ jobs:
             fi
             echo "- SQL Server image: $SQLSERVER_IMAGE"
             echo "- Scale coverage: both 1024-thread tests enabled for sqlsim full; no workflow-level test skips"
+            if [[ "$SCALE_CAPACITY" == success ]]; then
+              echo "- Disposable SQL Server max worker threads: 2048 (native full/scale fixture)"
+            fi
             for receipt in python-driver.txt odbc-driver.txt; do
               if [[ -f "$RUNNER_TEMP/live-test-logs/$receipt" ]]; then
                 echo
