@@ -13,34 +13,35 @@ totals, and log artifact.
 
 Step 1 supports Ubuntu x64 against a fresh SQL Server 2025 Developer container.
 It can run `sqlsim`, `sqlpysim`, or both. The full sqlsim suite includes both
-1024-thread scale tests. Its sqlsim smoke run explicitly skips the P2
-thread-scaling throughput gate because shared hosted-runner CPU variability
-made that measurement unstable; the suite reports it as skipped, not passed.
-Run the local smoke suite without `-SkipThreadScaling` to exercise that gate.
-The 1024-thread full-suite tests currently exceed the connection capacity of
-the co-located SQL Server container on a standard hosted runner; their failures
-remain visible, while other selected suites continue to run. The workflow
-currently has no Azure dependency or repository secrets.
+1024-thread scale tests, and smoke runs retain the P2 throughput gate. Tests
+are not disabled to obtain a green hosted run. The co-located container
+previously failed the 1024-connection tests; treat any recurrence as a failed
+validation, not a pass. Other selected suites continue after a test failure.
+Python installs published wheels only, checks dependencies and `Cursor.cancel()`,
+and runs the source's offline unit tests. The workflow currently has no Azure
+dependency or repository secrets.
 
 ## Run a test
 
-Check `gh auth status` first. Start the workflow from `main`, and specify the
-source ref separately as an input:
+Check `gh auth status` first. Specify the workflow branch and the source ref
+separately. Until the workflow is merged, use `--ref feat/live-validation`;
+after merging, use `--ref main`:
 
 ```powershell
-gh workflow run live-validation.yml --repo microsoft/sqlsimtools --ref main `
+gh workflow run live-validation.yml --repo microsoft/sqlsimtools --ref feat/live-validation `
     -f platform=ubuntu-x64 -f tool=all -f suite=full -f ref=1.1.0
 ```
 
 Defaults are `ubuntu-x64`, `all`, `full`, and `1.1.0`. For a smoke run, use
 `-f suite=smoke`. To run one tool, use `-f tool=sqlsim` or
-`-f tool=sqlpysim`.
+`-f tool=sqlpysim`. A source commit must be its full 40-character SHA, not an
+abbreviated hash. Prefer a full SHA when recording release evidence.
 
 Find the run just started and wait for its result:
 
 ```powershell
 gh run list --repo microsoft/sqlsimtools --workflow live-validation.yml `
-    --event workflow_dispatch --branch main --limit 5
+    --event workflow_dispatch --branch feat/live-validation --limit 5
 gh run watch <run-id> --repo microsoft/sqlsimtools --exit-status
 ```
 

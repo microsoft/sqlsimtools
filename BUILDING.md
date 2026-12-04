@@ -215,10 +215,15 @@ repository-supported `apt-get` command when build packages are missing.
 The `On-demand live validation` workflow can test the Ubuntu x64 sqlsim and
 sqlpysim suites against a fresh SQL Server 2025 Developer container. It runs
 only when dispatched, creates a per-run SQL password, and uploads suite logs
-and a summary. The full sqlsim suite includes its 1024-thread scale tests.
+and a summary with the exact source commit, driver versions, and individual
+suite outcomes. Python uses published wheels only and runs its unit tests.
+The full sqlsim suite includes its 1024-thread scale tests; smoke retains its
+throughput gates. A capacity or performance failure remains a failed run,
+while other selected suites continue.
 
-After the workflow is available on `main`, start a full run against a branch,
-tag, or commit:
+Before merging the workflow, use `--ref feat/live-validation` below. Once it
+is merged, use `--ref main`. Start a full run against a source branch, tag,
+or full 40-character commit SHA (abbreviated hashes are not supported):
 
 ```powershell
 gh workflow run live-validation.yml --repo microsoft/sqlsimtools --ref main `

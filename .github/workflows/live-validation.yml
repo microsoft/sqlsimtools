@@ -1,10 +1,6 @@
 name: On-demand live validation
 
-# Temporary push trigger for testing this feature branch. Remove before merging;
-# the supported workflow is on-demand only.
 on:
-  push:
-    branches: [feat/live-validation]
   workflow_dispatch:
     inputs:
       platform:
@@ -48,32 +44,23 @@ jobs:
     name: Ubuntu x64 / SQL Server 2025
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
     steps:
-      - name: Check out requested source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ inputs.ref || github.sha }}
-
       - name: Select tests
         id: selection
         env:
-          EVENT_NAME: ${{ github.event_name }}
           INPUT_PLATFORM: ${{ inputs.platform }}
           INPUT_TOOL: ${{ inputs.tool }}
           INPUT_SUITE: ${{ inputs.suite }}
           INPUT_REF: ${{ inputs.ref }}
         run: |
-          if [[ "$EVENT_NAME" == "push" ]]; then
-            platform=ubuntu-x64
-            tool=all
-            suite=full
-            requested_ref="$GITHUB_SHA"
-          else
-            platform="$INPUT_PLATFORM"
-            tool="$INPUT_TOOL"
-            suite="$INPUT_SUITE"
-            requested_ref="$INPUT_REF"
-          fi
+          mkdir -p "$RUNNER_TEMP/live-test-logs"
+          platform="$INPUT_PLATFORM"
+          tool="$INPUT_TOOL"
+          suite="$INPUT_SUITE"
+          requested_ref="$INPUT_REF"
 
           if [[ -z "$requested_ref" || "$requested_ref" == *$'\n'* || "$requested_ref" == *$'\r'* ]]; then
             echo "::error::The requested ref must be a non-empty single line."
@@ -98,7 +85,17 @@ jobs:
             echo "suite=$suite"
             echo "requested_ref=$requested_ref"
           } >> "$GITHUB_OUTPUT"
-          mkdir -p "$RUNNER_TEMP/live-test-logs"
+
+      - name: Check out requested source
+        id: source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Record tested source
+        run: |
+          git rev-parse HEAD | tee "$RUNNER_TEMP/live-test-logs/source-commit.txt"
 
       - name: Set up Python
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
@@ -122,9 +119,33 @@ jobs:
 
       - name: Install sqlpysim dependencies
         working-directory: sqlpysim
-        run: python -m pip install -r requirements.txt
+        run: |
+          python -m pip install -r requirements.txt --only-binary=:all: \
+            --report "$RUNNER_TEMP/live-test-logs/pip-install.json"
+
+      - name: Verify published Python driver
+        id: python-ready
+        working-directory: sqlpysim
+        run: |
+          python -m pip check
+          python -c 'import importlib.metadata as m; from mssql_python import Cursor; print("mssql-python:", m.version("mssql-python")); assert callable(Cursor.cancel), "The pinned driver must provide Cursor.cancel()"' \
+            | tee "$RUNNER_TEMP/live-test-logs/python-driver.txt"
+          odbcinst -q -d -n 'ODBC Driver 18 for SQL Server' \
+            | tee "$RUNNER_TEMP/live-test-logs/odbc-driver.txt"
+          dpkg-query -W msodbcsql18 | tee -a "$RUNNER_TEMP/live-test-logs/odbc-driver.txt"
+
+      - name: Run sqlpysim unit tests
+        id: python-unit
+        if: steps.selection.outputs.tool == 'all' || steps.selection.outputs.tool == 'sqlpysim'
+        working-directory: sqlpysim
+        run: |
+          set -o pipefail
+          python -m unittest discover -s tests -p "test_*.py" -v \
+            2>&1 | tee "$RUNNER_TEMP/live-test-logs/sqlpysim-unit.log"
 
       - name: Generate transient SQL credentials
+        id: credentials
+        if: "!cancelled() && steps.python-ready.outcome == 'success'"
         run: |
           password="$(python3 -c 'import secrets; print(secrets.token_urlsafe(27) + "aA1!")')"
           password_file="$RUNNER_TEMP/sqlserver-password"
@@ -139,6 +160,8 @@ jobs:
           unset password
 
       - name: Start SQL Server 2025 container
+        id: sqlserver-start
+        if: "!cancelled() && steps.credentials.outcome == 'success'"
         run: |
           docker run \
             --name sqlsim-live-validation \
@@ -150,6 +173,7 @@ jobs:
 
       - name: Wait for SQL Server and create test database
         id: sqlserver-ready
+        if: "!cancelled() && steps.sqlserver-start.outcome == 'success'"
         run: |
           sqlsim="$GITHUB_WORKSPACE/sqlsim/build/linux-x64/sqlsim"
           ready=false
@@ -178,17 +202,18 @@ jobs:
           cat "$RUNNER_TEMP/live-test-logs/sqlserver-version.log"
 
       - name: Run sqlsim smoke suite
-        if: steps.selection.outputs.tool == 'all' || steps.selection.outputs.tool == 'sqlsim'
+        id: sqlsim-smoke
+        if: "!cancelled() && steps.sqlserver-ready.outcome == 'success' && (steps.selection.outputs.tool == 'all' || steps.selection.outputs.tool == 'sqlsim')"
         working-directory: sqlsim
         run: |
           set -o pipefail
           bash ./smoke-test-linux.sh --skip-build \
-            --skip-thread-scaling \
             --server 127.0.0.1,1433 --database sqlsim_live \
             --username sa --password-file "$SQLSERVER_PASSWORD_FILE" \
             2>&1 | tee "$RUNNER_TEMP/live-test-logs/sqlsim-smoke.log"
 
       - name: Run sqlsim full suite
+        id: sqlsim-full
         if: "!cancelled() && steps.sqlserver-ready.outcome == 'success' && (steps.selection.outputs.tool == 'all' || steps.selection.outputs.tool == 'sqlsim') && steps.selection.outputs.suite == 'full'"
         working-directory: sqlsim
         timeout-minutes: 40
@@ -197,10 +222,10 @@ jobs:
           bash ./full-test-suite-linux.sh \
             --server 127.0.0.1,1433 --database sqlsim_live \
             --username sa --password-file "$SQLSERVER_PASSWORD_FILE" \
-            --login-timeout 180 \
             2>&1 | tee "$RUNNER_TEMP/live-test-logs/sqlsim-full.log"
 
       - name: Run sqlpysim smoke suite
+        id: sqlpysim-smoke
         if: "!cancelled() && steps.sqlserver-ready.outcome == 'success' && (steps.selection.outputs.tool == 'all' || steps.selection.outputs.tool == 'sqlpysim')"
         working-directory: sqlpysim
         run: |
@@ -211,6 +236,7 @@ jobs:
             2>&1 | tee "$RUNNER_TEMP/live-test-logs/sqlpysim-smoke.log"
 
       - name: Run sqlpysim full suite
+        id: sqlpysim-full
         if: "!cancelled() && steps.sqlserver-ready.outcome == 'success' && (steps.selection.outputs.tool == 'all' || steps.selection.outputs.tool == 'sqlpysim') && steps.selection.outputs.suite == 'full'"
         working-directory: sqlpysim
         timeout-minutes: 40
@@ -229,6 +255,12 @@ jobs:
           SELECTED_TOOL: ${{ steps.selection.outputs.tool }}
           SELECTED_SUITE: ${{ steps.selection.outputs.suite }}
           REQUESTED_REF: ${{ steps.selection.outputs.requested_ref }}
+          SOURCE_OUTCOME: ${{ steps.source.outcome }}
+          PYTHON_UNIT: ${{ steps.python-unit.outcome }}
+          SQLSIM_SMOKE: ${{ steps.sqlsim-smoke.outcome }}
+          SQLSIM_FULL: ${{ steps.sqlsim-full.outcome }}
+          SQLPYSIM_SMOKE: ${{ steps.sqlpysim-smoke.outcome }}
+          SQLPYSIM_FULL: ${{ steps.sqlpysim-full.outcome }}
         run: |
           {
             echo "## On-demand live validation"
@@ -238,24 +270,40 @@ jobs:
             echo "- Suite: $SELECTED_SUITE"
             echo "- Requested ref: $REQUESTED_REF"
             echo "- Workflow commit: $TESTED_COMMIT"
-            echo "- Tested source commit: $(git rev-parse HEAD)"
-            echo "- SQL Server image: $SQLSERVER_IMAGE"
-            echo "- 1024-thread sqlsim login timeout: 180 seconds"
-            if [[ "$SELECTED_TOOL" == "all" || "$SELECTED_TOOL" == "sqlsim" ]]; then
-              echo "- sqlsim P2 thread-scaling performance gate: skipped on the shared hosted runner"
+            if [[ "$SOURCE_OUTCOME" == success ]]; then
+              echo "- Tested source commit: $(git rev-parse HEAD)"
+            else
+              echo "- Source checkout: $SOURCE_OUTCOME (no source validated)"
             fi
-            echo "- sqlsim: $(sqlsim/build/linux-x64/sqlsim --version)"
-            echo "- ODBC: $(odbcinst -q -d -n 'ODBC Driver 18 for SQL Server' | tr '\n' ' ')"
-            echo "- mssql-python: $(python -c 'import importlib.metadata as m; print(m.version("mssql-python"))')"
+            echo "- SQL Server image: $SQLSERVER_IMAGE"
+            echo "- Scale coverage: both 1024-thread tests enabled for sqlsim full; no workflow-level test skips"
+            for receipt in python-driver.txt odbc-driver.txt; do
+              if [[ -f "$RUNNER_TEMP/live-test-logs/$receipt" ]]; then
+                echo
+                echo '```text'
+                cat "$RUNNER_TEMP/live-test-logs/$receipt"
+                echo '```'
+              fi
+            done
+            echo
+            echo "| Suite | Outcome |"
+            echo "| --- | --- |"
+            echo "| sqlpysim unit | $PYTHON_UNIT |"
+            echo "| sqlsim smoke | $SQLSIM_SMOKE |"
+            echo "| sqlsim full | $SQLSIM_FULL |"
+            echo "| sqlpysim smoke | $SQLPYSIM_SMOKE |"
+            echo "| sqlpysim full | $SQLPYSIM_FULL |"
             echo
             echo "### Suite totals"
           } >> "$GITHUB_STEP_SUMMARY"
 
-          for log in "$RUNNER_TEMP"/live-test-logs/*-smoke.log "$RUNNER_TEMP"/live-test-logs/*-full.log; do
+          for log in "$RUNNER_TEMP"/live-test-logs/*-smoke.log "$RUNNER_TEMP"/live-test-logs/*-full.log "$RUNNER_TEMP"/live-test-logs/*-unit.log; do
             [[ -f "$log" ]] || continue
-            echo
-            echo "#### $(basename "$log")"
-            if ! grep -E '^(Linux smoke test:|Total Tests:|Passed[[:space:]]*:|Failed[[:space:]]*:|Skipped[[:space:]]*:|Total[[:space:]]*:|Duration:)' "$log" \
+            {
+              echo
+              echo "#### $(basename "$log")"
+            } >> "$GITHUB_STEP_SUMMARY"
+            if ! grep -E '^(Linux smoke test:|Total Tests:|Passed[[:space:]]*:|Failed[[:space:]]*:|Skipped[[:space:]]*:|Total[[:space:]]*:|Duration:|Ran [0-9]+ tests|OK$|FAILED)' "$log" \
               | tail -n 8 >> "$GITHUB_STEP_SUMMARY"; then
               echo "No suite totals were captured." >> "$GITHUB_STEP_SUMMARY"
             fi
@@ -274,7 +322,10 @@ jobs:
       - name: Capture SQL Server logs
         if: always()
         run: |
+          mkdir -p "$RUNNER_TEMP/live-test-logs"
           if docker container inspect sqlsim-live-validation >/dev/null 2>&1; then
+            docker stats --no-stream sqlsim-live-validation \
+              | tee "$RUNNER_TEMP/live-test-logs/sqlserver-resources.log"
             docker logs sqlsim-live-validation \
               > "$RUNNER_TEMP/live-test-logs/sqlserver-container.log" 2>&1
           fi
