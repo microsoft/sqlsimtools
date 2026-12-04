@@ -37,6 +37,15 @@ Defaults are `ubuntu-x64`, `all`, `full`, and `1.1.0`. For a smoke run, use
 `-f tool=sqlpysim`. A source commit must be its full 40-character SHA, not an
 abbreviated hash. Prefer a full SHA when recording release evidence.
 
+For a focused native scale investigation, select `-f tool=sqlsim -f suite=scale`.
+It runs direct and prepared `SELECT 1` checks at 128, 256, 512, and 1024
+connections with the gate's 60-second login timeout. Each case must have the
+expected successful connection/execution counts and zero failures. Artifacts
+include verbose canonical JSON, stdout/stderr, exit codes, peak client memory,
+host limits, SQL settings, and sampled host/container resources. Failed cases
+remain failures and do not prevent subsequent ladder cases. This diagnostic
+mode does not replace either unchanged 1024-connection full-suite test.
+
 Find the run just started and wait for its result:
 
 ```powershell

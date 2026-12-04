@@ -240,6 +240,12 @@ definition; the `ref` input selects the source to build and test. See the
 for run monitoring, artifact download, and reporting instructions. Other
 platforms and SQL targets will be added in later rollout steps.
 
+Use `-f tool=sqlsim -f suite=scale` to diagnose native connection-scale failures.
+This runs a 128/256/512/1024-connection ladder in direct and prepared modes,
+retaining full per-case JSON/errors and sampled host/container resources.
+It is a diagnostic mode, not a substitute for passing the full suite's
+unchanged 1024-connection gate.
+
 ## Install a source build into a project
 
 To build sqlsim from this checkout and install it, with its manual, examples,

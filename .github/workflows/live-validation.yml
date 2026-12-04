@@ -27,6 +27,7 @@ on:
         options:
           - smoke
           - full
+          - scale
       ref:
         description: Branch, tag, or commit to test
         type: string
@@ -74,8 +75,12 @@ jobs:
             echo "::error::Unsupported tool: $tool"
             exit 1
           fi
-          if [[ "$suite" != "smoke" && "$suite" != "full" ]]; then
+          if [[ "$suite" != "smoke" && "$suite" != "full" && "$suite" != "scale" ]]; then
             echo "::error::Unsupported suite: $suite"
+            exit 1
+          fi
+          if [[ "$suite" == "scale" && "$tool" != "sqlsim" ]]; then
+            echo "::error::The scale diagnostic suite requires tool=sqlsim."
             exit 1
           fi
 
@@ -203,7 +208,7 @@ jobs:
 
       - name: Run sqlsim smoke suite
         id: sqlsim-smoke
-        if: "!cancelled() && steps.sqlserver-ready.outcome == 'success' && (steps.selection.outputs.tool == 'all' || steps.selection.outputs.tool == 'sqlsim')"
+        if: "!cancelled() && steps.sqlserver-ready.outcome == 'success' && steps.selection.outputs.suite != 'scale' && (steps.selection.outputs.tool == 'all' || steps.selection.outputs.tool == 'sqlsim')"
         working-directory: sqlsim
         run: |
           set -o pipefail
@@ -211,6 +216,91 @@ jobs:
             --server 127.0.0.1,1433 --database sqlsim_live \
             --username sa --password-file "$SQLSERVER_PASSWORD_FILE" \
             2>&1 | tee "$RUNNER_TEMP/live-test-logs/sqlsim-smoke.log"
+
+      - name: Run focused scale diagnostics
+        id: sqlsim-scale
+        if: "!cancelled() && steps.sqlserver-ready.outcome == 'success' && steps.selection.outputs.suite == 'scale'"
+        timeout-minutes: 25
+        run: |
+          sqlsim="$GITHUB_WORKSPACE/sqlsim/build/linux-x64/sqlsim"
+          logs="$RUNNER_TEMP/live-test-logs"
+          {
+            uname -a
+            lscpu
+            free -m
+            ulimit -a
+            cat /proc/self/limits
+            sysctl kernel.threads-max vm.max_map_count net.core.somaxconn
+            docker exec sqlsim-live-validation cat /proc/1/limits
+          } | tee "$logs/scale-host.log"
+
+          "$sqlsim" -S 127.0.0.1,1433 -d master -U sa -P - -C -l 10 \
+            -Q "SELECT cpu_count, max_workers_count, physical_memory_kb FROM sys.dm_os_sys_info; SELECT name, value_in_use FROM sys.configurations WHERE name IN ('max worker threads', 'user connections', 'max server memory (MB)')" \
+            < "$SQLSERVER_PASSWORD_FILE" | tee "$logs/scale-server-settings.log"
+
+          vmstat -w 1 > "$logs/scale-host-samples.log" &
+          host_monitor=$!
+          docker stats --format '{{json .}}' sqlsim-live-validation > "$logs/scale-server-samples.jsonl" &
+          server_monitor=$!
+          stop_monitors() {
+            local pid status
+            for pid in "$host_monitor" "$server_monitor"; do
+              kill "$pid"
+              if wait "$pid"; then
+                :
+              else
+                status=$?
+                if [[ "$status" != 143 ]]; then
+                  echo "::error::Resource monitor exited with status $status."
+                  return "$status"
+                fi
+              fi
+            done
+          }
+          trap stop_monitors EXIT
+
+          failed=0
+          for threads in 128 256 512 1024; do
+            for mode in direct prepared; do
+              extra=()
+              iterations=2
+              if [[ "$mode" == prepared ]]; then
+                extra=(-p)
+                iterations=1
+              fi
+              prefix="$logs/scale-$threads-$mode"
+              status=0
+              timeout 150s /usr/bin/time -v "$sqlsim" \
+                -S 127.0.0.1,1433 -d sqlsim_live -U sa -P - -C \
+                -Q "SELECT 1" -n "$threads" -r "$iterations" -l 60 \
+                "${extra[@]}" -json -v -o "$prefix.json" \
+                < "$SQLSERVER_PASSWORD_FILE" > "$prefix.stdout.log" 2> "$prefix.stderr.log" || status=$?
+              printf '%s\n' "$status" > "$prefix.exit-code.txt"
+              cat "$prefix.stdout.log" "$prefix.stderr.log"
+              if [[ -f "$prefix.json" ]] && jq '{success, connections: .metrics.connection_operations,
+                  executions: .metrics.query_execution_operations,
+                  errors: {total: .metrics.errors.total, first: .metrics.errors.list[:5]}}' "$prefix.json"; then
+                :
+              else
+                echo "::error::Missing or invalid canonical JSON for $threads / $mode."
+              fi
+              if [[ "$status" == 0 ]] && jq -e --argjson threads "$threads" --argjson iterations "$iterations" \
+                '.success == true and .metrics.errors.total == 0 and
+                 .metrics.connection_operations.successful == $threads and
+                 .metrics.connection_operations.failed == 0 and
+                 .metrics.query_execution_operations.successful == ($threads * $iterations) and
+                 .metrics.query_execution_operations.failed == 0' "$prefix.json"; then
+                echo "$threads / $mode: PASS" | tee -a "$logs/scale-results.log"
+              else
+                echo "$threads / $mode: FAIL (exit $status)" | tee -a "$logs/scale-results.log"
+                failed=$((failed+1))
+              fi
+            done
+          done
+          if [[ "$failed" != 0 ]]; then
+            echo "::error::$failed scale checks failed; inspect the retained JSON, stderr, and resource samples."
+            exit 1
+          fi
 
       - name: Run sqlsim full suite
         id: sqlsim-full
@@ -259,6 +349,7 @@ jobs:
           PYTHON_UNIT: ${{ steps.python-unit.outcome }}
           SQLSIM_SMOKE: ${{ steps.sqlsim-smoke.outcome }}
           SQLSIM_FULL: ${{ steps.sqlsim-full.outcome }}
+          SQLSIM_SCALE: ${{ steps.sqlsim-scale.outcome }}
           SQLPYSIM_SMOKE: ${{ steps.sqlpysim-smoke.outcome }}
           SQLPYSIM_FULL: ${{ steps.sqlpysim-full.outcome }}
         run: |
@@ -291,12 +382,16 @@ jobs:
             echo "| sqlpysim unit | $PYTHON_UNIT |"
             echo "| sqlsim smoke | $SQLSIM_SMOKE |"
             echo "| sqlsim full | $SQLSIM_FULL |"
+            echo "| sqlsim scale diagnostics | $SQLSIM_SCALE |"
             echo "| sqlpysim smoke | $SQLPYSIM_SMOKE |"
             echo "| sqlpysim full | $SQLPYSIM_FULL |"
             echo
             echo "### Suite totals"
           } >> "$GITHUB_STEP_SUMMARY"
 
+          if [[ -f "$RUNNER_TEMP/live-test-logs/scale-results.log" ]]; then
+            cat "$RUNNER_TEMP/live-test-logs/scale-results.log" >> "$GITHUB_STEP_SUMMARY"
+          fi
           for log in "$RUNNER_TEMP"/live-test-logs/*-smoke.log "$RUNNER_TEMP"/live-test-logs/*-full.log "$RUNNER_TEMP"/live-test-logs/*-unit.log; do
             [[ -f "$log" ]] || continue
             {
