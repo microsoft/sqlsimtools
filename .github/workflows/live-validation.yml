@@ -269,8 +269,10 @@ jobs:
                 iterations=1
               fi
               prefix="$logs/scale-$threads-$mode"
+              echo "Running $threads / $mode"
+              date -u --iso-8601=seconds | tee "$prefix.started-at.txt"
               status=0
-              timeout 150s /usr/bin/time -v "$sqlsim" \
+              timeout --kill-after=10s 150s /usr/bin/time -v "$sqlsim" \
                 -S 127.0.0.1,1433 -d sqlsim_live -U sa -P - -C \
                 -Q "SELECT 1" -n "$threads" -r "$iterations" -l 60 \
                 "${extra[@]}" -json -v -o "$prefix.json" \
