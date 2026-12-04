@@ -1,6 +1,6 @@
 # Session handoff: 1.1.0 and sqlsim Studio
 
-Updated: 2026-12-03. Continue on branch `1.1.0` in
+Updated: 2026-12-04. Continue on branch `1.1.0` in
 `microsoft/sqlsimtools`; its upstream is `origin/1.1.0`.
 This is a portable conversation handoff, not a full chat transcript.
 Private session files, credentials, connection history, browser bootstrap
@@ -17,6 +17,32 @@ git pull --ff-only origin 1.1.0
 Ask the next agent to read this file and the repository instructions before
 continuing. The user has not requested a release, tag, pull request, or merge.
 Do not commit to `main`.
+
+## Ubuntu runner and scale follow-up (2026-12-04)
+
+- `1.1.0` includes `3498438`: native Bash/PowerShell full suites retain
+  complete failed-command output instead of hiding/truncating it.
+- The operational dispatch-only workflow and maintainer skill are pushed on
+  `feat/live-validation` through `929393d`, not merged into `1.1.0` or `main`.
+  The registered workflow can be dispatched from that branch before merging.
+- [Latest all-tools validation](https://github.com/microsoft/sqlsimtools/actions/runs/47407841947)
+  tested source `3498438` on Ubuntu x64 / SQL Server 2025. Native smoke:
+  65 passed / one replay capability skip; native full: 208 passed / two
+  1024-connection failures. Published `mssql-python==1.19.0`: unit 31 passed,
+  smoke 53 passed, full 93 passed / one Kerberos capability skip.
+- [Scale diagnostics](https://github.com/microsoft/sqlsimtools/actions/runs/47406798868)
+  exposed pre-login TCP resets/timeouts, SQL CPU near four-core saturation,
+  and substantial `THREADPOOL` waits. A
+  [2048-worker experiment](https://github.com/microsoft/sqlsimtools/actions/runs/47407834589)
+  still failed both 1024-connection cases; that setting was removed.
+  Authentication, encryption, and test thresholds were not weakened.
+- Next: repeat the unchanged ladder/gate on a higher-capacity disposable SQL
+  target. No self-hosted runner is configured; do not provision paid resources
+  without approval or run the burst on a shared machine. The scale gate is
+  unresolved, not waived. ARM64 execution, Azure/auth coverage, real-Mac
+  feedback, support docs, version stamping, and RC validation remain pending.
+- Full evidence, dispatch syntax, and the corrected bootstrap guidance are in
+  [RELEASE-PLAN-1.1.0.md](RELEASE-PLAN-1.1.0.md#scale-diagnostic-evidence-2026-12-04).
 
 ## Earlier work already pushed
 

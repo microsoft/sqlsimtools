@@ -7,22 +7,32 @@ for 1.1; the Studio dependency fix is required. SQL Server 2025 is the fully
 validated on-premises target. The user-facing feature scope and ship date are
 still open.
 
-## Resume on another computer (2026-12-03 handoff)
+## Resume on another computer (2026-12-04 handoff)
 
 - Check out and pull branch `1.1.0`. Completed work is committed through
-  `d4b2faa` (published Python wheel validation), including `bee0d5a`
+  `3498438` (complete native full-suite failure output), including `d4b2faa`
+  (published Python wheel validation), `bee0d5a`
   (concurrent output/final statistics accuracy) and `cf402b0` (native paths).
   This document is the portable handoff; local chat history, virtual
   environments, binaries, and raw session logs are not transferred by Git.
-- Next: Ubuntu x64 live validation of sqlsim and sqlpysim against SQL Server
-  2025, using the published `mssql-python==1.19.0` wheel. Run each tool's own
-  smoke/full suites and verify cancellation and live-statistics accuracy.
+- Ubuntu x64 sqlpysim validation passed against SQL Server 2025 using the
+  published `mssql-python==1.19.0` wheel: smoke 53, full 93 plus one Kerberos
+  capability skip, unit 31. Native smoke passed 65 with one replay capability
+  skip; full passed 208 but failed both 1024-connection tests.
+  [Latest all-tools run](https://github.com/microsoft/sqlsimtools/actions/runs/47407841947)
+  tested source `3498438`. The dispatch-only workflow and maintainer skill
+  are pushed separately on `feat/live-validation`, through `929393d`; they
+  have not been merged into this release branch or `main`.
   Windows x64 published-wheel validation is complete: smoke 53/53, full
   94/94, unit 31/31, and four focused live checks; details below.
-- Do not run the 1024-connection scale tests on a shared machine. Keep that
-  coverage explicitly pending for a suitable dedicated target. Linux live
-  SQL, Windows ARM64 execution, and Azure/authentication coverage remain
-  open; cross-compilation and offline checks do not satisfy these gates.
+- Next: resolve the native scale gate on a higher-capacity disposable SQL
+  target. Four-core hosted-runner diagnostics showed near-full SQL CPU and
+  substantial worker waits; increasing workers from automatic 512 to 2048
+  did not fix either 1024-connection case, so that tuning was removed.
+  Keep the tests enabled. Do not run them on a shared machine or provision
+  paid infrastructure without approval. Windows ARM64 execution and
+  Azure/authentication coverage also remain open; offline checks do not
+  satisfy these gates.
 - Remaining work includes the support-policy documentation updates below,
   real-Mac Homebrew feedback, the fresh VS 2026 ARM64 configuration issue,
   final version stamping, and an RC dry run with archive inspection before
@@ -304,8 +314,12 @@ already enabled.
 - [x] Packaged Studio live smoke and full suite: 91/91. The smoke included
   sqlsim and sqlpysim workloads and captured a Query Store before/after
   aggregate delta on AdventureWorks using bundled SqlClient 7.1.2.
-- [ ] Ubuntu x64 sqlsim and sqlpysim suites against SQL Server 2025, using
-  the on-demand workflow (rollout step 1).
+- [x] Ubuntu x64 sqlpysim against SQL Server 2025 with published driver 1.19.0:
+  smoke 53 passed, full 93 passed / one Kerberos capability skip, unit 31
+  passed. See [run 47407841947](https://github.com/microsoft/sqlsimtools/actions/runs/47407841947).
+- [ ] Ubuntu x64 sqlsim full scale gate: smoke 65 passed / one replay
+  capability skip; full 208 passed / two 1024-connection failures, with no
+  scale skips. The operational workflow does not make this gate green.
 - [ ] Windows ARM64 sqlpysim suites against a remote SQL Server 2025 or Azure
   SQL Database target.
 - [ ] Release matrix against SQL Server 2025 and Azure SQL Database, including
@@ -387,9 +401,10 @@ the maintainer's own Windows, Ubuntu, macOS, and Azure environments.
   `.github/workflows/live-validation.yml`, started only by
   `workflow_dispatch`. It has no pull request, push, or schedule trigger, and
   existing CI does not change.
-- **Inputs:** platform, tool (`sqlsim`, `sqlpysim`, Studio, or all), suite
-  (`smoke` or `full`), and the branch or tag to test. A setup job turns the
-  inputs into a matrix, so a single-platform request runs only that platform.
+- **Inputs:** currently platform `ubuntu-x64`, tool (`sqlsim`, `sqlpysim`, or
+  `all`), suite (`smoke`, `full`, or native-only `scale` diagnostics), and the
+  branch, tag, or full commit SHA to test. Later rollout adds Studio and
+  other platforms; they are not implemented by the current workflow.
 - **Jobs:** each job builds from the requested ref and runs the tools' existing
   smoke and full suites unchanged. It uploads the suite logs as artifacts and
   writes the tested commit, SQL Server version, driver versions, and pass/fail
@@ -401,17 +416,14 @@ the maintainer's own Windows, Ubuntu, macOS, and Azure environments.
   inputs. It starts the run, watches it, and reports the results. Like
   `sqlsimtools-build` and `sqlsimtools-release`, it is for maintainers and
   does not ship.
-- **Scale tests:** the two 1024-thread sqlsim tests run `SELECT 1` once per
-  thread over 1024 connections, so they stress logins and SQL Server workers
-  rather than client CPU. The initial assumption that a 60-second login timeout
-  would make them pass against a co-located SQL Server container was disproved:
-  the Ubuntu hosted run failed with pre-login `08001` errors (`0x2746`) because
-  the server was too busy during the connection storm. A 180-second timeout did
-  not fix it; see [run 45308943683](https://github.com/microsoft/sqlsimtools/actions/runs/45308943683).
-  Keep the tests enabled and the failures visible. The standard hosted runner
-  plus its co-located container is not yet a validated target for 1024
-  simultaneous connections; the full-run gate needs a larger/dedicated SQL
-  Server target, or an explicit decision to leave this scale coverage out.
+- **Scale tests:** both tests open 1024 connections and run `SELECT 1`
+  (two iterations direct, one prepared), with a 60-second login timeout.
+  Full failed-command output now exposes pre-login `08001` TCP resets
+  (`0x2746`) and some timeouts. A 180-second timeout did not fix the older
+  [run 45308943683](https://github.com/microsoft/sqlsimtools/actions/runs/45308943683).
+  Keep both tests enabled and failures visible. The standard four-core runner
+  plus its co-located container is not yet validated for this gate.
+  A higher-capacity SQL target is the next experiment, not a proven fix.
   Azure SQL jobs pass `-SkipScale` unless the database allows at least 1024
   concurrent logins and workers. For example, General Purpose serverless with a
   10-vCore maximum allows 750 of each.
@@ -428,9 +440,44 @@ the maintainer's own Windows, Ubuntu, macOS, and Azure environments.
   ephemeral resources when they are no longer needed. The standard hosted
   runner is free but has not passed the 1024-connection test; budget for a
   larger/dedicated target separately if that coverage remains required.
-- **Bootstrap:** GitHub can start only workflows that exist on the default
-  branch. The workflow and skill therefore land on `main` in their own PR.
-  After that, they can test `1.1.0` or any other ref.
+- **Dispatch:** the registered feature-branch workflow already accepts manual
+  dispatches before a default-branch merge, as the linked runs demonstrate.
+  Use `--ref feat/live-validation` to select the workflow definition and
+  `-f ref=1.1.0` (or a full source SHA) to select the source under test.
+  Eventual integration still needs a separate reviewed PR; no merge or
+  release is implied by validation.
+
+### Scale diagnostic evidence (2026-12-04)
+
+- [Baseline ladder](https://github.com/microsoft/sqlsimtools/actions/runs/47406798868):
+  128/256 direct and prepared passed; 512/1024 failed. SQL Server peaked near
+  392% CPU on four logical CPUs. `THREADPOOL` increased by 4090 waits /
+  116965 ms. Memory and the 65536 open-file limit were not demonstrated
+  bottlenecks. Aggregate wait time is not wall-clock elapsed time.
+- [2048-worker trial](https://github.com/microsoft/sqlsimtools/actions/runs/47407834589):
+  both 512 cases passed, but 1024 direct connected 972/1024 and prepared
+  970/1024. SQL CPU again peaked near 392%; `THREADPOOL` increased by 4141
+  waits / 119177 ms. More workers did not solve the gate, and the setting
+  was removed in `929393d`. Do not equate worker count with a session limit.
+- [Unchanged full-suite trial](https://github.com/microsoft/sqlsimtools/actions/runs/47407841947):
+  native 208 passed / two failed; Python smoke/full/unit passed as recorded
+  above. Authentication, encryption, iteration counts, and scale thresholds
+  were not weakened. SQL Server 2025's documented PBKDF2 login cost is a
+  possible CPU contributor, not independently profiled proof.
+- The diagnostic mode retains canonical case JSON, complete errors, source
+  and driver receipts, host/container limits and samples, client resource
+  usage, SQL settings, and before/after waits. All eight cases run even
+  when earlier ones fail; the job fails on any failed case. Monitor cleanup,
+  artifact upload, and disposable-server cleanup completed normally.
+- No self-hosted runner is configured. A higher-capacity target and permission
+  to use it are the remaining infrastructure prerequisite; do not run the
+  scale burst on a shared local SQL instance.
+
+```powershell
+gh workflow run live-validation.yml --repo microsoft/sqlsimtools `
+  --ref feat/live-validation -f platform=ubuntu-x64 -f tool=sqlsim `
+  -f suite=scale -f ref=1.1.0
+```
 
 Build it one platform at a time. Each step is done when it passes against
 `1.1.0` and the skill can start it by name.
@@ -468,12 +515,10 @@ One pull request from `feat/live-validation`, branched from `main`:
    downloads the logs, and reports pass/fail counts and the tested commit.
 3. **Documentation.** Add the workflow to the CI table in
    `.github/copilot-instructions.md` and describe it in `BUILDING.md`.
-4. **Develop before merging.** Dispatch works only after the workflow is on
-   `main`. While the pull request is open, add a temporary `push` trigger
-   limited to `feat/live-validation`, and run the workflow from that branch.
-   Remove the trigger in the final commit, so `main` receives an on-demand-only
-   workflow that has already passed.
-5. **Done when.** After the merge, push `1.1.0` to `origin` and ask the skill
+4. **Develop before merging.** The registered workflow can already be
+   dispatched from `feat/live-validation`; keep it dispatch-only. No temporary
+   push trigger or default-branch merge is needed for these validation runs.
+5. **Done when.** After integration, push `1.1.0` to `origin` and ask the skill
    to "run Ubuntu x64 full" against `1.1.0`. A green run completes step 1 and
    the Ubuntu x64 driver validation item above. The current run is not green:
    smoke and sqlpysim suites pass, but the two 1024-thread sqlsim tests fail
