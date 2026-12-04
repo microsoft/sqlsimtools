@@ -234,8 +234,9 @@ jobs:
             docker exec sqlsim-live-validation cat /proc/1/limits
           } | tee "$logs/scale-host.log"
 
+          server_diagnostics="SELECT cpu_count, max_workers_count, physical_memory_kb FROM sys.dm_os_sys_info; SELECT name, value_in_use FROM sys.configurations WHERE name IN ('max worker threads', 'user connections', 'max server memory (MB)'); SELECT wait_type, waiting_tasks_count, wait_time_ms FROM sys.dm_os_wait_stats WHERE wait_type IN ('THREADPOOL', 'SOS_SCHEDULER_YIELD')"
           "$sqlsim" -S 127.0.0.1,1433 -d master -U sa -P - -C -l 10 \
-            -Q "SELECT cpu_count, max_workers_count, physical_memory_kb FROM sys.dm_os_sys_info; SELECT name, value_in_use FROM sys.configurations WHERE name IN ('max worker threads', 'user connections', 'max server memory (MB)')" \
+            -Q "$server_diagnostics" \
             < "$SQLSERVER_PASSWORD_FILE" | tee "$logs/scale-server-settings.log"
 
           vmstat -w 1 > "$logs/scale-host-samples.log" &
@@ -245,12 +246,12 @@ jobs:
           stop_monitors() {
             local pid status
             for pid in "$host_monitor" "$server_monitor"; do
-              kill "$pid"
+              kill -KILL "$pid"
               if wait "$pid"; then
                 :
               else
                 status=$?
-                if [[ "$status" != 143 ]]; then
+                if [[ "$status" != 137 ]]; then
                   echo "::error::Resource monitor exited with status $status."
                   return "$status"
                 fi
@@ -299,6 +300,9 @@ jobs:
               fi
             done
           done
+          "$sqlsim" -S 127.0.0.1,1433 -d master -U sa -P - -C -l 10 \
+            -Q "$server_diagnostics" \
+            < "$SQLSERVER_PASSWORD_FILE" | tee "$logs/scale-server-settings-after.log"
           if [[ "$failed" != 0 ]]; then
             echo "::error::$failed scale checks failed; inspect the retained JSON, stderr, and resource samples."
             exit 1
