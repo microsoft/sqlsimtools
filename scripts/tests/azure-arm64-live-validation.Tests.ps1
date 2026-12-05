@@ -99,7 +99,9 @@ BeforeAll {
                 @{use_default=(!$s.CustomOidc);use_immutable_subject=$true;sub_claim_prefix='repo:microsoft@123/sqlsimtools@456'} | ConvertTo-Json -Compress
             }
             'api repos/microsoft/sqlsimtools/actions/runs/123/artifacts' {
-                @{artifacts=@(@{name='arm64-runner-network'})} | ConvertTo-Json -Compress
+                $s.NetworkLookups++
+                $artifacts = if ($s.NetworkDelayed -and $s.NetworkLookups -eq 1) { @() } else { @(@{name='arm64-runner-network'}) }
+                @{artifacts=$artifacts} | ConvertTo-Json -Compress
             }
             'secret set' { $input | Out-Null; $s.SecretName=$a[2]; $s.SecretExists=$true }
             'secret delete' { if ($s.SecretDeleteFails) { $global:LASTEXITCODE=9 } else { $s.SecretExists=$false } }
@@ -108,11 +110,28 @@ BeforeAll {
                 ConvertTo-Json -InputObject $secrets -Compress
             }
             'workflow run' { 'https://github.com/microsoft/sqlsimtools/actions/runs/123' }
-            'run watch' {
-                if ($s.TestFails) { $global:LASTEXITCODE = 1 }
-                if ($s.PolicyNsgAfterWatch) { $s.PolicyNsg=$true }
+            'run cancel' { $s.CancelCalls++; $s.RunCancelled=$true }
+            'run view' {
+                if ($a -contains 'status,conclusion') {
+                    if ($s.CompletionFailures -gt 0) {
+                        $s.CompletionFailures--
+                        Write-Error 'HTTP 502: Server Error' -ErrorAction Continue
+                        $global:LASTEXITCODE=1
+                        return
+                    }
+                    if ($s.PolicyNsgAfterWatch) { $s.PolicyNsg=$true }
+                    @{status='completed';conclusion=($(if($s.TestFails){'failure'}else{'success'}))} | ConvertTo-Json -Compress
+                } elseif ($a -contains '--json') {
+                    $s.StatusReadAttempts++
+                    if ($s.StatusFailures -gt 0) {
+                        $s.StatusFailures--
+                        Write-Error $s.StatusFailure -ErrorAction Continue
+                        $global:LASTEXITCODE=1
+                        return
+                    }
+                    if ($s.NetworkDelayed -and $s.NetworkLookups -eq 1 -and -not $s.RunCancelled) { 'in_progress' } else { 'completed' }
+                } else { 'sanitized runner log' }
             }
-            'run view' { if ($a -contains '--json') { 'completed' } else { 'sanitized runner log' } }
             'run download' {
                 $directory = $a[[array]::IndexOf($a,'--dir')+1]
                 New-Item -ItemType Directory -Path $directory | Out-Null
@@ -147,10 +166,14 @@ Describe 'Ephemeral ARM64 SQL lifecycle' {
             PolicyNsg=$false;SharedPolicyNsg=$false;DenySql=$false;PolicyNsgAfterWatch=$false
             PaaSServerCreated=$false;PaaSNetworkDisabled=$false;PaaSOnlyEntra=$false;DeploymentFails=$false
             FirewallRules=[Collections.Generic.List[object]]::new()
+            NetworkLookups=0;NetworkDelayed=$false;StatusFailures=0;CompletionFailures=0
+            StatusFailure='HTTP 502: Server Error';StatusReadAttempts=0
+            CancelCalls=0;RunCancelled=$false
         }
         $script:state = $global:SqlsimArmAzureState
         $script:parameters = @{OutputDirectory=(Join-Path $TestDrive ([guid]::NewGuid().ToString('N')))}
         Mock Write-Host {}
+        Mock Start-Sleep {}
     }
     It 'defaults to a read-only plan' {
         & $script:controller @script:parameters
@@ -194,6 +217,44 @@ Describe 'Ephemeral ARM64 SQL lifecycle' {
         $state.FirewallRules[0].startIpAddress | Should -Be '203.0.113.4'
         $state.FirewallRules[0].endIpAddress | Should -Be '203.0.113.4'
         @($state.Calls | Where-Object { $_[0] -in 'identity','network','vm','role' -or $_ -contains '--admin-password' }).Count | Should -Be 0
+        @(Get-ChildItem -LiteralPath $parameters.OutputDirectory -Recurse -Filter sql-parameters.json).Count | Should -Be 0
+    }
+    It 'retries a transient status lookup before runner network evidence without cancelling the run' {
+        $state.NetworkDelayed=$true
+        $state.StatusFailures=1
+        & $script:controller @script:parameters -Action Run -Target AzureSqlSqlAuth
+        $state.StatusReadAttempts | Should -Be 2
+        $state.CancelCalls | Should -Be 0
+        $state.FirewallRules.Count | Should -Be 1
+        $state.GroupExists | Should -BeFalse
+        $state.SecretExists | Should -BeFalse
+    }
+    It 'uses the actual workflow conclusion after a transient completion lookup' {
+        $state.CompletionFailures=1
+        & $script:controller @script:parameters -Action Run -Target AzureSqlSqlAuth
+        $receipt = Get-ChildItem -LiteralPath $parameters.OutputDirectory -Recurse -Filter ephemeral-target.json |
+            Get-Content -Raw | ConvertFrom-Json
+        $receipt.status | Should -Be 'passed'
+        $state.SecretExists | Should -BeFalse
+    }
+    It 'does not retry a permanent permission failure or open ingress' {
+        $state.NetworkDelayed=$true
+        $state.StatusFailures=1
+        $state.StatusFailure='HTTP 403: Forbidden'
+        { & $script:controller @script:parameters -Action Run -Target AzureSqlSqlAuth } | Should -Throw '*GitHub read failed*403*'
+        $state.StatusReadAttempts | Should -Be 2
+        $state.FirewallRules.Count | Should -Be 0
+        $state.GroupExists | Should -BeFalse
+        $state.SecretExists | Should -BeFalse
+    }
+    It 'bounds repeated status failures and still removes credentials when workflow inspection is unavailable' {
+        $state.NetworkDelayed=$true
+        $state.StatusFailures=6
+        { & $script:controller @script:parameters -Action Run -Target AzureSqlSqlAuth } | Should -Throw '*GitHub read failed*'
+        $state.StatusReadAttempts | Should -Be 6
+        $state.FirewallRules.Count | Should -Be 0
+        $state.GroupExists | Should -BeFalse
+        $state.SecretExists | Should -BeFalse
         @(Get-ChildItem -LiteralPath $parameters.OutputDirectory -Recurse -Filter sql-parameters.json).Count | Should -Be 0
     }
     It 'rejects policy-imposed private-only Azure SQL access without enabling it or retaining credentials' {

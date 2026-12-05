@@ -26,6 +26,10 @@ Live bootstrap requires four simultaneous successful SQL connections within
 the existing five-minute readiness deadline, so a freshly provisioned target is
 ready for concurrency before the suites start. Readiness retries are logged;
 the actual smoke/full tests are not retried or weakened.
+The ephemeral controller retries transient read-only GitHub API failures up to
+three times and uses the actual workflow conclusion, not a watcher's exit code.
+Completion polling is bounded to 45 minutes; persistent API or permission errors
+fail explicitly. Secret/cloud cleanup still proceeds if workflow inspection fails.
 
 The [registered preview workflow](../.github/workflows/studio-private-preview.yml)
 has an engine-only mode. It uses actual `windows-11-arm` hardware, VS 2026,

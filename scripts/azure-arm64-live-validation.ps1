@@ -38,6 +38,36 @@ function Save-Receipt {
     $receipt | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $ReceiptPath -Encoding utf8
 }
 
+function Invoke-GitHubRead {
+    param([string[]]$Arguments)
+    for ($attempt = 1; $attempt -le 3; $attempt++) {
+        $out = & gh @Arguments 2>&1
+        if ($LASTEXITCODE -eq 0) { return $out }
+        $diagnostics = $out -join "`n"
+        if ($attempt -eq 3 -or $diagnostics -notmatch 'HTTP (429|5\d\d)|rate limit exceeded|connection reset|connection refused|timed out|TLS handshake timeout|temporary failure') {
+            throw "GitHub read failed: $diagnostics"
+        }
+        Write-Warning "Transient GitHub read failure ($attempt/3); retrying in ten seconds: $diagnostics"
+        Start-Sleep -Seconds 10
+    }
+}
+
+function Wait-RunnerCompletion {
+    $deadline = [DateTime]::UtcNow.AddMinutes(45)
+    $previousStatus = ''
+    do {
+        $out = Invoke-GitHubRead @('run','view',$receipt.github_run,'--repo',$repository,'--json','status,conclusion')
+        $state = ($out -join "`n") | ConvertFrom-Json
+        if ($state.status -eq 'completed') { return $state }
+        if ($state.status -notin 'queued','in_progress','waiting','pending','requested') {
+            throw 'GitHub returned an invalid runner status.'
+        }
+        if ($state.status -ne $previousStatus) { Write-Host "Runner status: $($state.status)"; $previousStatus = $state.status }
+        Start-Sleep -Seconds 30
+    } while ([DateTime]::UtcNow -lt $deadline)
+    throw 'Runner completion timed out; no live suite was accepted as passed.'
+}
+
 function Get-RunSecrets {
     $out = & gh secret list --repo $repository --json name
     if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect run-only GitHub secret ownership/cleanup.' }
@@ -167,8 +197,7 @@ function New-SqlServerFixture {
 function Open-RunnerIngress {
     $deadline = [DateTime]::UtcNow.AddMinutes(15)
     do {
-        $out = & gh api "repos/$repository/actions/runs/$($receipt.github_run)/artifacts"
-        if ($LASTEXITCODE -ne 0) { throw 'Runner network evidence lookup failed.' }
+        $out = Invoke-GitHubRead @('api',"repos/$repository/actions/runs/$($receipt.github_run)/artifacts")
         $artifacts = ($out -join "`n") | ConvertFrom-Json
         if ($artifacts.artifacts.name -contains 'arm64-runner-network') {
             $directory = Join-Path $runDirectory 'network'
@@ -205,8 +234,9 @@ function Open-RunnerIngress {
             Save-Receipt
             return
         }
-        $status = & gh run view $receipt.github_run --repo $repository --json status --jq '.status'
-        if ($LASTEXITCODE -ne 0 -or $status -eq 'completed') { throw 'Runner stopped before publishing network evidence.' }
+        $status = Invoke-GitHubRead @('run','view',$receipt.github_run,'--repo',$repository,'--json','status','--jq','.status')
+        if ($status -eq 'completed') { throw 'Runner stopped before publishing network evidence.' }
+        if ($status -notin 'queued','in_progress','waiting','pending','requested') { throw 'GitHub returned an invalid runner status.' }
         Start-Sleep -Seconds 10
     } while ([DateTime]::UtcNow -lt $deadline)
     throw 'Runner network evidence timed out; no broad SQL ingress was opened.'
@@ -264,16 +294,18 @@ function Remove-ValidationTarget {
         }
     }
     $secretError = $null
+    $workflowError = $null
     if ($receipt.target -in 'SqlServerVm','AzureSqlSqlAuth') {
         try {
             if ($receipt.github_run -and $receipt.status -ne 'passed') {
-                $status = & gh run view $receipt.github_run --repo $repository --json status --jq '.status'
-                if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect interrupted workflow status.' }
+                $status = Invoke-GitHubRead @('run','view',$receipt.github_run,'--repo',$repository,'--json','status','--jq','.status')
                 if ($status -ne 'completed') {
                     & gh run cancel $receipt.github_run --repo $repository
                     if ($LASTEXITCODE -ne 0) { throw 'Interrupted workflow cancellation failed.' }
                 }
             }
+        } catch { $workflowError = $_ }
+        try {
             if ((Get-RunSecrets).name -contains $receipt.secret_name) {
                 & gh secret delete $receipt.secret_name --repo $repository
                 if ($LASTEXITCODE -ne 0) { throw 'Run-only SQL secret deletion failed.' }
@@ -296,7 +328,9 @@ function Remove-ValidationTarget {
             '--assignee-object-id',$receipt.principal_id))
         if ($remaining.Count) { throw 'Identity role assignments remain after teardown.' }
     }
-    if ($secretError) { throw $secretError }
+    if ($workflowError -or $secretError) {
+        throw ((@($workflowError,$secretError) | Where-Object { $_ } | ForEach-Object { $_.Exception.Message }) -join '; ')
+    }
     $receipt.teardown = 'verified_deleted'
     $receipt.Remove('teardown_error') | Out-Null
     $receipt.deleted_at = [DateTime]::UtcNow.ToString('o')
@@ -438,16 +472,14 @@ try {
     Save-Receipt
     Write-Host "Live runner: https://github.com/$repository/actions/runs/$($receipt.github_run)"
     if ($Target -in 'SqlServerVm','AzureSqlSqlAuth') { Open-RunnerIngress }
-    & gh run watch $receipt.github_run --repo $repository --exit-status --interval 30
-    $watchExit = $LASTEXITCODE
+    $workflow = Wait-RunnerCompletion
     & gh run download $receipt.github_run --repo $repository --name native-arm64-validation --dir (Join-Path $runDirectory 'runner')
     if ($LASTEXITCODE -ne 0) { throw 'Runner evidence download failed.' }
-    $log = & gh run view $receipt.github_run --repo $repository --log
-    if ($LASTEXITCODE -ne 0) { throw 'Runner log download failed.' }
+    $log = Invoke-GitHubRead @('run','view',$receipt.github_run,'--repo',$repository,'--log')
     [IO.File]::WriteAllLines((Join-Path $runDirectory 'runner\runner.log'), [string[]]$log)
-    if ($watchExit -ne 0) { throw 'Native ARM64 live validation did not pass; inspect the retained runner log.' }
+    if ($workflow.conclusion -ne 'success') { throw 'Native ARM64 live validation did not pass; inspect the retained runner log.' }
     $result = Get-Content -LiteralPath (Join-Path $runDirectory 'runner\arm64-validation.json') -Raw | ConvertFrom-Json
-    if ($watchExit -ne 0 -or $result.status -ne 'passed' -or $result.live_status -ne 'passed_scale_excluded' -or
+    if ($result.status -ne 'passed' -or $result.live_status -ne 'passed_scale_excluded' -or
         $result.source_commit -ne $receipt.source_commit -or $result.process_architecture -ne 'Arm64' -or
         ($Target -in 'SqlServerVm','AzureSqlSqlAuth' -and $result.authentication -ne 'sql')) {
         throw 'Native ARM64 live validation did not pass on the requested source.'
