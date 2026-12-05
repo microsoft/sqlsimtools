@@ -116,14 +116,14 @@ print(json.dumps({"platform": sysconfig.get_platform(), "mssql_python": driver.v
         $ready = $false
         $deadline = [DateTime]::UtcNow.AddMinutes(5)
         do {
-            $probe = $secret | & $exe -S $Server -d $Database @engineAuth -Q 'SELECT 1' -l 10 -json
+            $probe = $secret | & $exe -S $Server -d $Database @engineAuth -Q 'SELECT 1' -n 4 -l 10 -json
             if ($LASTEXITCODE -eq 0) {
                 ($probe -join "`n") | ConvertFrom-Json | Out-Null
                 $ready = $true
                 break
             }
             $probe | Out-Host
-            Write-Host 'SQL readiness has not succeeded yet; retrying within the five-minute bootstrap deadline.'
+            Write-Host 'Four-connection SQL readiness has not succeeded yet; retrying within the five-minute bootstrap deadline.'
             Start-Sleep -Seconds 10
         } while ([DateTime]::UtcNow -lt $deadline)
         if (-not $ready) { throw 'Dedicated SQL target readiness timed out. No live suite was accepted as passed.' }

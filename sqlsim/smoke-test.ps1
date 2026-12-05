@@ -194,9 +194,7 @@ function Test-SqlSim {
     } else {
         Write-Host "  ✗ FAILED" -ForegroundColor Red
         Write-Host "    Exit Code: $exitCode" -ForegroundColor Gray
-        if ($output.Length -lt 500) {
-            Write-Host "    Output: $($output.Trim())" -ForegroundColor Gray
-        }
+        Write-Host "    Output: $($output.Trim())" -ForegroundColor Gray
         $script:testsFailed++
     }
     

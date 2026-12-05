@@ -274,6 +274,7 @@ The smoke test validates essential core functionality:
 Performance probes also select the configured database, rather than relying on
 the login's default database. Failed invocations and invalid performance JSON
 are reported explicitly; the scaling thresholds are unchanged.
+Other failed smoke checks retain their complete command output as well.
 
 **JSON Output Validation**: All tests that use `-json` validate the output is proper JSON using PowerShell's `ConvertFrom-Json`.
 

@@ -22,6 +22,11 @@ Run them from the repository root:
 
 ## Native Windows ARM64 validation
 
+Live bootstrap requires four simultaneous successful SQL connections within
+the existing five-minute readiness deadline, so a freshly provisioned target is
+ready for concurrency before the suites start. Readiness retries are logged;
+the actual smoke/full tests are not retried or weakened.
+
 The [registered preview workflow](../.github/workflows/studio-private-preview.yml)
 has an engine-only mode. It uses actual `windows-11-arm` hardware, VS 2026,
 native PowerShell/Python, and Microsoft's ARM64 ODBC Driver 18 installer:
