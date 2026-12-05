@@ -23,6 +23,9 @@
 
 .PARAMETER SkipBuild
     Skip the build step and use existing executable.
+.PARAMETER SqlsimExecutable
+    Explicit executable to test, for example an ARM64 build. Use -SkipBuild
+    when testing an existing executable.
 
 .PARAMETER Verbose
     Show sqlsim output for each test (0=quiet, 1=show output). Default: 0
@@ -48,10 +51,12 @@ param(
     [string]$Password = "",
     [int]$Verbose = 0,
     [string]$OutputFile = "",
-    [string]$PerfTag = ""
+    [string]$PerfTag = "",
+    [string]$SqlsimExecutable = ""
 )
 
 $ErrorActionPreference = "Continue"
+if ($SqlsimExecutable) { $SqlsimExecutable = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($SqlsimExecutable) }
 
 # Start transcript if output file requested
 if ($OutputFile) {
@@ -75,10 +80,10 @@ if (-not $SkipBuild) {
     Write-Host "Skipping build (using existing executable)`n" -ForegroundColor Yellow
 }
 
-$sqlsimPath = ".\build\x64\Release\sqlsim.exe"
+$sqlsimPath = if ($SqlsimExecutable) { $SqlsimExecutable } else { ".\build\x64\Release\sqlsim.exe" }
 
 # Verify sqlsim.exe exists
-if (-not (Test-Path $sqlsimPath)) {
+if (-not (Test-Path -LiteralPath $sqlsimPath -PathType Leaf)) {
     Write-Host "ERROR: sqlsim.exe not found at $sqlsimPath" -ForegroundColor Red
     Write-Host "Run build.ps1 first to build the project" -ForegroundColor Yellow
     exit 1

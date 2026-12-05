@@ -2,6 +2,11 @@ name: Studio Ubuntu and Windows ARM64 Private Preview
 
 on:
   workflow_dispatch:
+    inputs:
+      arm64_engines_only:
+        description: Run native ARM64 engine validation only (no Studio kit build)
+        type: boolean
+        default: false
   pull_request:
     branches: [main]
     paths:
@@ -26,6 +31,7 @@ permissions:
 
 jobs:
   build:
+    if: ${{ !inputs.arm64_engines_only }}
     name: Native build and extracted kit (${{ matrix.runtime }})
     strategy:
       fail-fast: false
@@ -129,6 +135,88 @@ jobs:
         with:
           name: studio-preview-input-${{ matrix.runtime }}
           path: ${{ runner.temp }}/preview-archives/
+          if-no-files-found: error
+
+  native-arm64-engines:
+    name: Native ARM64 engines / VS 2026
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.arm64_engines_only }}
+    runs-on: windows-11-arm
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.11'
+          architecture: arm64
+      - name: Verify native host and VS 2026
+        run: |
+          if ([Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne 'Arm64' -or
+              [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture -ne 'Arm64') {
+            throw 'Native ARM64 Windows and PowerShell are required.'
+          }
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $version = & $vswhere -latest -products '*' -property installationVersion
+          if ($LASTEXITCODE -ne 0 -or ([version]$version).Major -ne 18) {
+            throw 'This gate requires Visual Studio 2026.'
+          }
+          New-Item -ItemType Directory -Path "$env:RUNNER_TEMP\arm64-validation" -Force | Out-Null
+          @{
+            visual_studio = $version
+            cmake = (cmake --version)
+            runner_image = $env:ImageVersion
+          } | ConvertTo-Json | Set-Content "$env:RUNNER_TEMP\arm64-validation\build-environment.json"
+      - name: Install native ARM64 ODBC Driver 18
+        run: |
+          # The ARM64 installer must not coexist with the image's x64 Driver 18.
+          $products = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*' |
+            Where-Object DisplayName -eq 'Microsoft ODBC Driver 18 for SQL Server'
+          foreach ($product in $products) {
+            if ($product.PSChildName -notmatch '^\{[0-9A-Fa-f-]{36}\}$') { throw 'Unexpected ODBC uninstall product key.' }
+            $remove = Start-Process msiexec.exe -Wait -PassThru -ArgumentList @(
+              '/x', $product.PSChildName, '/qn', '/norestart')
+            if ($remove.ExitCode -notin 0,3010) { throw "Preinstalled ODBC removal failed: $($remove.ExitCode)" }
+          }
+          $installer = Join-Path $env:RUNNER_TEMP 'msodbcsql18-arm64.msi'
+          Invoke-WebRequest 'https://go.microsoft.com/fwlink/?linkid=2378647' -OutFile $installer
+          $signature = Get-AuthenticodeSignature -LiteralPath $installer
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'Microsoft Corporation') {
+            throw 'ODBC installer signature verification failed.'
+          }
+          $process = Start-Process msiexec.exe -Wait -PassThru -ArgumentList @(
+            '/i', "`"$installer`"", '/qn', '/norestart', 'IACCEPTMSODBCSQLLICENSETERMS=YES', 'ADDLOCAL=ALL')
+          if ($process.ExitCode -notin 0,3010) { throw "ARM64 ODBC installation failed: $($process.ExitCode)" }
+          Remove-Item -LiteralPath $installer
+      - name: Restore pinned native Python driver
+        working-directory: sqlpysim
+        run: |
+          python -c "import mssql_python; import importlib.metadata as m; assert m.version('mssql-python') == '1.19.0'"
+          if ($LASTEXITCODE -ne 0) {
+            python -m pip install --only-binary=:all: -r requirements.txt `
+              --report "$env:RUNNER_TEMP\arm64-validation\pip-install.json"
+            if ($LASTEXITCODE -ne 0) { throw 'Native Python driver restoration failed.' }
+          }
+          python -m pip check
+          if ($LASTEXITCODE -ne 0) { throw 'Python dependency validation failed.' }
+      - name: Fresh x64 and ARM64 source build
+        working-directory: sqlsim
+        run: |
+          ./check-prerequisites.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'Build prerequisites failed.' }
+          ./build.ps1 -Clean
+          if ($LASTEXITCODE -ne 0) { throw 'Fresh VS 2026 build failed.' }
+      - name: Execute native engines and regression checks
+        run: |
+          ./scripts/test-windows-arm64.ps1 -OutputDirectory "$env:RUNNER_TEMP\arm64-validation"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: native-arm64-validation
+          path: ${{ runner.temp }}/arm64-validation/
           if-no-files-found: error
 
   ubuntu-26:

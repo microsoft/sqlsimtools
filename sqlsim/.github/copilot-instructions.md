@@ -36,6 +36,16 @@ Use `-Architecture x64` or `-Architecture ARM64` to build only one architecture 
 
 **Note:** There is NO `build\Release\` folder - always use the architecture-specific paths.
 
+For native Windows ARM64 validation, use the engine-only dispatch mode of
+`.github/workflows/studio-private-preview.yml` and
+`scripts/test-windows-arm64.ps1`. A cross-build alone does not pass execution:
+the gate checks ARM64 hardware, process and PE/driver architectures, and the
+Python wheel before running tests. Pass `-SqlsimExecutable` explicitly to
+Windows smoke/full/replay suites; full must forward the same executable to
+smoke. Resolve explicit paths against the caller's PowerShell location before
+changing directory. Do not substitute the default x64 binary through emulation
+or claim offline checks validate live SQL/authentication.
+
 After a successful build, ask the user whether to run:
 - `.\full-test-suite.ps1 -SkipBuild` (comprehensive validation, ~15 seconds)
 - `.\publish.ps1` (create release package for distribution)

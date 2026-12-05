@@ -603,6 +603,27 @@ gh workflow run live-validation.yml --repo microsoft/sqlsimtools `
   -f suite=scale -f ref=1.1.0
 ```
 
+### Windows ARM64 engine execution gate (2026-12-05)
+
+- Fresh local `sqlsim/build.ps1 -Clean -Verbose` configuration and builds passed
+  for x64 and ARM64 with VS 2026. The historical `VCTargetsPath` failure did not
+  reproduce. This is a cross-build, not ARM64 execution evidence.
+- The registered Studio preview workflow now has an `arm64_engines_only=true`
+  dispatch mode. It clean-builds both architectures on `windows-11-arm` and
+  executes the native ARM64 engine checks without Studio/Ubuntu kit jobs.
+  Hardware/process, executable/ODBC PE, and Python wheel checks reject emulation.
+- Local executable-selector regressions passed 12/12 file-path checks and
+  replay offline 19/19. Selected x64 full/nested smoke passed 257/257 against
+  the existing local SQL Server fixture with scale explicitly excluded.
+  The x64 host refusal produced explicit failed JSON evidence.
+- Native runner execution is not yet recorded here. The offline dispatch does
+  not complete the live ARM64 SQL/authentication gate. No dedicated Azure SQL
+  validation target or GitHub OIDC/SQL identity/firewall configuration is
+  established; do not repurpose a discovered shared/demo database.
+- Commands, artifact semantics, and optional dedicated-target live mode:
+  [`BUILDING.md`](BUILDING.md) and
+  [`scripts/README.md`](scripts/README.md#native-windows-arm64-validation).
+
 Build it one platform at a time. Each step is done when it passes against
 `1.1.0` and the skill can start it by name.
 

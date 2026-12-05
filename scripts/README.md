@@ -16,7 +16,49 @@ Run them from the repository root:
 | `install-local.ps1` | Builds and safely installs selected tools into another workspace |
 | `set-welcome-discussion.ps1` | Configures the repository welcome discussion |
 | `sync-plugins.ps1` | Copies canonical public skills into generated plugin packages |
+| `test-windows-arm64.ps1` | Verifies native ARM64 engines and runs offline checks; optional dedicated-target live suites |
 | `validate-plugins.ps1` | Validates skills, plugin manifests, generated copies, and marketplaces |
+
+## Native Windows ARM64 validation
+
+The [registered preview workflow](../.github/workflows/studio-private-preview.yml)
+has an engine-only mode. It uses actual `windows-11-arm` hardware, VS 2026,
+native PowerShell/Python, and Microsoft's ARM64 ODBC Driver 18 installer:
+
+```powershell
+gh workflow run studio-private-preview.yml --repo microsoft/sqlsimtools `
+  --ref 1.1.0 -f arm64_engines_only=true
+```
+
+It builds both architectures from clean directories and executes the ARM64
+parser/storage (including spool-failure and large-capture), replay CLI, file-path,
+and Python unit checks. PE headers and the Python wheel/platform are checked
+before execution to reject x64-emulation false passes. The artifact
+`native-arm64-validation` contains JSON evidence, environment metadata, and
+the dependency receipt. Job logs contain the detailed offline test output.
+Neither this mode nor a successful local cross-build validates live SQL/auth.
+
+On a native Windows ARM64 computer with dependencies installed and source built,
+run the same checks from the repository root:
+
+```powershell
+.\scripts\test-windows-arm64.ps1 -OutputDirectory .\arm64-evidence
+
+# Only against a dedicated, authorized remote test database:
+$token = az account get-access-token --resource https://database.windows.net --query accessToken -o tsv
+.\scripts\test-windows-arm64.ps1 -OutputDirectory .\arm64-live-evidence `
+  -Live -Server myserver.database.windows.net -Database validation -UseToken $token
+```
+
+Run these inside PowerShell; do not put tokens/passwords in a child PowerShell
+process's command line. `-Username` and `-Password` variables are an alternative
+to `-UseToken`, not an additional authentication mode. Secrets reach the engines
+on stdin through the existing suite launchers. Live mode runs native full
+(including smoke), Python smoke, and Python full; native 1024-connection scale
+cases are explicitly excluded. The evidence distinguishes offline success from
+live success with scale excluded. Do not run full suites on shared/demo databases.
+No GitHub Azure identity, database, or firewall is provisioned by this workflow;
+runner-based live coverage still requires a dedicated target and OIDC setup.
 
 ## On-demand Azure validation VM
 

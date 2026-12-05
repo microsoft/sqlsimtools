@@ -9,6 +9,8 @@
     security validations, cursor state, T-SQL features, output formats, workload, and replay.
 .PARAMETER SkipBuild
     Skip the build step and use existing executable
+.PARAMETER SqlsimExecutable
+    Explicit executable to test, also passed to the nested smoke suite.
 .PARAMETER Verbose
     Verbosity level for test output:
     0 (default) - Show test command being executed
@@ -67,10 +69,12 @@ param(
     [switch]$SkipScale,
     [switch]$TestReadReplica,
     [int]$LoginTimeout = 60,
-    [string]$PerfTag = ""
+    [string]$PerfTag = "",
+    [string]$SqlsimExecutable = ""
 )
 
 $ErrorActionPreference = "Stop"
+if ($SqlsimExecutable) { $SqlsimExecutable = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($SqlsimExecutable) }
 
 # Ensure we're in the script directory for relative paths
 Push-Location $PSScriptRoot
@@ -346,10 +350,10 @@ if (-not $SkipBuild) {
     Write-Host "Skipping build (using existing executable)`n" -ForegroundColor Yellow
 }
 
-$exe = if ($IsWindows -or $null -eq $IsWindows) { ".\build\x64\Release\sqlsim.exe" } else { "./build/linux-x64/sqlsim" }
+$exe = if ($SqlsimExecutable) { $SqlsimExecutable } elseif ($IsWindows -or $null -eq $IsWindows) { ".\build\x64\Release\sqlsim.exe" } else { "./build/linux-x64/sqlsim" }
 
 # Verify executable exists
-if (-not (Test-Path $exe)) {
+if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {
     Write-Host "ERROR: Executable not found at $exe" -ForegroundColor Red
     exit 1
 }
@@ -382,6 +386,7 @@ $smokeParams = @{
     Server    = $Server
     Database  = $Database
     Verbose   = $Verbose
+    SqlsimExecutable = $exe
 }
 if ($UseToken) { $smokeParams.UseToken = $UseToken }
 if ($Username) { $smokeParams.Username = $Username }

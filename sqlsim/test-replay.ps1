@@ -26,6 +26,8 @@
 
 .PARAMETER SkipOnline
     Skip online tests that require a SQL Server connection.
+.PARAMETER SqlsimExecutable
+    Explicit executable to test instead of the default Windows x64 build.
 
 .EXAMPLE
     .\test-replay.ps1
@@ -39,15 +41,17 @@ param(
     [string]$UseToken = "",
     [string]$Username = "",
     [string]$Password = "",
-    [switch]$SkipOnline
+    [switch]$SkipOnline,
+    [string]$SqlsimExecutable = ""
 )
 
 $ErrorActionPreference = "Continue"
+if ($SqlsimExecutable) { $SqlsimExecutable = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($SqlsimExecutable) }
 
 Push-Location $PSScriptRoot
 
-$exe = ".\build\x64\Release\sqlsim.exe"
-if (-not (Test-Path $exe)) {
+$exe = if ($SqlsimExecutable) { $SqlsimExecutable } else { ".\build\x64\Release\sqlsim.exe" }
+if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {
     Write-Host "ERROR: sqlsim.exe not found at $exe" -ForegroundColor Red
     Write-Host "Run build.ps1 first" -ForegroundColor Yellow
     Pop-Location

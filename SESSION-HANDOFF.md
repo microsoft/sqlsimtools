@@ -69,6 +69,24 @@ Do not commit to `main`.
   coverage, real-Mac feedback, support docs, version stamping, and RC validation
   remain pending. No release, tag, merge, or runner registration was performed.
 
+## Native Windows ARM64 validation (2026-12-05)
+
+- Fresh local VS 2026 clean x64 and ARM64 builds passed; the historical
+  `VCTargetsPath` problem did not reproduce. Local builds are cross-compilation,
+  not proof of native ARM64 execution.
+- The registered `studio-private-preview.yml` workflow has an
+  `arm64_engines_only=true` mode. It uses `windows-11-arm`, installs/verifies
+  native ODBC/Python, builds clean, and executes engine offline regression
+  checks via [`scripts/test-windows-arm64.ps1`](scripts/test-windows-arm64.ps1).
+- Windows smoke/full/replay now take `-SqlsimExecutable`; full forwards it to
+  smoke. Caller-relative paths with spaces/brackets are execution-tested.
+  Local checks: file paths/selectors 12/12, offline replay 19/19, full/nested
+  smoke 257/257 against the existing local SQL fixture with scale excluded.
+- Native runner result is pending. Live SQL/auth remains blocked on a
+  dedicated approved target and runner identity/firewall setup. Repository
+  secrets/variables were empty; no Azure resource was mutated for this task.
+  Real-Mac feedback remains pending. No tag or release was requested.
+
 ## Larger native replay enhancement for upcoming 1.1.0 (2026-12-05)
 
 The user accepted #51 for 1.1.0 as an enhancement to documented v1.0.0 limits.

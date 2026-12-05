@@ -156,6 +156,28 @@ platform plan and promotion gates.
 
 ### Studio Ubuntu x64 and Windows ARM64 Private Preview kits
 
+For the **native Windows ARM64 engine gate** without building Studio kits:
+
+```powershell
+gh workflow run studio-private-preview.yml --repo microsoft/sqlsimtools `
+  --ref 1.1.0 -f arm64_engines_only=true
+```
+
+This requires VS 2026 on `windows-11-arm`, performs clean x64 and ARM64 builds,
+checks native ARM64 PowerShell, executable and ODBC DLL architectures, and
+executes replay parser/storage/large-capture checks, offline replay/file-path
+checks, and native Python 3.11 / `mssql-python==1.19.0` unit tests.
+The `native-arm64-validation` artifact records the tested commit, environment,
+driver versions, completed checks, and explicit live-test status.
+This mode is offline: it does **not** pass the SQL connectivity/authentication
+release gate. Live ARM64 clients need a dedicated remote SQL target; see
+[`scripts/test-windows-arm64.ps1`](scripts/test-windows-arm64.ps1) usage in
+[`scripts/README.md`](scripts/README.md#native-windows-arm64-validation).
+The PowerShell smoke/full/replay suites accept `-SqlsimExecutable`; the full
+suite forwards it to smoke. Explicit relative paths are caller-relative,
+including paths containing spaces or literal brackets. Use `-SkipBuild` after
+building; Windows smoke/full defaults remain x64.
+
 The [Studio preview workflow](.github/workflows/studio-private-preview.yml)
 builds with the existing sqlsim and Studio scripts on Ubuntu 24.04 x64 and a
 native Windows 11 ARM64 runner. Both use native Python 3.11 and the pinned
