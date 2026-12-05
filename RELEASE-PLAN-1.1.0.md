@@ -670,8 +670,10 @@ gh workflow run live-validation.yml --repo microsoft/sqlsimtools `
   Unrelated retained Azure VM/disk/IP/Blob resources were not touched.
 - **Next prerequisite:** a tenant administrator must review the blocked
   workload-identity sign-in and approve a permitted identity/policy configuration
-  before rerunning. Do not bypass Conditional Access, weaken repository OIDC,
-  or switch to SQL passwords/client secrets/stored access tokens.
+  before rerunning this Entra-only mode. Do not bypass Conditional Access,
+  weaken repository OIDC, or change that target to SQL passwords/client
+  secrets/stored access tokens. Separately authorized disposable SQL-auth
+  fixtures below are independent coverage, not a repair of this Entra gate.
 - Controller lifecycle/security regressions: **12/12**; error-level script lint
   and workflow YAML checks passed. Usage, recovery, cost, and tenant-policy
   requirements are in [`scripts/README.md`](scripts/README.md#ephemeral-arm64-live-sql--oidc).
@@ -711,6 +713,85 @@ gh workflow run live-validation.yml --repo microsoft/sqlsimtools `
   Access. macOS feedback, support documentation, version stamping and RC gates
   remain separate. Usage/cost/recovery:
   [`scripts/README.md`](scripts/README.md#disposable-windows-arm64-sql-authentication).
+
+### Windows ARM64 disposable Azure SQL SQL-auth validation (2026-12-05)
+
+- `be1ad83` added a fresh managed Azure SQL SQL-auth target, independently
+  checked for permitted public access, TLS 1.2 and SQL authentication. Local
+  Azure CLI provisioning uses a private `secureString` parameter file;
+  the runner uses a run-only secret, exact IPv4 firewall and Proxy TCP 1433.
+  No runner Azure sign-in, existing target, or organizational policy is changed.
+- [First PaaS run](https://github.com/microsoft/sqlsimtools/actions/runs/47559331959)
+  successfully connected from native Windows ARM64. Native smoke reported
+  44 passed / two failed / two capability skips: an explicit connection test
+  hardcoded localhost/Windows authentication, and thread-scaling failed with
+  diagnostics hidden. The performance helper also omitted the selected
+  database. `8b8289d` fixes target/database routing in both suite counterparts
+  and reports invocation/JSON failures without changing performance thresholds.
+- [Corrected-target run](https://github.com/microsoft/sqlsimtools/actions/runs/47561722448)
+  passed the formerly incorrect explicit connection test but hit the 35-minute
+  job deadline while executing the three-thread output test. Full suites did
+  not finish; the cancelled runner artifact still says `status=running`,
+  `live_status=pending`, which must not be interpreted as a passing result.
+- Inspection found a native connection-startup lost-notification race:
+  completion changed the condition-variable predicate outside its mutex,
+  and a failed final normal connection did not notify waiting peers.
+  `4aa5790` shares a mutex-protected barrier across normal/replay workers and
+  releases waiters after failed connections, cancellation and startup errors.
+  Offline checks cover 500 concurrent startup races, a failed final connection,
+  and cancellation. Both VS 2026 architectures build; unchanged local
+  full/nested smoke passes **257/257**, with scale excluded, and local P2
+  passes its unchanged 2.0x floor at 2.37x.
+- Both completed PaaS attempts deleted their complete dedicated groups,
+  server/database/firewall, run-only secrets and private parameter files.
+  Independent Azure/resource/secret/file absence checks passed.
+  Controller lifecycle checks: **25/25**; target/file-path regressions:
+  **14/14**.
+- [Barrier-fixed run](https://github.com/microsoft/sqlsimtools/actions/runs/47566503595)
+  on `4aa5790` passed native startup race/failure/cancellation checks and P2
+  at **3.98x** (n=1 141.593 s; n=4 142.281 s). The three-thread case now
+  terminated instead of hanging, but reported one remote TCP reset
+  (**08S01**, communication link failure). Smoke: 45 passed / one failed /
+  two capability skips; full and Python live suites did not proceed.
+  Its target, run secret and private parameters were independently verified
+  deleted. `9c98992` retains all failed smoke output and requires four
+  simultaneous successful connections during the existing five-minute
+  bootstrap window. Actual tests and thresholds are not retried or weakened;
+  a fresh full-suite attempt was dispatched.
+- [Readiness attempt](https://github.com/microsoft/sqlsimtools/actions/runs/47568345381)
+  was cancelled by the controller after a GitHub status lookup returned
+  HTTP 502 before publishing runner network evidence. No live-suite result
+  exists for that attempt; target and credential deletion was independently
+  verified. `de69ae3` adds three-attempt retries for transient read-only
+  GitHub failures, bounded completion polling using the actual conclusion,
+  and independent secret cleanup even if workflow inspection fails.
+  Permanent permission failures still fail closed, with no broad ingress.
+  Controller regressions now pass **29/29**.
+- [Latest corrected run](https://github.com/microsoft/sqlsimtools/actions/runs/47569682032)
+  on `de69ae37883e5ea55e2125d85f07af3bdb545f35` completed with **failure**,
+  not a monitoring failure. Native ARM64 architecture/driver proof,
+  startup race/failure/cancellation checks, replay parser/storage checks,
+  replay CLI **19/19**, file paths/target routing **14/14**, and native Python
+  unit **31/31** passed. ODBC was 18.7.1.1; Python 3.11.9 used the published
+  `mssql-python==1.19.0` ARM64 wheel.
+- Four-connection bootstrap recovered from one logged 08S01 connection reset.
+  The previously hanging three-thread output case then passed, as did the
+  unchanged P2 floor at **3.68x** (n=1 153.379 s; n=4 166.880 s).
+  Native smoke finished **45 passed / one failed / two capability skips**:
+  the basic workload-file case encountered another 08S01 remote TCP reset.
+  The same workload with query statistics passed next. This is intermittent
+  SQL/network connection failure, not proven CPU/capacity exhaustion or passing
+  full validation. Native full stopped after smoke; Python live smoke/full
+  did not run. The failed artifact's `live_status=pending` is not acceptance.
+- **Teardown verified:** all five PaaS attempts' dedicated resource groups,
+  resources, run-only GitHub SQL secrets and private parameter files are absent,
+  independently checked after the final run. Unrelated retained Azure resources
+  were untouched; no permanent runner, release, tag, PR or merge was created.
+- **Remaining blocker:** diagnose the intermittent hosted-runner/Azure SQL TCP
+  resets with focused transport/server evidence before another full live run.
+  Do not retry failing tests, waive thresholds or infer a capacity cause.
+  Entra/OIDC approval, real-Mac feedback, support documentation, version
+  stamping and RC validation remain separate.
 
 Build it one platform at a time. Each step is done when it passes against
 `1.1.0` and the skill can start it by name.

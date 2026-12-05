@@ -92,7 +92,7 @@ Do not commit to `main`.
   JSON evidence and full logs were downloaded; live status is explicitly
   `not_requested`. Detailed receipts are in
   [RELEASE-PLAN-1.1.0.md](RELEASE-PLAN-1.1.0.md#windows-arm64-engine-execution-gate-2026-12-05).
-- Live SQL/auth remains blocked by tenant **Conditional Access (AADSTS53003)**,
+- The Entra/OIDC live path remains blocked by tenant **Conditional Access (AADSTS53003)**,
   not missing workflow plumbing. Authorized ephemeral Entra-only Azure SQL
   targets/managed identities were created and completely deleted after both
   attempts; independent resource/RBAC absence checks passed.
@@ -105,7 +105,9 @@ Do not commit to `main`.
 - A tenant administrator must review the blocked workload-identity sign-in
   and approve a permitted identity/policy configuration before retrying
   [`scripts/azure-arm64-live-validation.ps1`](scripts/azure-arm64-live-validation.ps1).
-  Do not bypass Conditional Access or substitute SQL passwords/stored tokens.
+  Do not bypass Conditional Access or change that Entra-only target to accept
+  SQL passwords/stored tokens. Separately authorized disposable SQL-auth
+  fixtures are independent coverage, not a repair of this Entra gate.
   Controller regressions: 12/12. Receipts/logs are retained privately; detailed
   evidence is in
   [RELEASE-PLAN-1.1.0.md](RELEASE-PLAN-1.1.0.md#ephemeral-arm64-azure-sql--oidc-attempt-2026-12-05).
@@ -135,6 +137,57 @@ Do not commit to `main`.
   Details and remaining gate status are in
   [RELEASE-PLAN-1.1.0.md](RELEASE-PLAN-1.1.0.md#windows-arm64-disposable-sql-auth-fixture-attempt-2026-12-05).
   No tag/release was created. Windows ARM64 live SQL coverage is still open.
+
+## Windows ARM64 managed Azure SQL SQL authentication (2026-12-05)
+
+- A separately authorized, fresh Azure SQL SQL-auth target is permitted in the
+  subscription. This resolves target connectivity without changing the blocked
+  Entra-only identity or the VM's managed network rules.
+- [First run](https://github.com/microsoft/sqlsimtools/actions/runs/47559331959)
+  connected successfully; native smoke exposed hardcoded localhost/auth and
+  missing performance-database routing. `8b8289d` fixes both counterparts and
+  surfaces failed invocation/JSON diagnostics; offline target checks are 14/14.
+- [Second run](https://github.com/microsoft/sqlsimtools/actions/runs/47561722448)
+  passed the explicit remote-target check but timed out at three-thread output.
+  `4aa5790` fixes the native startup barrier's lost notifications and failed
+  final-connection wakeup, including cancellation/replay paths. Its offline
+  race/failure/cancellation checks pass, both architectures build, and local
+  full/nested smoke remains 257/257 with scale excluded.
+- [Barrier-fixed run](https://github.com/microsoft/sqlsimtools/actions/runs/47566503595)
+  passed the native synchronization checks and unchanged P2 floor at 3.98x.
+  The three-thread case no longer hung but reported one remote TCP reset
+  (08S01); smoke was 45 passed / one failed / two skips, so full/Python live
+  suites did not proceed. `9c98992` adds bounded four-connection fixture
+  readiness and complete failed smoke output, without retrying actual tests.
+- Completed attempts' dedicated targets/resources, run secrets and private
+  files were independently verified absent.
+- [Readiness attempt](https://github.com/microsoft/sqlsimtools/actions/runs/47568345381)
+  was interrupted before network evidence by GitHub HTTP 502; it was cancelled
+  and its target/credentials independently verified deleted. `de69ae3` adds
+  bounded read-only API retries and actual-conclusion polling, without retrying
+  tests; cleanup still removes secrets/cloud resources if status inspection
+  fails. Lifecycle/retry checks now pass 29/29.
+  [Latest run 47569682032](https://github.com/microsoft/sqlsimtools/actions/runs/47569682032)
+  on `de69ae3` completed with failure, not a watcher error. All native offline
+  checks passed, including the startup barrier, replay 19/19, file paths/target
+  routing 14/14 and Python unit 31/31. Four-connection readiness recovered from
+  one TCP reset; the previously hanging three-thread case passed, and unchanged
+  P2 passed at 3.68x.
+- Native smoke finished **45 passed / one failed / two skips**. The basic
+  workload-file case hit another **08S01 remote TCP reset**; the same workload
+  with query statistics then passed. Native full stopped after smoke; Python
+  live smoke/full did not run. No passing full-suite result is claimed.
+- All five PaaS attempts' dedicated groups/resources, run-only SQL secrets and
+  private parameter files were independently verified absent after the last
+  run. Unrelated retained resources were untouched. There is no active fixture
+  or permanent runner.
+- **Next:** focused SQL/network transport diagnosis of intermittent connection
+  resets, rather than another blind full rerun or test/threshold relaxation.
+  Entra/OIDC approval and real-Mac feedback remain separate gates; support docs,
+  version stamping and RC validation are still open. No release/tag/PR/merge
+  was requested or created.
+  Details:
+  [RELEASE-PLAN-1.1.0.md](RELEASE-PLAN-1.1.0.md#windows-arm64-disposable-azure-sql-sql-auth-validation-2026-12-05).
 
 ## Larger native replay enhancement for upcoming 1.1.0 (2026-12-05)
 
