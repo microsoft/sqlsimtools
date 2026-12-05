@@ -53,7 +53,8 @@ BeforeAll {
         switch ($a[0..1] -join ' ') {
             'api repos/microsoft/sqlsimtools/commits/1.1.0' { 'a' * 40 }
             'api repos/microsoft/sqlsimtools/actions/oidc/customization/sub' {
-                @{use_default=$true;use_immutable_subject=$true;sub_claim_prefix='repo:microsoft@123/sqlsimtools@456'} | ConvertTo-Json -Compress
+                if ($s.OidcUnavailable) { $global:LASTEXITCODE = 1; return }
+                @{use_default=(!$s.CustomOidc);use_immutable_subject=$true;sub_claim_prefix='repo:microsoft@123/sqlsimtools@456'} | ConvertTo-Json -Compress
             }
             'workflow run' { 'https://github.com/microsoft/sqlsimtools/actions/runs/123' }
             'run watch' { if ($s.TestFails) { $global:LASTEXITCODE = 1 } }
@@ -75,6 +76,7 @@ Describe 'Ephemeral ARM64 SQL lifecycle' {
             Calls=[Collections.Generic.List[object]]::new();Roles=[Collections.Generic.List[object]]::new()
             GroupExists=$false;GroupName='';RunId='';Scope='';Purpose='sqlsimtools-arm64-ephemeral'
             ProvisionFails=$false;TestFails=$false;DeleteFails=$false;ForeignResource=$false
+            OidcUnavailable=$false;CustomOidc=$false
         }
         $script:state = $global:SqlsimArmAzureState
         $script:parameters = @{OutputDirectory=(Join-Path $TestDrive ([guid]::NewGuid().ToString('N')))}
@@ -107,6 +109,16 @@ Describe 'Ephemeral ARM64 SQL lifecycle' {
         { & $script:controller @script:parameters -Action Run } | Should -Throw '*Azure CLI failed*'
         $state.GroupExists | Should -BeFalse
         $state.Roles.Count | Should -Be 0
+    }
+    It 'refuses provisioning when repository OIDC settings cannot be read' {
+        $state.OidcUnavailable = $true
+        { & $script:controller @script:parameters -Action Run } | Should -Throw '*Cannot read repository OIDC*'
+        @($state.Calls | Where-Object { $_ -contains 'create' }).Count | Should -Be 0
+    }
+    It 'refuses speculative trust for a custom repository OIDC template' {
+        $state.CustomOidc = $true
+        { & $script:controller @script:parameters -Action Run } | Should -Throw '*Unsupported repository OIDC*'
+        @($state.Calls | Where-Object { $_ -contains 'create' }).Count | Should -Be 0
     }
     It 'tears down after a failing runner without accepting its success-shaped artifact' {
         $state.TestFails = $true

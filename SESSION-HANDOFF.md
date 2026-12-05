@@ -92,9 +92,23 @@ Do not commit to `main`.
   JSON evidence and full logs were downloaded; live status is explicitly
   `not_requested`. Detailed receipts are in
   [RELEASE-PLAN-1.1.0.md](RELEASE-PLAN-1.1.0.md#windows-arm64-engine-execution-gate-2026-12-05).
-- Live SQL/auth remains blocked on a
-  dedicated approved target and runner identity/firewall setup. Repository
-  secrets/variables were empty; no Azure resource was mutated for this task.
+- Live SQL/auth remains blocked by tenant **Conditional Access (AADSTS53003)**,
+  not missing workflow plumbing. Authorized ephemeral Entra-only Azure SQL
+  targets/managed identities were created and completely deleted after both
+  attempts; independent resource/RBAC absence checks passed.
+  [Latest attempt](https://github.com/microsoft/sqlsimtools/actions/runs/47549616002)
+  on `95e6c0f` clean-built both architectures, but token issuance failed before
+  any SQL suite or runner firewall creation. No SQL passwords, client secrets,
+  GitHub secrets/variables, or permanent runner were created. The first
+  immutable-subject mismatch was fixed using GitHub's OIDC subject-prefix API,
+  without weakening repository security settings.
+- A tenant administrator must review the blocked workload-identity sign-in
+  and approve a permitted identity/policy configuration before retrying
+  [`scripts/azure-arm64-live-validation.ps1`](scripts/azure-arm64-live-validation.ps1).
+  Do not bypass Conditional Access or substitute SQL passwords/stored tokens.
+  Controller regressions: 12/12. Receipts/logs are retained privately; detailed
+  evidence is in
+  [RELEASE-PLAN-1.1.0.md](RELEASE-PLAN-1.1.0.md#ephemeral-arm64-azure-sql--oidc-attempt-2026-12-05).
   Real-Mac feedback remains pending. No tag or release was requested.
 
 ## Larger native replay enhancement for upcoming 1.1.0 (2026-12-05)

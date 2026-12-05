@@ -638,12 +638,43 @@ gh workflow run live-validation.yml --repo microsoft/sqlsimtools `
   `native-arm64-validation` artifact's JSON verifies source, architectures,
   all five completed check groups, `status=passed`, and
   `live_status=not_requested`; full runner logs were also retained locally.
-- This does not complete the live ARM64 SQL/authentication gate. No dedicated Azure SQL
-  validation target or GitHub OIDC/SQL identity/firewall configuration is
-  established; do not repurpose a discovered shared/demo database.
+- This does not complete the live ARM64 SQL/authentication gate. The ephemeral
+  Azure SQL/OIDC attempt below is blocked by tenant Conditional Access;
+  do not repurpose a discovered shared/demo database.
 - Commands, artifact semantics, and optional dedicated-target live mode:
   [`BUILDING.md`](BUILDING.md) and
   [`scripts/README.md`](scripts/README.md#native-windows-arm64-validation).
+
+### Ephemeral ARM64 Azure SQL / OIDC attempt (2026-12-05)
+
+- With user authorization, the new controller provisioned dedicated Entra-only
+  Azure SQL serverless targets and temporary managed identities, branch-bound
+  GitHub OIDC federation, and narrowly scoped RBAC. No SQL password, client
+  secret, GitHub secret/variable, or permanent runner was created.
+- [First attempt](https://github.com/microsoft/sqlsimtools/actions/runs/47548323077)
+  on `8525354` failed OIDC matching because this repository uses immutable
+  owner/repository IDs in its subject. `95e6c0f` reads GitHub's authoritative
+  `sub_claim_prefix`, preserves repository security settings, and skips
+  firewall cleanup when Azure login never succeeded.
+- [Corrected attempt](https://github.com/microsoft/sqlsimtools/actions/runs/47549616002)
+  on `95e6c0f` clean-built x64/ARM64 with VS 2026, then Azure token issuance
+  failed with **AADSTS53003 (Conditional Access)**. The immutable subject
+  mismatch was resolved; tenant policy now blocks the federated identity.
+  No live SQL suite ran, no runner firewall was created, and this is not
+  passing ARM64 SQL/auth coverage. The earlier offline ARM64 gate remains passed.
+- Both attempts completed guarded teardown with
+  `teardown=verified_deleted`. Independent Azure queries confirmed each
+  target/identity absent and zero remaining identity RBAC assignments; the
+  corrected attempt's dedicated group was also independently confirmed absent.
+  Receipts and full logs remain in private session evidence, not source control.
+  Unrelated retained Azure VM/disk/IP/Blob resources were not touched.
+- **Next prerequisite:** a tenant administrator must review the blocked
+  workload-identity sign-in and approve a permitted identity/policy configuration
+  before rerunning. Do not bypass Conditional Access, weaken repository OIDC,
+  or switch to SQL passwords/client secrets/stored access tokens.
+- Controller lifecycle/security regressions: **12/12**; error-level script lint
+  and workflow YAML checks passed. Usage, recovery, cost, and tenant-policy
+  requirements are in [`scripts/README.md`](scripts/README.md#ephemeral-arm64-live-sql--oidc).
 
 Build it one platform at a time. Each step is done when it passes against
 `1.1.0` and the skill can start it by name.

@@ -86,6 +86,12 @@ of Entra-only provisioning; SQL authentication is never enabled or used.
 The federation subject prefix is read from GitHub's repository OIDC API, including
 immutable owner/repository IDs when enabled. Do not replace it with a legacy
 name-only subject or weaken the repository's OIDC settings.
+The tenant must permit this federated workload identity to obtain tokens from
+the hosted runner. `AADSTS53003` means Conditional Access denied token issuance:
+retain the runner log for a tenant administrator to review the blocked sign-in,
+and retry only after an approved identity/policy configuration is available.
+Do not bypass the policy, enable SQL authentication, or substitute stored tokens
+or client secrets. The controller still deletes the temporary target on failure.
 
 The default target is East US 2, General Purpose Gen5 serverless, 0.5-2 vCores,
 32-GiB storage, LRS backup, and 15-minute auto-pause. It is **billable**, including
