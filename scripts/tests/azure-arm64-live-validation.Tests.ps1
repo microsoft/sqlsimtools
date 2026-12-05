@@ -25,6 +25,7 @@ BeforeAll {
             'resource list' {
                 $value = @()
                 if ($s.ForeignResource) { $value = @(@{id="$($s.Scope)/providers/Microsoft.Storage/storageAccounts/foreign"}) }
+                if ($s.PolicyNsg) { $value = @(@{id="$($s.Scope)/providers/Microsoft.Network/networkSecurityGroups/managed-fixture-subnet"}) }
             }
             'identity create' { $value = @{clientId='33333333-3333-3333-3333-333333333333';principalId='44444444-4444-4444-4444-444444444444'} }
             'vm list-skus' { $value = @(@{name='Standard_D16s_v5';resourceType='virtualMachines';family='standardDSv5Family';restrictions=@()}) }
@@ -32,7 +33,19 @@ BeforeAll {
             'vm image' { $value = @{name='24.04.20261201'} }
             'vm create' { if ($s.ProvisionFails) { $global:LASTEXITCODE = 7 } }
             'vm run-command' { $value = @{value=@(@{message='SQL Server 2025; SQLSIM_FIXTURE_READY'})} }
-            'network nsg' { }
+            'network nsg' {
+                if ($a[2] -eq 'list') {
+                    $value = @()
+                    if ($s.PolicyNsg) {
+                        $subnet = if ($s.SharedPolicyNsg) { "$($s.Scope)/providers/Microsoft.Network/virtualNetworks/unrelated/subnets/default" } else {
+                            "$($s.Scope)/providers/Microsoft.Network/virtualNetworks/sqlsim-arm64-$($s.RunId)-vnet/subnets/default"
+                        }
+                        $rules = if ($s.DenySql) { @(@{access='Deny';direction='Inbound';protocol='*';priority=105;destinationPortRange='1433'}) } else { @() }
+                        $value = @(@{id="$($s.Scope)/providers/Microsoft.Network/networkSecurityGroups/managed-fixture-subnet";
+                            subnets=@(@{id=$subnet});networkInterfaces=@();securityRules=$rules})
+                    }
+                }
+            }
             'network vnet' { }
             'network nic' { }
             'network public-ip' { $value = @{publicIp=@{ipAddress='203.0.113.5'}} }
@@ -76,7 +89,10 @@ BeforeAll {
                 ConvertTo-Json -InputObject $secrets -Compress
             }
             'workflow run' { 'https://github.com/microsoft/sqlsimtools/actions/runs/123' }
-            'run watch' { if ($s.TestFails) { $global:LASTEXITCODE = 1 } }
+            'run watch' {
+                if ($s.TestFails) { $global:LASTEXITCODE = 1 }
+                if ($s.PolicyNsgAfterWatch) { $s.PolicyNsg=$true }
+            }
             'run view' { if ($a -contains '--json') { 'completed' } else { 'sanitized runner log' } }
             'run download' {
                 $directory = $a[[array]::IndexOf($a,'--dir')+1]
@@ -109,6 +125,7 @@ Describe 'Ephemeral ARM64 SQL lifecycle' {
             ProvisionFails=$false;TestFails=$false;DeleteFails=$false;ForeignResource=$false
             OidcUnavailable=$false;CustomOidc=$false
             SecretName='';SecretExists=$false;SecretDeleteFails=$false;BadNetwork=$false
+            PolicyNsg=$false;SharedPolicyNsg=$false;DenySql=$false;PolicyNsgAfterWatch=$false
         }
         $script:state = $global:SqlsimArmAzureState
         $script:parameters = @{OutputDirectory=(Join-Path $TestDrive ([guid]::NewGuid().ToString('N')))}
@@ -171,8 +188,35 @@ Describe 'Ephemeral ARM64 SQL lifecycle' {
         $rule = @($state.Calls | Where-Object { $_[0] -eq 'network' -and $_ -contains 'rule' })[0]
         $rule[[array]::IndexOf($rule,'--source-address-prefixes')+1] | Should -Be '203.0.113.4/32'
         $rule[[array]::IndexOf($rule,'--destination-port-ranges')+1] | Should -Be '1433'
+        $rule[[array]::IndexOf($rule,'--priority')+1] | Should -Be '1000'
         @(Get-ChildItem -LiteralPath $parameters.OutputDirectory -Recurse |
             Where-Object { $_.Name -in 'vm-init.sh','vm-key','vm-key.pub' }).Count | Should -Be 0
+    }
+    It 'includes a generated NSG attached only to the owned fixture subnet in teardown' {
+        $state.PolicyNsgAfterWatch = $true
+        & $script:controller @script:parameters -Action Run -Target SqlServerVm
+        $state.GroupExists | Should -BeFalse
+        $state.SecretExists | Should -BeFalse
+    }
+    It 'does not alter an existing subnet security group to make public SQL reachable' {
+        $state.PolicyNsg = $true
+        { & $script:controller @script:parameters -Action Run -Target SqlServerVm } | Should -Throw '*subnet security group requires an approved*'
+        $state.GroupExists | Should -BeFalse
+        $state.SecretExists | Should -BeFalse
+    }
+    It 'refuses deletion of an NSG attached to an unrelated subnet' {
+        $state.PolicyNsg = $true
+        $state.SharedPolicyNsg = $true
+        { & $script:controller @script:parameters -Action Run -Target SqlServerVm } | Should -Throw '*Unrelated resource*'
+        $state.GroupExists | Should -BeTrue
+    }
+    It 'fails closed on managed SQL deny policy before publishing credentials or creating an allow rule' {
+        $state.PolicyNsg = $true
+        $state.DenySql = $true
+        { & $script:controller @script:parameters -Action Run -Target SqlServerVm } | Should -Throw '*network policy denies SQL ingress*'
+        $state.GroupExists | Should -BeFalse
+        $state.SecretExists | Should -BeFalse
+        @($state.Calls | Where-Object { $_ -contains 'rule' }).Count | Should -Be 0
     }
     It 'deletes the VM even when GitHub secret deletion fails and permits recovery' {
         $state.SecretDeleteFails = $true

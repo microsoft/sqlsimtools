@@ -676,6 +676,42 @@ gh workflow run live-validation.yml --repo microsoft/sqlsimtools `
   and workflow YAML checks passed. Usage, recovery, cost, and tenant-policy
   requirements are in [`scripts/README.md`](scripts/README.md#ephemeral-arm64-live-sql--oidc).
 
+### Windows ARM64 disposable SQL-auth fixture attempt (2026-12-05)
+
+- `58a0d79` added `-Target SqlServerVm` to the same guarded controller: a
+  fresh D16s v5 Ubuntu 24.04 fixture with SQL Server 2025 CU11, a run-only
+  Actions SQL secret, and runner IPv4/source evidence. The hosted Windows
+  ARM64 runner does not sign in to Azure; no Entra-only Azure SQL target or
+  tenant authentication policy is modified.
+- [SQL-auth attempt](https://github.com/microsoft/sqlsimtools/actions/runs/47552778103)
+  ran source `58a0d793ea80321c2bbc1323157be747e03c1890`. Clean VS 2026 builds
+  and native ARM64 PE/ODBC/Python proof passed, as did replay parser/storage
+  checks, replay CLI 19/19, file paths 12/12, and Python unit 31/31.
+  ODBC was 18.7.1.1 and `mssql-python` 1.19.0. The remote fixture independently
+  bootstrapped SQL Server **17.0.5065.9 (RTM-CU11)** and its `validation` database.
+- Runner SQL readiness timed out before any live full/smoke suite started.
+  Inspection found an organizationally attached subnet NSG and managed
+  public-SQL deny rules. This is a **network-policy blocker**, not passing
+  SQL-auth coverage. Existing policies were not removed or changed to make
+  the fixture reachable; no alternate-port mapping or tunnel was attempted.
+- The run-only GitHub secret and controller-created runner rule were removed.
+  Initial group cleanup safely refused the unexpected auto-created subnet NSG;
+  ownership/reference inspection verified that it belonged exclusively to the
+  dedicated fixture. Guarded recovery then deleted the whole group, including
+  VM, OS disk, IP, NIC, VNet and both NSGs. Independent queries verified group
+  and resource absence and no remaining run secret. Local private bootstrap/key
+  files were removed; unrelated retained Azure resources were untouched.
+- The controller now fails closed on existing subnet/SQL-deny policies before
+  publishing credentials, never overrides higher-priority managed rules,
+  surfaces readiness diagnostics, and safely includes exclusively owned
+  auto-attached subnet NSGs in cleanup. Lifecycle/security regressions:
+  **20/20**, with error-level lint and shell/workflow syntax checks passing.
+- **Still open:** Windows ARM64 live SQL coverage requires an approved reachable
+  SQL fixture. Entra authentication remains independently blocked by Conditional
+  Access. macOS feedback, support documentation, version stamping and RC gates
+  remain separate. Usage/cost/recovery:
+  [`scripts/README.md`](scripts/README.md#disposable-windows-arm64-sql-authentication).
+
 Build it one platform at a time. Each step is done when it passes against
 `1.1.0` and the skill can start it by name.
 

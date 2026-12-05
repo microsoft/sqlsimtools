@@ -111,6 +111,31 @@ Do not commit to `main`.
   [RELEASE-PLAN-1.1.0.md](RELEASE-PLAN-1.1.0.md#ephemeral-arm64-azure-sql--oidc-attempt-2026-12-05).
   Real-Mac feedback remains pending. No tag or release was requested.
 
+## Disposable Windows ARM64 SQL authentication (2026-12-05)
+
+- The user authorized temporary SQL authentication, with complete teardown.
+  `58a0d79` added a separate SQL Server 2025 VM fixture mode; it does not
+  alter the Entra-only Azure SQL target or tenant authentication policy.
+- [Attempt 47552778103](https://github.com/microsoft/sqlsimtools/actions/runs/47552778103)
+  clean-built x64/ARM64 with VS 2026 and passed native architecture/driver proof,
+  parser/storage checks, replay 19/19, file paths 12/12 and Python unit 31/31.
+  The isolated D16s v5 Ubuntu fixture bootstrapped SQL Server 2025 CU11
+  (17.0.5065.9), but runner readiness timed out before any live SQL suite.
+- A second blocker is **organizational network policy**: an automatically
+  attached subnet NSG and public-SQL deny rules prevent the hosted runner
+  reaching the fixture. Do not modify managed rules, remap SQL ports or create
+  a tunnel to bypass them. Use an approved reachable target instead.
+- The run-only Actions SQL secret was deleted. Cleanup initially refused the
+  unexpected auto-created NSG; verified owned-subnet references permitted
+  guarded recovery, after which the complete group/VM/disk/IP/network resources
+  were deleted and independently verified absent. Private local bootstrap/key
+  files were removed; unrelated existing resources remain untouched.
+- The controller now rejects unsupported network policies before publishing
+  credentials and supports safe auto-attached NSG teardown; regressions 20/20.
+  Details and remaining gate status are in
+  [RELEASE-PLAN-1.1.0.md](RELEASE-PLAN-1.1.0.md#windows-arm64-disposable-sql-auth-fixture-attempt-2026-12-05).
+  No tag/release was created. Windows ARM64 live SQL coverage is still open.
+
 ## Larger native replay enhancement for upcoming 1.1.0 (2026-12-05)
 
 The user accepted #51 for 1.1.0 as an enhancement to documented v1.0.0 limits.

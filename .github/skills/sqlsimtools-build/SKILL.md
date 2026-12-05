@@ -132,6 +132,8 @@ SQL Server 2025 fixture for Windows ARM64 SQL-auth execution. A run-only Actions
 SQL secret and single runner IPv4/32 ingress are removed with all dedicated
 VM/network/disk resources afterward. This needs repository secret-management
 permission; it does not change tenant policy or validate Azure SQL/Entra auth.
+Existing subnet NSGs or SQL-deny policies require an approved reachable target;
+the controller fails closed without changing policies or tunneling/remapping SQL.
 
 sqlpysim Windows tests use `smoke-test.ps1` and `full-test-suite.ps1`.
 Native Linux/WSL Bash suites are supported for both tools, so PowerShell is not

@@ -43,6 +43,30 @@ function Get-RunSecrets {
     @(($out -join "`n") | ConvertFrom-Json)
 }
 
+function Assert-PublicSqlIngress {
+    $groups = @(Invoke-Azure @('network','nsg','list','-g',$receipt.resource_group))
+    foreach ($group in $groups) {
+        foreach ($rule in $group.securityRules) {
+            if ($rule.access -ne 'Deny' -or $rule.direction -ne 'Inbound' -or
+                $rule.protocol -notin '*','Tcp' -or [int]$rule.priority -ge 1000) { continue }
+            foreach ($port in @($rule.destinationPortRange) + @($rule.destinationPortRanges)) {
+                $blocksSql = $port -in '*','1433'
+                if ($port -match '^(\d+)-(\d+)$') {
+                    $blocksSql = [int]$Matches[1] -le 1433 -and [int]$Matches[2] -ge 1433
+                }
+                if ($blocksSql) {
+                    $groups | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath (Join-Path $runDirectory 'network-policy.json')
+                    throw 'Existing network policy denies SQL ingress. No override, port remapping or tunnel will be attempted; use an approved reachable target.'
+                }
+            }
+        }
+        if (@($group.subnets | Where-Object { $_ }).Count) {
+            $groups | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath (Join-Path $runDirectory 'network-policy.json')
+            throw 'An existing subnet security group requires an approved SQL ingress configuration. No subnet policy change will be attempted.'
+        }
+    }
+}
+
 function New-SqlServerFixture {
     $password = 'Ss1!' + [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
     $key = Join-Path $runDirectory 'vm-key'
@@ -72,6 +96,7 @@ function New-SqlServerFixture {
         throw 'VM API success did not prove SQL Server fixture readiness.'
     }
     $bootstrap | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $runDirectory 'fixture-bootstrap.json')
+    Assert-PublicSqlIngress
     if ((Get-RunSecrets).name -contains $receipt.secret_name) { throw 'Generated GitHub secret already exists; refusing overwrite.' }
     $password | & gh secret set $receipt.secret_name --repo $repository
     if ($LASTEXITCODE -ne 0) { throw 'Run-only SQL secret publication failed.' }
@@ -99,8 +124,9 @@ function Open-RunnerIngress {
                 $network.github_run -ne $receipt.github_run -or $network.source_commit -ne $receipt.source_commit) {
                 throw 'Runner network evidence does not match the requested run/source.'
             }
+            Assert-PublicSqlIngress
             Invoke-Azure @('network','nsg','rule','create','-g',$receipt.resource_group,
-                '--nsg-name',"$($receipt.server)-nsg",'-n','runner-sql','--priority','100',
+                '--nsg-name',"$($receipt.server)-nsg",'-n','runner-sql','--priority','1000',
                 '--access','Allow','--direction','Inbound','--protocol','Tcp',
                 '--source-address-prefixes',"$($network.ipv4)/32",'--source-port-ranges','*',
                 '--destination-address-prefixes','*','--destination-port-ranges','1433') | Out-Null
@@ -146,6 +172,16 @@ function Remove-ValidationTarget {
                 "$scope/providers/Microsoft.Network/networkInterfaces/$name-nic",
                 "$scope/providers/Microsoft.Network/publicIPAddresses/$name-ip"
             )
+            $subnetId = "$scope/providers/Microsoft.Network/virtualNetworks/$name-vnet/subnets/default"
+            $groups = @(Invoke-Azure @('network','nsg','list','-g',$receipt.resource_group))
+            foreach ($group in $groups) {
+                if ($group.id.StartsWith("$scope/providers/Microsoft.Network/networkSecurityGroups/", [StringComparison]::OrdinalIgnoreCase) -and
+                    @($group.subnets | Where-Object { $_ }).Count -gt 0 -and
+                    @($group.networkInterfaces | Where-Object { $_ }).Count -eq 0 -and
+                    @($group.subnets | Where-Object { $_.id -ne $subnetId }).Count -eq 0) {
+                    $allowed += $group.id
+                }
+            }
         }
         $resources = @(Invoke-Azure @('resource','list','--resource-group',$receipt.resource_group))
         foreach ($resource in $resources) {
@@ -191,6 +227,7 @@ function Remove-ValidationTarget {
     }
     if ($secretError) { throw $secretError }
     $receipt.teardown = 'verified_deleted'
+    $receipt.Remove('teardown_error') | Out-Null
     $receipt.deleted_at = [DateTime]::UtcNow.ToString('o')
     Save-Receipt
     Write-Host 'Verified deletion: dedicated target/resources, run-only credentials/identity, firewall, and scoped RBAC.'

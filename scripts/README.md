@@ -142,9 +142,17 @@ its IPv4/source/run evidence; the local controller checks it and opens TCP 1433
 for that **one IPv4/32 only**. Native ARM64 full/nested smoke and native Python
 smoke/full run with the 1,024-connection scale gate explicitly excluded.
 This is SQL-auth execution coverage, **not Azure SQL/Entra coverage or macOS**.
+Existing SQL-deny rules or an additional subnet NSG cause explicit failure
+before publishing the SQL secret. The run-only NIC allow rule uses priority
+1000; it does not override higher-priority organizational restrictions.
+No managed policy changes, alternate-port mapping, or tunnel is attempted.
+Use this mode only where the dedicated fixture has an approved ingress path.
 
 The same guarded receipt/Cleanup flow removes the run-only GitHub secret and
 deletes the complete dedicated group, including VM, disk, NIC, NSG, VNet and IP.
+An automatically attached subnet NSG is included only if it belongs to this
+dedicated group and references exclusively the owned fixture subnet, with no
+other NIC/subnet attachments. Shared or unrelated resources still block deletion.
 Secret deletion failure is surfaced even when Azure deletion succeeds; Cleanup
 can recover the orphaned secret after the group is gone. Local sensitive files
 are removed even on failure. Forced process termination still requires immediate
