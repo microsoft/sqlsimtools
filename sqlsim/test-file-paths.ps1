@@ -104,6 +104,9 @@ try {
         $probe = Join-Path $root 'selected engine [ARM64].ps1'
         [IO.File]::WriteAllText($probe, @'
 [IO.File]::AppendAllText($env:SQLSIM_SELECTOR_RECEIPT, "selected`n")
+if ($env:SQLSIM_SELECTOR_ARGUMENTS) {
+    [IO.File]::AppendAllText($env:SQLSIM_SELECTOR_ARGUMENTS, (ConvertTo-Json -InputObject @($args) -Compress) + "`n")
+}
 Write-Output 'selection probe'
 exit 1
 '@)
@@ -115,10 +118,13 @@ exit 1
             $start.RedirectStandardOutput = $true
             $start.RedirectStandardError = $true
             $start.Environment['SQLSIM_SELECTOR_RECEIPT'] = $receipt
+            $argumentsReceipt = Join-Path $root "$suite.arguments.jsonl"
+            $start.Environment['SQLSIM_SELECTOR_ARGUMENTS'] = $argumentsReceipt
             $arguments = @('-NoProfile', '-File', (Join-Path $suiteRoot $suite),
                 '-SqlsimExecutable', '.\selected engine [ARM64].ps1')
             if ($suite -eq 'test-replay.ps1') { $arguments += '-SkipOnline' }
-            else { $arguments += '-SkipBuild' }
+            else { $arguments += @('-SkipBuild','-Server','selected-server','-Database','selected-database',
+                '-Username','selected-user','-Password','selected-test-password') }
             if ($suite -eq 'full-test-suite.ps1') { $arguments += '-StopOnError' }
             foreach ($argument in $arguments) { $start.ArgumentList.Add($argument) }
             $process = [Diagnostics.Process]::Start($start)
@@ -132,6 +138,28 @@ exit 1
                 }
                 if ($suite -eq 'full-test-suite.ps1' -and $log -notmatch 'Smoke tests: FAILED') {
                     throw 'The full suite did not exercise its nested smoke suite.'
+                }
+                if ($suite -eq 'smoke-test.ps1') {
+                    $records = @(Get-Content -LiteralPath $argumentsReceipt | ForEach-Object { ,($_ | ConvertFrom-Json) })
+                    $queries = @($records | Where-Object { $_ -contains 'SELECT * FROM sys.objects' })
+                    foreach ($query in $queries) {
+                        if ($query[[array]::IndexOf($query,'-S')+1] -ne 'selected-server' -or
+                            $query[[array]::IndexOf($query,'-d')+1] -ne 'selected-database' -or $query -contains '-E') {
+                            throw 'Smoke explicit connection checks ignored the configured SQL-auth target.'
+                        }
+                    }
+                    if (-not $queries.Count) { throw 'Smoke target probes did not execute.' }
+                    Write-Host 'PASS: Smoke connection checks honor the configured target/authentication'
+                    $passed++
+                    $performance = @($records | Where-Object { $_ -contains '-json' -and $_ -contains '5000' })
+                    if ($performance.Count -ne 2) { throw 'Both thread-scaling invocations were not exercised.' }
+                    foreach ($query in $performance) {
+                        if ($query -notcontains '-d' -or $query[[array]::IndexOf($query,'-d')+1] -ne 'selected-database') {
+                            throw 'Smoke performance checks did not select the configured database.'
+                        }
+                    }
+                    Write-Host 'PASS: Smoke thread-scaling checks use the configured database'
+                    $passed++
                 }
                 Write-Host "PASS: $suite uses the selected caller-relative executable"
                 $passed++

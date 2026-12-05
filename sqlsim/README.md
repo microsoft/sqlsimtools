@@ -100,7 +100,7 @@ See **[SETUP.md](SETUP.md)** for complete development environment setup.
 
 The following test suites validate sqlsim functionality:
 
-**File Path Regression Tests** - Offline file-open diagnostics and Windows extended-length paths:
+**File Path Regression Tests** - Offline file-open diagnostics, Windows extended-length paths, caller-relative executable selection, and smoke target/database routing:
 ```powershell
 .\test-file-paths.ps1
 ```

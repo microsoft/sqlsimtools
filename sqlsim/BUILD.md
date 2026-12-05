@@ -256,7 +256,7 @@ Run the smoke test for quick validation (typically under 30 seconds against a lo
 
 The smoke test validates essential core functionality:
 - Help text and basic parameters
-- Connection and authentication (Windows, SQL, or Token)
+- Connection and authentication (Windows, SQL, or Token), using the configured server and database
 - Query execution with and without output
 - High repetition (100 iterations)
 - Concurrency (25 threads x 10 iterations = 250 queries)
@@ -270,6 +270,10 @@ The smoke test validates essential core functionality:
 - Streaming NDJSON event validation (`-stream-json`)
 - Timestamp format and output features
 - **Performance regression checks** (`SELECT 1` ratios and per-iteration slopes; machine-independent, so no baseline file is used)
+
+Performance probes also select the configured database, rather than relying on
+the login's default database. Failed invocations and invalid performance JSON
+are reported explicitly; the scaling thresholds are unchanged.
 
 **JSON Output Validation**: All tests that use `-json` validate the output is proper JSON using PowerShell's `ConvertFrom-Json`.
 
@@ -285,6 +289,8 @@ The same script runs under `pwsh` on Linux. It checks OS reasons for input,
 replay, workload, workload-script, and output open failures, plus Windows
 extended-length input/replay paths longer than 4,096 characters. Empty fixtures
 verify that the long paths open successfully without executing SQL.
+Caller-relative executable probes also verify that smoke connection and
+thread-scaling checks use the supplied remote target and database.
 
 For complete validation, run the full test suite (typically a few minutes against a local server; much longer against Azure SQL, where every round trip crosses the network).
 The full suite runs smoke-test.ps1 first, then executes extended tests:

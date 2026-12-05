@@ -244,9 +244,9 @@ Test-SqlSim -TestName "Help text displays" `
 Test-SqlSim -TestName "Basic connection to server" `
     -Arguments (@("-S", $Server, "-d", $Database) + $authArgs + @("-Q", "SELECT * FROM sys.objects", "-q"))
 
-# Test 3: Connection with explicit -S and -d flags (localhost/tempdb)
-Test-SqlSim -TestName "Explicit -S localhost -d tempdb" `
-    -Arguments (@("-S", "localhost", "-d", "tempdb", "-E", "-Q", "SELECT * FROM sys.objects", "-q"))
+# Test 3: Connection with explicit server and database flags
+Test-SqlSim -TestName "Explicit -S/-d use configured target" `
+    -Arguments (@("-S", $Server, "-d", $Database) + $authArgs + @("-Q", "SELECT * FROM sys.objects", "-q"))
 
 # Test 4: Simple query execution (without -q to verify output)
 Test-SqlSim -TestName "Simple SELECT query with output" `
@@ -1034,9 +1034,23 @@ Write-Host ""
 
 function Invoke-PerfRun {
     param([string[]]$ExtraArgs)
-    $out = & $runSqlsim @("-S", $Server) @authArgs @("-q", "-Q", "SELECT 1", "-json") @ExtraArgs 2>&1 | Out-String
-    if ($LASTEXITCODE -ne 0) { return $null }
-    try { return [double](($out | ConvertFrom-Json).metrics.total_runtime_seconds) } catch { return $null }
+    $out = & $runSqlsim @("-S", $Server, "-d", $Database) @authArgs @("-q", "-Q", "SELECT 1", "-json") @ExtraArgs 2>&1 | Out-String
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "Performance invocation failed (exit $LASTEXITCODE): $out" -ForegroundColor Red
+        return $null
+    }
+    try {
+        $runtime = ($out | ConvertFrom-Json).metrics.total_runtime_seconds
+        if (($runtime -isnot [int] -and $runtime -isnot [long] -and $runtime -isnot [double]) -or
+            $runtime -le 0 -or -not [double]::IsFinite([double]$runtime)) {
+            throw 'metrics.total_runtime_seconds must be a positive finite number.'
+        }
+        return [double]$runtime
+    }
+    catch {
+        Write-Host "Invalid performance JSON: $($_.Exception.Message)`n$out" -ForegroundColor Red
+        return $null
+    }
 }
 
 # ------------------------------------------------------------
@@ -1109,7 +1123,7 @@ if ($t_r2k -and $t_r10k -and $t_n1 -and $t_n4) {
     if (-not (Test-Path $measureDir)) { New-Item -ItemType Directory -Path $measureDir -Force | Out-Null }
     $ts = Get-Date -Format "yyyy-MM-dd-HHmmss"
     $blCpu = (Get-CimInstance Win32_Processor | Select-Object -First 1)
-    $blVerOut = & $runSqlsim -S $Server @authArgs -Q "SELECT 1" -v -json -q 2>$null
+    $blVerOut = & $runSqlsim -S $Server -d $Database @authArgs -Q "SELECT 1" -v -json -q 2>$null
     try { $blVerJson = ($blVerOut -join "`n" | ConvertFrom-Json) } catch { $blVerJson = $null }
     $blSqlEd = if ($blVerJson -and $blVerJson.server_edition) { $blVerJson.server_edition } else { "" }
     $blSqlVer = if ($blVerJson -and $blVerJson.server_version) { $blVerJson.server_version } else { "Unknown" }

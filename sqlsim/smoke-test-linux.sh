@@ -27,7 +27,7 @@ TEST_NAMES=(
     "Verbose command redacts credentials"
     "Help text displays"
     "Basic connection to server"
-    "Explicit -S localhost -d tempdb"
+    "Explicit -S/-d use configured target"
     "Simple SELECT query with output"
     "Multi-threaded query with output"
     "Authentication"
@@ -338,8 +338,7 @@ if [[ -n "${SQLSIM_SERVER:-}" ]]; then
 
     live_test "Help text displays" zero "Usage:" "" -- -h
     live_test "Basic connection to server" zero "" "" -- "${base[@]}" "${auth_args[@]}" -Q "SELECT * FROM sys.objects" -q
-    # The PowerShell suite hardcodes localhost and -E here, which forces Kerberos on Linux.
-    live_test "Explicit -S localhost -d tempdb" zero "" "" -- -S "$server" -d "$database" "${auth_args[@]}" -Q "SELECT * FROM sys.objects" -q
+    live_test "Explicit -S/-d use configured target" zero "" "" -- -S "$server" -d "$database" "${auth_args[@]}" -Q "SELECT * FROM sys.objects" -q
     live_test "Simple SELECT query with output" zero "" "" -- "${base[@]}" "${auth_args[@]}" -Q "SELECT * FROM sys.objects" -r 1
     live_test "Multi-threaded query with output" zero "" "" -- "${base[@]}" "${auth_args[@]}" -Q "SELECT * FROM sys.objects" -n 3 -r 2
     live_test "Authentication ($auth_method)" zero "" "" -- "${base[@]}" "${auth_args[@]}" -Q "SELECT * FROM sys.objects" -q
@@ -605,15 +604,33 @@ PY
     perf_run() {
         local out
         set +e
-        out="$(with_secret "$binary" -S "$server" "${auth_args[@]}" -q -Q "SELECT 1" -json "$@" 2>/dev/null)"
+        out="$(with_secret "$binary" -S "$server" -d "$database" "${auth_args[@]}" -q -Q "SELECT 1" -json "$@" 2>&1)"
+        local status=$?
         set -e
-        grep -oE '"total_runtime_seconds"[[:space:]]*:[[:space:]]*[0-9.]+' <<<"$out" | grep -oE '[0-9.]+$' | head -1
+        if [[ $status -ne 0 ]]; then
+            printf 'Performance invocation failed (exit %s): %s\n' "$status" "$out" >&2
+            return 1
+        fi
+        local runtime
+        if command -v jq >/dev/null 2>&1; then
+            runtime="$(jq -er '.metrics.total_runtime_seconds | select(type == "number" and . > 0 and isfinite)' <<<"$out")" || status=1
+        elif command -v python3 >/dev/null 2>&1; then
+            runtime="$(python3 -c 'import json,math,sys; v=json.load(sys.stdin)["metrics"]["total_runtime_seconds"]; assert type(v) in (int,float) and math.isfinite(v) and v>0; print(v)' <<<"$out")" || status=1
+        else
+            printf 'Performance JSON requires jq or python3.\n' >&2
+            return 1
+        fi
+        if [[ $status -ne 0 ]]; then
+            printf 'Invalid performance JSON: %s\n' "$out" >&2
+            return 1
+        fi
+        printf '%s\n' "$runtime"
     }
 
     t_r2k=""; t_r10k=""
     if [[ "$is_azure" == false ]]; then
-        t_r2k="$(perf_run -n 1 -r 2000)"
-        t_r10k="$(perf_run -n 1 -r 10000)"
+        t_r2k="$(perf_run -n 1 -r 2000)" || t_r2k=""
+        t_r10k="$(perf_run -n 1 -r 10000)" || t_r10k=""
     fi
     if [[ "$is_azure" == true ]]; then
         # The 2000 us ceiling measures client overhead; Azure network latency dominates it.
@@ -629,8 +646,8 @@ PY
         live_fail "sqlsim per-iteration overhead (P1)" "sqlsim invocation failed"
     fi
 
-    t_n1="$(perf_run -n 1 -r 5000)"
-    t_n4="$(perf_run -n 4 -r 5000)"
+    t_n1="$(perf_run -n 1 -r 5000)" || t_n1=""
+    t_n4="$(perf_run -n 4 -r 5000)" || t_n4=""
     cpu_count="$(nproc 2>/dev/null || echo 1)"
     if [[ "$cpu_count" -lt 4 ]]; then
         # The 2.0x floor assumes at least 4 logical CPUs; fewer cores cap scaling.

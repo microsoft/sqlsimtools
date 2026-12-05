@@ -177,6 +177,9 @@ The PowerShell smoke/full/replay suites accept `-SqlsimExecutable`; the full
 suite forwards it to smoke. Explicit relative paths are caller-relative,
 including paths containing spaces or literal brackets. Use `-SkipBuild` after
 building; Windows smoke/full defaults remain x64.
+Smoke connection and performance checks honor the supplied server, database
+and authentication; remote tests do not implicitly connect to localhost or
+run performance queries against Azure SQL's logical `master` database.
 
 To execute the live ARM64 gate with a **temporary Entra-only Azure SQL target**
 and automatic verified teardown, use the controller from the repository root:

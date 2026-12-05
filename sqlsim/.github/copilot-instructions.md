@@ -58,6 +58,9 @@ PowerShell, `with_secret` in Bash). The launcher hands the token or password ove
 on stdin; calling the executable directly with the auth arguments fails, because
 `-T -` expects the secret on stdin. Add the test to the PowerShell and Bash suites
 together; `scripts/check-suite-parity.ps1` checks.
+Live connection and performance probes must also select the suite's configured
+server and database. Do not silently use localhost/Windows authentication or
+Azure SQL's logical `master`; literal local examples require a local-target guard.
 
 ## Checking Terminal Output Before Acting
 
