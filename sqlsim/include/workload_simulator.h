@@ -5,6 +5,7 @@
 #include "query_stats.h"
 #include "workload_config.h"
 #include "xel_replay.h"
+#include "connection_barrier.h"
 #include <vector>
 #include <string>
 #include <memory>
@@ -169,9 +170,8 @@ private:
     
     // For buffering connection messages to prevent garbled output
     std::vector<std::string> connectionMessages_;
-    std::condition_variable connectionCV_;
     std::mutex connectionMessagesMutex_;
-    std::atomic<int> connectionsCompleted_{0};
+    sqlsim::ConnectionBarrier connectionBarrier_;
     
     // Server identity captured from the first successful connection.
     std::string serverEdition_;

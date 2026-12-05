@@ -291,6 +291,8 @@ extended-length input/replay paths longer than 4,096 characters. Empty fixtures
 verify that the long paths open successfully without executing SQL.
 Caller-relative executable probes also verify that smoke connection and
 thread-scaling checks use the supplied remote target and database.
+The native `replay-parser-tests --connection-barrier` check exercises concurrent
+startup, a failed final connection, and cancellation without contacting SQL.
 
 For complete validation, run the full test suite (typically a few minutes against a local server; much longer against Azure SQL, where every round trip crosses the network).
 The full suite runs smoke-test.ps1 first, then executes extended tests:

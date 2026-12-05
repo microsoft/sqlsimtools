@@ -1,4 +1,7 @@
 #include "xel_replay.h"
+#include "connection_barrier.h"
+#include <atomic>
+#include <future>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -18,6 +21,44 @@
 namespace {
 void require(bool condition, const std::string& message) {
     if (!condition) throw std::runtime_error(message);
+}
+void checkConnectionBarrier() {
+    for (int iteration = 0; iteration < 500; ++iteration) {
+        sqlsim::ConnectionBarrier barrier;
+        std::atomic<int> completions{0};
+        auto completion = [&]() { ++completions; };
+        auto worker = std::async(std::launch::async, [&]() {
+            barrier.arrive(2, completion);
+            return barrier.wait(2);
+        });
+        barrier.arrive(2, completion);
+        const bool finished = worker.wait_for(std::chrono::seconds(2)) == std::future_status::ready;
+        if (!finished) barrier.cancel();
+        const bool released = worker.get();
+        require(finished && released && completions == 1, "Connection completion lost a wakeup");
+    }
+    {
+        sqlsim::ConnectionBarrier barrier;
+        int completions = 0;
+        auto completion = [&]() { ++completions; };
+        barrier.arrive(3, completion);
+        barrier.arrive(3, completion);
+        auto worker = std::async(std::launch::async, [&]() { return barrier.wait(3); });
+        // A failed final connection arrives but never waits or executes a query.
+        barrier.arrive(3, completion);
+        const bool finished = worker.wait_for(std::chrono::seconds(2)) == std::future_status::ready;
+        if (!finished) barrier.cancel();
+        const bool released = worker.get();
+        require(finished && released && completions == 1, "Failed final connection did not release peers");
+    }
+    {
+        sqlsim::ConnectionBarrier barrier;
+        auto worker = std::async(std::launch::async, [&]() { return barrier.wait(2); });
+        barrier.cancel();
+        const bool finished = worker.wait_for(std::chrono::seconds(2)) == std::future_status::ready;
+        require(finished && !worker.get() && !barrier.wait(2), "Cancellation did not release connection waiters");
+    }
+    std::cout << "Connection barrier race/failure/cancellation checks passed\n";
 }
 struct Fixture {
     std::filesystem::path path;
@@ -100,6 +141,9 @@ void runLarge(size_t count, size_t padding) {
 
 int main(int argc, char* argv[]) {
     try {
+        if (argc == 2 && std::string(argv[1]) == "--connection-barrier") {
+            checkConnectionBarrier(); return 0;
+        }
         if (argc == 2 && std::string(argv[1]) == "--spool-failure") {
             Fixture fixture; fixture.generate(1000, 500);
             XelReplayParser parser;

@@ -430,7 +430,7 @@ void WorkloadSimulator::printJsonResult() const {
 void WorkloadSimulator::stop() {
     running_ = false;
     runtimeCV_.notify_all();
-    connectionCV_.notify_all();
+    connectionBarrier_.cancel();
     streamJsonCV_.notify_all();
     
     // Use mutex to ensure only one code path joins threads
@@ -463,7 +463,7 @@ void WorkloadSimulator::runtimeTimerThread() {
     maxRuntimeReached_ = true;
     running_ = false;
     runtimeCV_.notify_all();
-    connectionCV_.notify_all();
+    connectionBarrier_.cancel();
     std::set<ODBCConnection*> reported;
     while (!workersFinished_) {
         lock.unlock();
@@ -591,9 +591,7 @@ void WorkloadSimulator::workerThread(int threadId) {
                 connectionMessages_.push_back(msg.str());
             }
             
-            // Check if all threads have completed connection attempts
-            // Atomic increment is safe, but we need to protect vector operations
-            if (++connectionsCompleted_ == config_.numThreads) {
+            connectionBarrier_.arrive(config_.numThreads, [this]() {
                 if (config_.verbose && !config_.jsonOutput) {
                     // SECURITY FIX (H-2): Protect vector access with mutex
                     std::lock_guard<std::mutex> lock(connectionMessagesMutex_);
@@ -601,7 +599,7 @@ void WorkloadSimulator::workerThread(int threadId) {
                         TS_OUT << message << std::endl;
                     }
                 }
-            }
+            });
             return;
         }
         
@@ -615,6 +613,7 @@ void WorkloadSimulator::workerThread(int threadId) {
                     std::lock_guard<std::mutex> lock(connectionMessagesMutex_);
                     connectionMessages_.push_back(msg.str());
                 }
+                connectionBarrier_.cancel();
                 return;
             }
         }
@@ -660,8 +659,7 @@ void WorkloadSimulator::workerThread(int threadId) {
                 serverVersion_ = version;
             }
         }
-        // Atomic increment is safe, but we need to protect vector operations
-        if (++connectionsCompleted_ == config_.numThreads) {
+        connectionBarrier_.arrive(config_.numThreads, [this]() {
             if (config_.verbose && !config_.jsonOutput) {
                 // SECURITY FIX (H-2): Protect vector sort/access with mutex
                 std::lock_guard<std::mutex> lock(connectionMessagesMutex_);
@@ -699,15 +697,10 @@ void WorkloadSimulator::workerThread(int threadId) {
                 }
                 TS_OUT << "Starting execution (" << config_.numThreads << (config_.numThreads == 1 ? " thread)" : " threads)") << std::endl;
             }
-            connectionCV_.notify_all(); // Wake all waiting threads
-        } else {
-            // Wait for the last thread to complete using condition variable
-            std::unique_lock<std::mutex> lock(connectionMessagesMutex_);
-            connectionCV_.wait(lock, [this]() { return !running_ || connectionsCompleted_.load() >= config_.numThreads; });
-        }
+        });
         
         // Check if stop was requested during connection phase
-        if (!running_) {
+        if (!connectionBarrier_.wait(config_.numThreads) || !running_) {
             conn.disconnect();
             return;
         }
@@ -1135,6 +1128,7 @@ void WorkloadSimulator::workerThread(int threadId) {
         
         conn.disconnect();
     } catch (const std::exception& e) {
+        connectionBarrier_.cancel();
         // Catch standard exceptions (bad_alloc, runtime_error, etc.)
         std::string errorMsg = std::string("Thread ") + std::to_string(threadId) + 
                               " encountered exception: " + e.what();
@@ -1146,6 +1140,7 @@ void WorkloadSimulator::workerThread(int threadId) {
         }
         metrics_.recordError(errorMsg);
     } catch (...) {
+        connectionBarrier_.cancel();
         // Catch any other exceptions to prevent thread crash
         // Try to get more information about the error
         std::string errorMsg = std::string("Thread ") + std::to_string(threadId) + 
@@ -1411,15 +1406,14 @@ void WorkloadSimulator::replayWorkerThread(int threadId) {
                 ? static_cast<int>(config_.replayData.sessions.size()) 
                 : config_.numThreads;
             
-            if (++connectionsCompleted_ == expectedThreads) {
+            connectionBarrier_.arrive(expectedThreads, [this]() {
                 if (config_.verbose && !config_.jsonOutput) {
                     std::lock_guard<std::mutex> lock(connectionMessagesMutex_);
                     for (const auto& message : connectionMessages_) {
                         TS_OUT << message << std::endl;
                     }
                 }
-                connectionCV_.notify_all();
-            }
+            });
             {
                 std::lock_guard<std::mutex> lock(replayConnectionsMutex_);
                 replayConnections_.push_back({threadId + 1, capturedSpid, 0});
@@ -1486,7 +1480,7 @@ void WorkloadSimulator::replayWorkerThread(int threadId) {
             ? static_cast<int>(config_.replayData.sessions.size()) 
             : config_.numThreads;
         
-        if (++connectionsCompleted_ == expectedThreads) {
+        connectionBarrier_.arrive(expectedThreads, [this, expectedThreads]() {
             if (config_.verbose && !config_.jsonOutput) {
                 std::lock_guard<std::mutex> lock(connectionMessagesMutex_);
                 std::sort(connectionMessages_.begin(), connectionMessages_.end());
@@ -1521,15 +1515,9 @@ void WorkloadSimulator::replayWorkerThread(int threadId) {
                 TS_OUT << "Starting replay (" << expectedThreads << (expectedThreads == 1 ? " thread, " : " threads, ")
                        << config_.replayMode << " mode)" << std::endl;
             }
-            connectionCV_.notify_all();
-        } else {
-            std::unique_lock<std::mutex> lock(connectionMessagesMutex_);
-            connectionCV_.wait(lock, [this, expectedThreads]() { 
-                return connectionsCompleted_.load() >= expectedThreads; 
-            });
-        }
+        });
         
-        if (!running_) {
+        if (!connectionBarrier_.wait(expectedThreads) || !running_) {
             conn.disconnect();
             return;
         }
@@ -1711,6 +1699,7 @@ void WorkloadSimulator::replayWorkerThread(int threadId) {
         std::string errorMsg = std::string("Replay thread ") + std::to_string(threadId) + 
                               " encountered exception: " + e.what();
         running_ = false;
+        connectionBarrier_.cancel();
         if (!config_.jsonOutput) {
             std::lock_guard<std::mutex> lock(stderrMutex_);
             TS_ERR << "ERROR: " << errorMsg << std::endl;
@@ -1720,6 +1709,7 @@ void WorkloadSimulator::replayWorkerThread(int threadId) {
         std::string errorMsg = std::string("Replay thread ") + std::to_string(threadId) + 
                               " encountered unknown exception";
         running_ = false;
+        connectionBarrier_.cancel();
         if (!config_.jsonOutput) {
             std::lock_guard<std::mutex> lock(stderrMutex_);
             TS_ERR << "ERROR: " << errorMsg << std::endl;

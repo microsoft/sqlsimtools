@@ -61,6 +61,10 @@ together; `scripts/check-suite-parity.ps1` checks.
 Live connection and performance probes must also select the suite's configured
 server and database. Do not silently use localhost/Windows authentication or
 Azure SQL's logical `master`; literal local examples require a local-target guard.
+Native connection startup uses the shared `ConnectionBarrier` for normal and
+replay workers: failed attempts must arrive, and stop/error paths must cancel.
+Never change a condition-variable predicate outside its waiter's mutex; atomics
+alone do not prevent lost notifications.
 
 ## Checking Terminal Output Before Acting
 

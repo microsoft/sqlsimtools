@@ -87,6 +87,9 @@ print(json.dumps({"platform": sysconfig.get_platform(), "mssql_python": driver.v
 
     & $parser
     if ($LASTEXITCODE -ne 0) { throw 'Native replay parser/storage validation failed.' }
+    & $parser --connection-barrier
+    if ($LASTEXITCODE -ne 0) { throw 'Native connection startup synchronization checks failed.' }
+    $evidence.checks += 'connection_startup_barrier'
     foreach ($argument in @('--spool-failure', '--large')) {
         & $parser $argument
         if ($LASTEXITCODE -ne 0) { throw 'Native replay parser/storage validation failed.' }
