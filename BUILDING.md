@@ -178,6 +178,20 @@ suite forwards it to smoke. Explicit relative paths are caller-relative,
 including paths containing spaces or literal brackets. Use `-SkipBuild` after
 building; Windows smoke/full defaults remain x64.
 
+To execute the live ARM64 gate with a **temporary Entra-only Azure SQL target**
+and automatic verified teardown, use the controller from the repository root:
+
+```powershell
+.\scripts\azure-arm64-live-validation.ps1 -Action Run -Ref 1.1.0
+```
+
+Azure CLI and GitHub CLI must be signed in with provisioning/RBAC and dispatch
+permissions. The target is billable serverless compute/storage until deleted.
+The controller uses GitHub OIDC (no SQL password or repository secret), restricts
+the firewall to the exact runner IP, downloads evidence, and deletes its
+dedicated server/database, identity/federation, firewall, and role assignments.
+See [receipt recovery and safety rules](scripts/README.md#ephemeral-arm64-live-sql--oidc).
+
 The [Studio preview workflow](.github/workflows/studio-private-preview.yml)
 builds with the existing sqlsim and Studio scripts on Ubuntu 24.04 x64 and a
 native Windows 11 ARM64 runner. Both use native Python 3.11 and the pinned

@@ -8,6 +8,7 @@ Run them from the repository root:
 | Script | Purpose |
 | --- | --- |
 | `azure-live-validation.ps1` | Previews or runs validation on a dedicated on-demand Azure VM, downloads logs, and deallocates it |
+| `azure-arm64-live-validation.ps1` | Creates a temporary Entra-only Azure SQL/OIDC target, runs native ARM64 live tests, and verifies complete deletion |
 | `check-engine-parity.ps1` | Checks shared sqlsim and sqlpysim command behavior |
 | `check-suite-parity.ps1` | Confirms Windows and Linux test suites cover the same tests |
 | `check-test-prerequisites.ps1` | Checks prerequisites used by repository test workflows |
@@ -57,8 +58,49 @@ on stdin through the existing suite launchers. Live mode runs native full
 (including smoke), Python smoke, and Python full; native 1024-connection scale
 cases are explicitly excluded. The evidence distinguishes offline success from
 live success with scale excluded. Do not run full suites on shared/demo databases.
-No GitHub Azure identity, database, or firewall is provisioned by this workflow;
-runner-based live coverage still requires a dedicated target and OIDC setup.
+The workflow itself does not provision Azure infrastructure. Use the ephemeral
+controller below rather than retaining a database, identity, or SQL password.
+
+### Ephemeral ARM64 live SQL / OIDC
+
+From PowerShell 7.4+ with Azure CLI and `gh` signed in:
+
+```powershell
+# Read-only capacity/plan check:
+.\scripts\azure-arm64-live-validation.ps1
+
+# Explicitly create, run against the published branch, and tear everything down:
+.\scripts\azure-arm64-live-validation.ps1 -Action Run -Ref 1.1.0
+
+# Recovery after an abrupt process termination; use the printed receipt:
+.\scripts\azure-arm64-live-validation.ps1 -Action Cleanup -ReceiptPath C:\results\ephemeral-target.json
+```
+
+Run creates a new ownership-tagged resource group, user-assigned managed identity,
+branch-specific GitHub OIDC federation, Entra-only SQL server, and a dedicated
+`validation` database. The identity is the temporary SQL administrator, with
+Reader at the new group and SQL Server Contributor at the new server only.
+No tenant directory role, app secret, SQL password, or GitHub secret/variable is
+created. Azure generates a disabled, system-managed SQL administrator as part
+of Entra-only provisioning; SQL authentication is never enabled or used.
+
+The default target is East US 2, General Purpose Gen5 serverless, 0.5-2 vCores,
+32-GiB storage, LRS backup, and 15-minute auto-pause. It is **billable**, including
+storage while paused. Proxy connection policy uses TCP 1433. The hosted job adds
+one exact IPv4 firewall rule (not "Allow Azure services"), verifies Entra-only
+policy, obtains its own SQL token through OIDC, waits up to five minutes for
+readiness, and runs native/Python live suites with scale excluded.
+
+The controller downloads sanitized logs/JSON and, in `finally`, removes scoped
+RBAC and deletes the dedicated group (SQL database/server, identity/federation,
+and firewall). It verifies group absence and no remaining identity assignments.
+It refuses deletion for mismatched ownership or unrelated resources.
+The JSON receipt records test and teardown outcomes independently. A failed
+suite is not accepted because cleanup passed, and cleanup failure is fatal.
+Forced process termination can bypass `finally`: use the receipt recovery
+command immediately. Auto-pause reduces compute exposure but does not replace
+deletion. Do not dispatch `arm64_live_config` manually without its owning
+controller and teardown plan.
 
 ## On-demand Azure validation VM
 

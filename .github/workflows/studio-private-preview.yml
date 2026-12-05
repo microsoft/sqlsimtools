@@ -7,6 +7,10 @@ on:
         description: Run native ARM64 engine validation only (no Studio kit build)
         type: boolean
         default: false
+      arm64_live_config:
+        description: Ephemeral Entra-only SQL target JSON from azure-arm64-live-validation.ps1
+        type: string
+        default: ''
   pull_request:
     branches: [main]
     paths:
@@ -31,7 +35,7 @@ permissions:
 
 jobs:
   build:
-    if: ${{ !inputs.arm64_engines_only }}
+    if: ${{ !inputs.arm64_engines_only && !inputs.arm64_live_config }}
     name: Native build and extracted kit (${{ matrix.runtime }})
     strategy:
       fail-fast: false
@@ -139,9 +143,14 @@ jobs:
 
   native-arm64-engines:
     name: Native ARM64 engines / VS 2026
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.arm64_engines_only }}
+    if: ${{ github.event_name == 'workflow_dispatch' && (inputs.arm64_engines_only || inputs.arm64_live_config) }}
     runs-on: windows-11-arm
     timeout-minutes: 35
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      ARM64_LIVE_CONFIG: ${{ inputs.arm64_live_config }}
     defaults:
       run:
         shell: pwsh
@@ -210,8 +219,64 @@ jobs:
           ./build.ps1 -Clean
           if ($LASTEXITCODE -ne 0) { throw 'Fresh VS 2026 build failed.' }
       - name: Execute native engines and regression checks
+        if: ${{ !inputs.arm64_live_config }}
         run: |
           ./scripts/test-windows-arm64.ps1 -OutputDirectory "$env:RUNNER_TEMP\arm64-validation"
+      - name: Validate ephemeral target configuration
+        id: live-config
+        if: ${{ inputs.arm64_live_config != '' }}
+        run: |
+          $config = $env:ARM64_LIVE_CONFIG | ConvertFrom-Json
+          foreach ($field in 'subscription_id','tenant_id','client_id') {
+            if ($config.$field -notmatch '^[0-9a-fA-F-]{36}$') { throw "Invalid $field." }
+          }
+          if ($config.run_id -notmatch '^[a-f0-9]{32}$' -or
+              $config.resource_group -ne "rg-sqlsim-arm64-$($config.run_id)" -or
+              $config.server -ne "sqlsim-arm64-$($config.run_id)" -or
+              $config.database -ne 'validation' -or $config.ref -ne $env:GITHUB_REF_NAME) {
+            throw 'Live validation accepts only a dedicated controller-created target on this branch.'
+          }
+          foreach ($field in 'subscription_id','tenant_id','client_id') {
+            "$field=$($config.$field)" | Add-Content -LiteralPath $env:GITHUB_OUTPUT
+          }
+      - name: Authenticate with ephemeral GitHub OIDC identity
+        if: ${{ inputs.arm64_live_config != '' }}
+        uses: Azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2.3.1
+        with:
+          client-id: ${{ steps.live-config.outputs.client_id }}
+          tenant-id: ${{ steps.live-config.outputs.tenant_id }}
+          subscription-id: ${{ steps.live-config.outputs.subscription_id }}
+      - name: Open single-runner firewall and execute live suites
+        if: ${{ inputs.arm64_live_config != '' }}
+        run: |
+          $config = $env:ARM64_LIVE_CONFIG | ConvertFrom-Json
+          $group = az group show --name $config.resource_group --only-show-errors -o json | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $group.tags.'sqlsimtools-purpose' -ne 'sqlsimtools-arm64-ephemeral' -or
+              $group.tags.'sqlsimtools-run' -ne $config.run_id) { throw 'Target ownership verification failed.' }
+          $policy = az sql server ad-only-auth get -g $config.resource_group -n $config.server --only-show-errors -o json | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $policy.azureADOnlyAuthentication -ne $true) { throw 'SQL authentication must be disabled.' }
+          $ipText = (Invoke-RestMethod 'https://api.ipify.org').Trim()
+          $ip = [Net.IPAddress]::Parse($ipText)
+          if ($ip.AddressFamily -ne [Net.Sockets.AddressFamily]::InterNetwork) { throw 'Runner IPv4 address required.' }
+          az sql server firewall-rule create -g $config.resource_group -s $config.server `
+            -n "runner-$env:GITHUB_RUN_ID" --start-ip-address $ipText --end-ip-address $ipText `
+            --only-show-errors -o none
+          if ($LASTEXITCODE -ne 0) { throw 'Runner firewall creation failed.' }
+          $token = az account get-access-token --resource https://database.windows.net --query accessToken -o tsv
+          if ($LASTEXITCODE -ne 0 -or -not $token) { throw 'SQL token acquisition failed.' }
+          Write-Output "::add-mask::$token"
+          ./scripts/test-windows-arm64.ps1 -OutputDirectory "$env:RUNNER_TEMP\arm64-validation" `
+            -Live -Server "$($config.server).database.windows.net" -Database $config.database -UseToken $token
+      - name: Remove ephemeral runner firewall
+        if: ${{ always() && inputs.arm64_live_config != '' && steps.live-config.outcome == 'success' }}
+        run: |
+          $config = $env:ARM64_LIVE_CONFIG | ConvertFrom-Json
+          $rules = az sql server firewall-rule list -g $config.resource_group -s $config.server --only-show-errors -o json | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot verify runner firewall cleanup.' }
+          if ($rules.name -contains "runner-$env:GITHUB_RUN_ID") {
+            az sql server firewall-rule delete -g $config.resource_group -s $config.server -n "runner-$env:GITHUB_RUN_ID" --only-show-errors
+            if ($LASTEXITCODE -ne 0) { throw 'Runner firewall deletion failed.' }
+          }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

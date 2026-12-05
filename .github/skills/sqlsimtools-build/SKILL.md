@@ -122,6 +122,11 @@ It verifies hardware/process/PE/ODBC/Python architectures and publishes
 `native-arm64-validation` evidence. Live SQL/auth remains a separate gate; use
 `scripts/test-windows-arm64.ps1 -Live` only with a dedicated authorized target
 and explicit authentication, as documented in `scripts/README.md`.
+For hosted ARM64 live validation with no retained credentials/infrastructure,
+`scripts/azure-arm64-live-validation.ps1` defaults to a read-only plan;
+`-Action Run` explicitly provisions a billable Entra-only/OIDC target, runs the
+suites, and verifies complete deletion. Its receipt supports `-Action Cleanup`
+recovery after forced termination.
 
 sqlpysim Windows tests use `smoke-test.ps1` and `full-test-suite.ps1`.
 Native Linux/WSL Bash suites are supported for both tools, so PowerShell is not

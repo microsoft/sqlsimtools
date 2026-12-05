@@ -20,6 +20,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $false
 $root = Split-Path $PSScriptRoot -Parent
 $output = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)
 New-Item -ItemType Directory -Path $output -Force | Out-Null
@@ -103,6 +104,24 @@ print(json.dumps({"platform": sysconfig.get_platform(), "mssql_python": driver.v
     $evidence.checks += 'python_unit_tests'
 
     if ($Live) {
+        $engineAuth = if ($UseToken) { @('-T','-') } else { @('-U',$Username,'-P','-') }
+        $secret = if ($UseToken) { $UseToken } else { $Password }
+        if (-not $UseToken -and $Server -notmatch 'database\.windows\.net|database\.fabric\.microsoft\.com') {
+            $engineAuth += '-C'
+        }
+        $ready = $false
+        $deadline = [DateTime]::UtcNow.AddMinutes(5)
+        do {
+            $probe = $secret | & $exe -S $Server -d $Database @engineAuth -Q 'SELECT 1' -l 10 -json -q
+            if ($LASTEXITCODE -eq 0) {
+                ($probe -join "`n") | ConvertFrom-Json | Out-Null
+                $ready = $true
+                break
+            }
+            Write-Host 'SQL readiness has not succeeded yet; retrying within the five-minute bootstrap deadline.'
+            Start-Sleep -Seconds 10
+        } while ([DateTime]::UtcNow -lt $deadline)
+        if (-not $ready) { throw 'Dedicated SQL target readiness timed out. No live suite was accepted as passed.' }
         $auth = if ($UseToken) { @{ UseToken = $UseToken } } else { @{ Username = $Username; Password = $Password } }
         & (Join-Path $root 'sqlsim\full-test-suite.ps1') -SkipBuild -SkipScale -StopOnError `
             -Server $Server -Database $Database -SqlsimExecutable $exe @auth `
