@@ -18,6 +18,7 @@ BeforeAll {
                 $s.GroupExists = $true
                 $s.GroupName = $a[[array]::IndexOf($a,'--name')+1]
                 $s.RunId = $s.GroupName.Substring('rg-sqlsim-arm64-'.Length)
+                $s.Scope = "/subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/$($s.GroupName)"
             }
             'group show' { $value = @{tags=@{'sqlsimtools-purpose'=$s.Purpose;'sqlsimtools-run'=$s.RunId}} }
             'group delete' { if ($s.DeleteFails) { $global:LASTEXITCODE = 8 } else { $s.GroupExists = $false } }
@@ -26,6 +27,15 @@ BeforeAll {
                 if ($s.ForeignResource) { $value = @(@{id="$($s.Scope)/providers/Microsoft.Storage/storageAccounts/foreign"}) }
             }
             'identity create' { $value = @{clientId='33333333-3333-3333-3333-333333333333';principalId='44444444-4444-4444-4444-444444444444'} }
+            'vm list-skus' { $value = @(@{name='Standard_D16s_v5';resourceType='virtualMachines';family='standardDSv5Family';restrictions=@()}) }
+            'vm list-usage' { $value = @(@{name=@{value='cores'};currentValue=0;limit=100},@{name=@{value='standardDSv5Family'};currentValue=0;limit=100}) }
+            'vm image' { $value = @{name='24.04.20261201'} }
+            'vm create' { if ($s.ProvisionFails) { $global:LASTEXITCODE = 7 } }
+            'vm run-command' { $value = @{value=@(@{message='SQL Server 2025; SQLSIM_FIXTURE_READY'})} }
+            'network nsg' { }
+            'network vnet' { }
+            'network nic' { }
+            'network public-ip' { $value = @{publicIp=@{ipAddress='203.0.113.5'}} }
             'identity federated-credential' { }
             'sql server' {
                 $s.Scope = "/subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/$($s.GroupName)"
@@ -56,17 +66,38 @@ BeforeAll {
                 if ($s.OidcUnavailable) { $global:LASTEXITCODE = 1; return }
                 @{use_default=(!$s.CustomOidc);use_immutable_subject=$true;sub_claim_prefix='repo:microsoft@123/sqlsimtools@456'} | ConvertTo-Json -Compress
             }
+            'api repos/microsoft/sqlsimtools/actions/runs/123/artifacts' {
+                @{artifacts=@(@{name='arm64-runner-network'})} | ConvertTo-Json -Compress
+            }
+            'secret set' { $input | Out-Null; $s.SecretName=$a[2]; $s.SecretExists=$true }
+            'secret delete' { if ($s.SecretDeleteFails) { $global:LASTEXITCODE=9 } else { $s.SecretExists=$false } }
+            'secret list' {
+                $secrets = if ($s.SecretExists) { @(@{name=$s.SecretName}) } else { @() }
+                ConvertTo-Json -InputObject $secrets -Compress
+            }
             'workflow run' { 'https://github.com/microsoft/sqlsimtools/actions/runs/123' }
             'run watch' { if ($s.TestFails) { $global:LASTEXITCODE = 1 } }
-            'run view' { 'sanitized runner log' }
+            'run view' { if ($a -contains '--json') { 'completed' } else { 'sanitized runner log' } }
             'run download' {
                 $directory = $a[[array]::IndexOf($a,'--dir')+1]
                 New-Item -ItemType Directory -Path $directory | Out-Null
-                @{status='passed';live_status='passed_scale_excluded';source_commit=('a'*40);process_architecture='Arm64'} |
+                if ($a -contains 'arm64-runner-network') {
+                    @{ipv4='203.0.113.4';github_run='123';source_commit=($(if ($s.BadNetwork) { 'b'*40 } else { 'a'*40 }))} |
+                        ConvertTo-Json | Set-Content -LiteralPath (Join-Path $directory 'runner-network.json')
+                    return
+                }
+                @{status='passed';live_status='passed_scale_excluded';source_commit=('a'*40);process_architecture='Arm64';authentication='sql'} |
                     ConvertTo-Json | Set-Content -LiteralPath (Join-Path $directory 'arm64-validation.json')
             }
             default { throw "Unexpected GitHub command: $($a -join ' ')" }
         }
+    }
+    function global:ssh-keygen {
+        $a=@($args)
+        $key=$a[[array]::IndexOf($a,'-f')+1]
+        'test-only private key' | Set-Content -LiteralPath $key
+        'test-only public key' | Set-Content -LiteralPath "$key.pub"
+        $global:LASTEXITCODE=0
     }
 }
 
@@ -77,6 +108,7 @@ Describe 'Ephemeral ARM64 SQL lifecycle' {
             GroupExists=$false;GroupName='';RunId='';Scope='';Purpose='sqlsimtools-arm64-ephemeral'
             ProvisionFails=$false;TestFails=$false;DeleteFails=$false;ForeignResource=$false
             OidcUnavailable=$false;CustomOidc=$false
+            SecretName='';SecretExists=$false;SecretDeleteFails=$false;BadNetwork=$false
         }
         $script:state = $global:SqlsimArmAzureState
         $script:parameters = @{OutputDirectory=(Join-Path $TestDrive ([guid]::NewGuid().ToString('N')))}
@@ -130,6 +162,42 @@ Describe 'Ephemeral ARM64 SQL lifecycle' {
         { & $script:controller @script:parameters -Action Run } | Should -Throw '*Azure CLI failed*'
         $state.GroupExists | Should -BeTrue
     }
+    It 'runs a separate SQL VM without OIDC and deletes its secret and local credential files' {
+        $state.OidcUnavailable = $true
+        & $script:controller @script:parameters -Action Run -Target SqlServerVm
+        $state.GroupExists | Should -BeFalse
+        $state.SecretExists | Should -BeFalse
+        @($state.Calls | Where-Object { $_[0] -in 'identity','sql','role' }).Count | Should -Be 0
+        $rule = @($state.Calls | Where-Object { $_[0] -eq 'network' -and $_ -contains 'rule' })[0]
+        $rule[[array]::IndexOf($rule,'--source-address-prefixes')+1] | Should -Be '203.0.113.4/32'
+        $rule[[array]::IndexOf($rule,'--destination-port-ranges')+1] | Should -Be '1433'
+        @(Get-ChildItem -LiteralPath $parameters.OutputDirectory -Recurse |
+            Where-Object { $_.Name -in 'vm-init.sh','vm-key','vm-key.pub' }).Count | Should -Be 0
+    }
+    It 'deletes the VM even when GitHub secret deletion fails and permits recovery' {
+        $state.SecretDeleteFails = $true
+        { & $script:controller @script:parameters -Action Run -Target SqlServerVm } | Should -Throw '*SQL secret deletion failed*'
+        $state.GroupExists | Should -BeFalse
+        $state.SecretExists | Should -BeTrue
+        $state.SecretDeleteFails = $false
+        $receiptPath = (Get-ChildItem -LiteralPath $parameters.OutputDirectory -Recurse -Filter ephemeral-target.json).FullName
+        & $script:controller -Action Cleanup -ReceiptPath $receiptPath
+        $state.SecretExists | Should -BeFalse
+    }
+    It 'refuses mismatched network evidence and tears down without opening SQL ingress' {
+        $state.BadNetwork = $true
+        { & $script:controller @script:parameters -Action Run -Target SqlServerVm } | Should -Throw '*network evidence does not match*'
+        $state.GroupExists | Should -BeFalse
+        $state.SecretExists | Should -BeFalse
+        @($state.Calls | Where-Object { $_ -contains 'rule' }).Count | Should -Be 0
+    }
+    It 'removes private bootstrap files and the group when VM provisioning fails' {
+        $state.ProvisionFails = $true
+        { & $script:controller @script:parameters -Action Run -Target SqlServerVm } | Should -Throw '*Azure CLI failed*'
+        $state.GroupExists | Should -BeFalse
+        @(Get-ChildItem -LiteralPath $parameters.OutputDirectory -Recurse |
+            Where-Object { $_.Name -in 'vm-init.sh','vm-key','vm-key.pub' }).Count | Should -Be 0
+    }
     It 'refuses deletion when ownership tags do not match' {
         $state.Purpose = 'another-owner'
         { & $script:controller @script:parameters -Action Run } | Should -Throw '*ownership mismatch*'
@@ -161,6 +229,6 @@ Describe 'Ephemeral ARM64 SQL lifecycle' {
 }
 
 AfterAll {
-    Remove-Item Function:\az,Function:\gh -ErrorAction SilentlyContinue
+    Remove-Item Function:\az,Function:\gh,Function:\ssh-keygen -ErrorAction SilentlyContinue
     Remove-Variable SqlsimArmAzureState -Scope Global -ErrorAction SilentlyContinue
 }

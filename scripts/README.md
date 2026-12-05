@@ -8,7 +8,7 @@ Run them from the repository root:
 | Script | Purpose |
 | --- | --- |
 | `azure-live-validation.ps1` | Previews or runs validation on a dedicated on-demand Azure VM, downloads logs, and deallocates it |
-| `azure-arm64-live-validation.ps1` | Creates a temporary Entra-only Azure SQL/OIDC target, runs native ARM64 live tests, and verifies complete deletion |
+| `azure-arm64-live-validation.ps1` | Runs native ARM64 live tests with an ephemeral Azure SQL/OIDC or SQL Server 2025 VM target, then verifies resource/credential deletion |
 | `check-engine-parity.ps1` | Checks shared sqlsim and sqlpysim command behavior |
 | `check-suite-parity.ps1` | Confirms Windows and Linux test suites cover the same tests |
 | `check-test-prerequisites.ps1` | Checks prerequisites used by repository test workflows |
@@ -110,6 +110,47 @@ Forced process termination can bypass `finally`: use the receipt recovery
 command immediately. Auto-pause reduces compute exposure but does not replace
 deletion. Do not dispatch `arm64_live_config` manually without its owning
 controller and teardown plan.
+
+### Disposable Windows ARM64 SQL authentication
+
+To validate Windows ARM64 SQL execution without using an Entra identity on the
+runner, select a **separate SQL Server 2025 fixture**, not the Entra-only Azure
+SQL target:
+
+```powershell
+.\scripts\azure-arm64-live-validation.ps1 -Target SqlServerVm
+.\scripts\azure-arm64-live-validation.ps1 -Action Run -Target SqlServerVm -Ref 1.1.0
+```
+
+This creates a fresh East US 2 Ubuntu 24.04 D16s v5 VM (16 vCPUs / 64 GiB),
+64-GiB Standard SSD, and Standard public IPv4. They are **billable until deletion**.
+SQL Server Developer uses the pinned `2025-CU11-ubuntu-24.04` container image.
+The signed-in local Azure CLI provisions the fixture; the GitHub ARM64 runner
+never signs in to Azure. No tenant policy, Entra identity, or Azure SQL policy
+is changed.
+
+The password is generated cryptographically for the run. A uniquely named
+`SQLSIM_ARM64_SQL_<run-id>` repository Actions secret carries it to the live
+step; it is never a workflow input, process argument, receipt, or log.
+Private local bootstrap/key files and guest password files are temporary.
+SQL clients receive credentials on stdin through the existing suite launchers.
+The fixture uses encrypted connections with its self-signed certificate
+trusted explicitly by the existing isolated SQL-auth test convention.
+
+There is no SSH ingress and initially no public SQL ingress. The runner uploads
+its IPv4/source/run evidence; the local controller checks it and opens TCP 1433
+for that **one IPv4/32 only**. Native ARM64 full/nested smoke and native Python
+smoke/full run with the 1,024-connection scale gate explicitly excluded.
+This is SQL-auth execution coverage, **not Azure SQL/Entra coverage or macOS**.
+
+The same guarded receipt/Cleanup flow removes the run-only GitHub secret and
+deletes the complete dedicated group, including VM, disk, NIC, NSG, VNet and IP.
+Secret deletion failure is surfaced even when Azure deletion succeeds; Cleanup
+can recover the orphaned secret after the group is gone. Local sensitive files
+are removed even on failure. Forced process termination still requires immediate
+receipt recovery; never dispatch `arm64_sql_config` without its owning controller.
+Permission to manage repository Actions secrets is required in addition to
+Azure compute/network provisioning and GitHub workflow dispatch.
 
 ## On-demand Azure validation VM
 

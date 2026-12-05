@@ -192,6 +192,18 @@ the firewall to the exact runner IP, downloads evidence, and deletes its
 dedicated server/database, identity/federation, firewall, and role assignments.
 See [receipt recovery and safety rules](scripts/README.md#ephemeral-arm64-live-sql--oidc).
 
+For Windows ARM64 **SQL authentication** against a separate disposable SQL Server
+2025 VM fixture, use:
+
+```powershell
+.\scripts\azure-arm64-live-validation.ps1 -Action Run -Target SqlServerVm -Ref 1.1.0
+```
+
+This uses a billable D16s v5 VM, run-only GitHub SQL secret, and one runner IPv4/32
+SQL rule, then deletes all owned VM/network/disk resources and the secret.
+It does not alter or validate Entra/Conditional Access or the Azure SQL target.
+See [credential handling, costs and recovery](scripts/README.md#disposable-windows-arm64-sql-authentication).
+
 The [Studio preview workflow](.github/workflows/studio-private-preview.yml)
 builds with the existing sqlsim and Studio scripts on Ubuntu 24.04 x64 and a
 native Windows 11 ARM64 runner. Both use native Python 3.11 and the pinned

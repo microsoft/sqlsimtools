@@ -31,6 +31,7 @@ $evidence = [ordered]@{
     process_architecture = [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString()
     checks = @()
     live_status = if ($Live) { 'pending' } else { 'not_requested' }
+    authentication = if (-not $Live) { 'not_requested' } elseif ($UseToken) { 'access_token' } else { 'sql' }
     started_at = [DateTime]::UtcNow.ToString('o')
 }
 
