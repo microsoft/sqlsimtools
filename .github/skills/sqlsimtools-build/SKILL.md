@@ -134,6 +134,12 @@ VM/network/disk resources afterward. This needs repository secret-management
 permission; it does not change tenant policy or validate Azure SQL/Entra auth.
 Existing subnet NSGs or SQL-deny policies require an approved reachable target;
 the controller fails closed without changing policies or tunneling/remapping SQL.
+`-Action Run -Target AzureSqlSqlAuth` uses a fresh billable serverless Azure SQL
+Database instead, with ARM secure parameter transport and the same run-only
+secret/exact runner-IP handshake. It verifies permitted SQL-auth/public access
+without changing Entra-only/private endpoint policies, then deletes all owned
+target resources, the secret and private files. This is Azure SQL/SQL-auth
+coverage only; Entra/managed-identity and macOS coverage remain separate.
 
 sqlpysim Windows tests use `smoke-test.ps1` and `full-test-suite.ps1`.
 Native Linux/WSL Bash suites are supported for both tools, so PowerShell is not

@@ -160,6 +160,38 @@ receipt recovery; never dispatch `arm64_sql_config` without its owning controlle
 Permission to manage repository Actions secrets is required in addition to
 Azure compute/network provisioning and GitHub workflow dispatch.
 
+### Temporary Azure SQL Database with SQL authentication
+
+For a fresh **Azure SQL Database** target rather than a SQL Server VM:
+
+```powershell
+.\scripts\azure-arm64-live-validation.ps1 -Target AzureSqlSqlAuth
+.\scripts\azure-arm64-live-validation.ps1 -Action Run -Target AzureSqlSqlAuth -Ref 1.1.0
+```
+
+This uses East US 2 General Purpose Gen5 serverless, 0.5-2 vCores, 32-GiB storage,
+LRS backup and 15-minute auto-pause. Compute/storage are **billable until deletion**.
+The signed-in local Azure CLI provisions a new dedicated SQL logical server and
+database. No existing Entra-only server is changed, no identity/federation is
+created, and the GitHub runner does not sign in to Azure.
+
+The password is passed to an ARM `secureString` parameter through an owner-only
+local parameter file, never a process argument. A run-only Actions secret
+carries it to the native clients, which use the existing stdin launchers.
+TLS 1.2 and normal server-certificate validation are retained. Proxy connection
+policy limits traffic to TCP 1433. Verified runner IPv4/source evidence drives
+one exact-IP SQL firewall rule; "Allow Azure services" is never enabled.
+
+The controller verifies public access is permitted, Entra-only authentication
+has not been imposed, and no unexpected firewall rules exist. Deployment/policy
+denial fails explicitly; it does not disable Entra-only policy, reopen a
+private/perimeter-only endpoint, or change existing firewall rules.
+Both the run-only secret and the complete dedicated server/database group are
+deleted and verified afterward, including on failure. Private parameter files
+are removed. The existing receipt `-Action Cleanup` command handles interruptions.
+This validates Windows ARM64 **Azure SQL/SQL-auth** execution, not Entra/managed
+identity authentication, native SQL Server 2025 behavior or macOS execution.
+
 ## On-demand Azure validation VM
 
 Use PowerShell **7.4+** on Windows with Azure CLI signed in (`az login`) and

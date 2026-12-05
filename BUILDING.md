@@ -204,6 +204,18 @@ SQL rule, then deletes all owned VM/network/disk resources and the secret.
 It does not alter or validate Entra/Conditional Access or the Azure SQL target.
 See [credential handling, costs and recovery](scripts/README.md#disposable-windows-arm64-sql-authentication).
 
+For a fresh **Azure SQL Database with SQL authentication**, instead of a VM:
+
+```powershell
+.\scripts\azure-arm64-live-validation.ps1 -Action Run -Target AzureSqlSqlAuth -Ref 1.1.0
+```
+
+The billable serverless target uses a run-only secret, ARM secure parameter file,
+validated TLS and one exact runner-IP SQL firewall rule, then verifies complete
+target/secret deletion. It stops if Azure policy requires private-only or
+Entra-only access; it does not change those policies. See
+[Azure SQL authentication, costs and recovery](scripts/README.md#temporary-azure-sql-database-with-sql-authentication).
+
 The [Studio preview workflow](.github/workflows/studio-private-preview.yml)
 builds with the existing sqlsim and Studio scripts on Ubuntu 24.04 x64 and a
 native Windows 11 ARM64 runner. Both use native Python 3.11 and the pinned

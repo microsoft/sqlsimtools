@@ -12,7 +12,7 @@ on:
         type: string
         default: ''
       arm64_sql_config:
-        description: Disposable SQL Server VM target JSON from azure-arm64-live-validation.ps1
+        description: Disposable Azure SQL or SQL Server VM SQL-auth target JSON from azure-arm64-live-validation.ps1
         type: string
         default: ''
   pull_request:
@@ -234,10 +234,18 @@ jobs:
         run: |
           $config = $env:ARM64_SQL_CONFIG | ConvertFrom-Json
           if ($config.run_id -notmatch '^[a-f0-9]{32}$' -or $config.ref -ne $env:GITHUB_REF_NAME -or
-              $config.database -ne 'validation' -or $config.username -ne 'sa' -or
-              $config.secret_name -cne "SQLSIM_ARM64_SQL_$($config.run_id.ToUpperInvariant())" -or
-              $config.server -notmatch '^(\d{1,3}\.){3}\d{1,3},1433$') { throw 'Invalid disposable SQL fixture configuration.' }
-          [Net.IPAddress]::Parse(($config.server -split ',')[0]) | Out-Null
+              $config.database -ne 'validation' -or
+              $config.secret_name -cne "SQLSIM_ARM64_SQL_$($config.run_id.ToUpperInvariant())") { throw 'Invalid disposable SQL fixture configuration.' }
+          if ($config.target -eq 'AzureSqlSqlAuth') {
+            if ($config.username -ne 'sqlsim' -or $config.server -ne "sqlsim-arm64-$($config.run_id).database.windows.net") {
+              throw 'Invalid dedicated Azure SQL SQL-auth target.'
+            }
+          } elseif (-not $config.target -or $config.target -eq 'SqlServerVm') {
+            if ($config.username -ne 'sa' -or $config.server -notmatch '^(\d{1,3}\.){3}\d{1,3},1433$') {
+              throw 'Invalid SQL Server VM target.'
+            }
+            [Net.IPAddress]::Parse(($config.server -split ',')[0]) | Out-Null
+          } else { throw 'Unsupported SQL-auth target type.' }
           "secret_name=$($config.secret_name)" | Add-Content -LiteralPath $env:GITHUB_OUTPUT
           $ipText = (Invoke-RestMethod 'https://api.ipify.org').Trim()
           $ip = [Net.IPAddress]::Parse($ipText)

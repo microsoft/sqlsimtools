@@ -26,7 +26,15 @@ BeforeAll {
                 $value = @()
                 if ($s.ForeignResource) { $value = @(@{id="$($s.Scope)/providers/Microsoft.Storage/storageAccounts/foreign"}) }
                 if ($s.PolicyNsg) { $value = @(@{id="$($s.Scope)/providers/Microsoft.Network/networkSecurityGroups/managed-fixture-subnet"}) }
+                if ($s.PaaSServerCreated) { $value += @{id="$($s.Scope)/providers/Microsoft.Sql/servers/sqlsim-arm64-$($s.RunId)"} }
             }
+            'deployment group' {
+                if ($s.DeploymentFails) { $global:LASTEXITCODE=7 } else {
+                    $s.PaaSServerCreated=$true
+                    $value=@{properties=@{provisioningState='Succeeded'}}
+                }
+            }
+            'rest --method' { $value=@{value=@(@{properties=@{azureADOnlyAuthentication=$s.PaaSOnlyEntra}})} }
             'identity create' { $value = @{clientId='33333333-3333-3333-3333-333333333333';principalId='44444444-4444-4444-4444-444444444444'} }
             'vm list-skus' { $value = @(@{name='Standard_D16s_v5';resourceType='virtualMachines';family='standardDSv5Family';restrictions=@()}) }
             'vm list-usage' { $value = @(@{name=@{value='cores'};currentValue=0;limit=100},@{name=@{value='standardDSv5Family'};currentValue=0;limit=100}) }
@@ -54,6 +62,17 @@ BeforeAll {
                 $s.Scope = "/subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/$($s.GroupName)"
                 if ($a[2] -eq 'create') { $value = @{id="$($s.Scope)/providers/Microsoft.Sql/servers/sqlsim-arm64-$($s.RunId)"} }
                 elseif ($a[2] -eq 'ad-only-auth') { $value = @{azureADOnlyAuthentication=$true} }
+                elseif ($a[2] -eq 'show') {
+                    $value=@{publicNetworkAccess=($(if($s.PaaSNetworkDisabled){'Disabled'}else{'Enabled'}));
+                        administratorLogin='sqlsim';minimalTlsVersion='1.2'}
+                } elseif ($a[2] -eq 'firewall-rule') {
+                    if ($a[3] -eq 'list') { $value=@($s.FirewallRules.ToArray()) }
+                    elseif ($a[3] -eq 'create') {
+                        $s.FirewallRules.Add(@{name=$a[[array]::IndexOf($a,'--name')+1];
+                            startIpAddress=$a[[array]::IndexOf($a,'--start-ip-address')+1];
+                            endIpAddress=$a[[array]::IndexOf($a,'--end-ip-address')+1]})
+                    }
+                }
             }
             'role assignment' {
                 if ($a[2] -eq 'create') {
@@ -126,6 +145,8 @@ Describe 'Ephemeral ARM64 SQL lifecycle' {
             OidcUnavailable=$false;CustomOidc=$false
             SecretName='';SecretExists=$false;SecretDeleteFails=$false;BadNetwork=$false
             PolicyNsg=$false;SharedPolicyNsg=$false;DenySql=$false;PolicyNsgAfterWatch=$false
+            PaaSServerCreated=$false;PaaSNetworkDisabled=$false;PaaSOnlyEntra=$false;DeploymentFails=$false
+            FirewallRules=[Collections.Generic.List[object]]::new()
         }
         $script:state = $global:SqlsimArmAzureState
         $script:parameters = @{OutputDirectory=(Join-Path $TestDrive ([guid]::NewGuid().ToString('N')))}
@@ -163,6 +184,43 @@ Describe 'Ephemeral ARM64 SQL lifecycle' {
         $state.OidcUnavailable = $true
         { & $script:controller @script:parameters -Action Run } | Should -Throw '*Cannot read repository OIDC*'
         @($state.Calls | Where-Object { $_ -contains 'create' }).Count | Should -Be 0
+    }
+    It 'uses a fresh Azure SQL SQL-auth target with secure parameter transport and one exact runner rule' {
+        $state.OidcUnavailable = $true
+        & $script:controller @script:parameters -Action Run -Target AzureSqlSqlAuth
+        $state.GroupExists | Should -BeFalse
+        $state.SecretExists | Should -BeFalse
+        $state.FirewallRules.Count | Should -Be 1
+        $state.FirewallRules[0].startIpAddress | Should -Be '203.0.113.4'
+        $state.FirewallRules[0].endIpAddress | Should -Be '203.0.113.4'
+        @($state.Calls | Where-Object { $_[0] -in 'identity','network','vm','role' -or $_ -contains '--admin-password' }).Count | Should -Be 0
+        @(Get-ChildItem -LiteralPath $parameters.OutputDirectory -Recurse -Filter sql-parameters.json).Count | Should -Be 0
+    }
+    It 'rejects policy-imposed private-only Azure SQL access without enabling it or retaining credentials' {
+        $state.PaaSNetworkDisabled = $true
+        { & $script:controller @script:parameters -Action Run -Target AzureSqlSqlAuth } | Should -Throw '*No policy override*'
+        $state.GroupExists | Should -BeFalse
+        $state.SecretExists | Should -BeFalse
+        $state.FirewallRules.Count | Should -Be 0
+    }
+    It 'rejects policy-imposed Entra-only Azure SQL without disabling the policy' {
+        $state.PaaSOnlyEntra = $true
+        { & $script:controller @script:parameters -Action Run -Target AzureSqlSqlAuth } | Should -Throw '*Entra-only*'
+        $state.GroupExists | Should -BeFalse
+        $state.SecretExists | Should -BeFalse
+        @($state.Calls | Where-Object { $_ -contains 'disable' }).Count | Should -Be 0
+    }
+    It 'rejects unexpected broad Azure SQL firewall rules rather than changing them' {
+        $state.FirewallRules.Add(@{name='unexpected';startIpAddress='0.0.0.0';endIpAddress='0.0.0.0'})
+        { & $script:controller @script:parameters -Action Run -Target AzureSqlSqlAuth } | Should -Throw '*pre-existing Azure SQL firewall rules*'
+        $state.GroupExists | Should -BeFalse
+        $state.SecretExists | Should -BeFalse
+    }
+    It 'cleans secure parameter files and the group when Azure SQL deployment fails' {
+        $state.DeploymentFails = $true
+        { & $script:controller @script:parameters -Action Run -Target AzureSqlSqlAuth } | Should -Throw '*Azure CLI failed*'
+        $state.GroupExists | Should -BeFalse
+        @(Get-ChildItem -LiteralPath $parameters.OutputDirectory -Recurse -Filter sql-parameters.json).Count | Should -Be 0
     }
     It 'refuses speculative trust for a custom repository OIDC template' {
         $state.CustomOidc = $true

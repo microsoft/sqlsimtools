@@ -7,13 +7,14 @@
     Plan is read-only. Run uses the signed-in Azure subscription and GitHub CLI.
     AzureSql uses Entra-only/OIDC. SqlServerVm uses a separate SQL Server 2025
     fixture with a run-only SQL password/GitHub secret, both deleted afterward.
+    AzureSqlSqlAuth uses a fresh Azure SQL target with run-only SQL credentials.
     Neither mode changes tenant security policies. Resources are billable.
     Cleanup recovers a previous interrupted run using its receipt.
 #>
 [CmdletBinding(SupportsShouldProcess)]
 param(
     [ValidateSet('Plan','Run','Cleanup')][string]$Action = 'Plan',
-    [ValidateSet('AzureSql','SqlServerVm')][string]$Target = 'AzureSql',
+    [ValidateSet('AzureSql','SqlServerVm','AzureSqlSqlAuth')][string]$Target = 'AzureSql',
     [string]$SubscriptionId,
     [ValidatePattern('^[a-z0-9-]+$')][string]$Location = 'eastus2',
     [ValidatePattern('^[a-zA-Z0-9][a-zA-Z0-9._/-]*$')][string]$Ref = '1.1.0',
@@ -41,6 +42,63 @@ function Get-RunSecrets {
     $out = & gh secret list --repo $repository --json name
     if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect run-only GitHub secret ownership/cleanup.' }
     @(($out -join "`n") | ConvertFrom-Json)
+}
+
+function Publish-RunSqlSecret {
+    param([string]$Password)
+    if ((Get-RunSecrets).name -contains $receipt.secret_name) { throw 'Generated GitHub secret already exists; refusing overwrite.' }
+    $Password | & gh secret set $receipt.secret_name --repo $repository
+    if ($LASTEXITCODE -ne 0) { throw 'Run-only SQL secret publication failed.' }
+}
+
+function New-AzureSqlDatabase {
+    Invoke-Azure @('sql','db','create','--resource-group',$receipt.resource_group,'--server',$receipt.server,
+        '--name',$receipt.database,'--edition','GeneralPurpose','--family','Gen5','--capacity','2',
+        '--compute-model','Serverless','--min-capacity','0.5','--auto-pause-delay','15','--max-size','32GB',
+        '--backup-storage-redundancy','Local') | Out-Null
+}
+
+function Assert-AzureSqlAuthentication {
+    $server = Invoke-Azure @('sql','server','show','--resource-group',$receipt.resource_group,'--name',$receipt.server)
+    if ($server.publicNetworkAccess -ne 'Enabled' -or $server.administratorLogin -ne 'sqlsim' -or
+        $server.minimalTlsVersion -ne '1.2') {
+        throw 'Azure SQL did not retain the requested SQL-auth/TLS/public-access configuration. No policy override will be attempted.'
+    }
+    $url = "https://management.azure.com/subscriptions/$SubscriptionId/resourceGroups/$($receipt.resource_group)/providers/Microsoft.Sql/servers/$($receipt.server)/azureADOnlyAuthentications?api-version=2023-08-01"
+    $auth = Invoke-Azure @('rest','--method','get','--url',$url)
+    if ($null -eq $auth.value -or $auth.nextLink) { throw 'Cannot verify complete Azure SQL authentication policy.' }
+    foreach ($item in $auth.value) {
+        if ($item.properties.azureADOnlyAuthentication -isnot [bool] -or $item.properties.azureADOnlyAuthentication) {
+            throw 'Azure SQL requires Entra-only authentication or returned an invalid policy. No policy override will be attempted.'
+        }
+    }
+}
+
+function New-AzureSqlFixture {
+    $password = 'Ss1!' + [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
+    $parameters = @{
+        serverName=@{value=$receipt.server};location=@{value=$Location};password=@{value=$password}
+    }
+    $path = Join-Path $runDirectory 'sql-parameters.json'
+    $parameters | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $path -Encoding utf8
+    $deployment = Invoke-Azure @('deployment','group','create','--resource-group',$receipt.resource_group,
+        '--name','sql-auth-fixture','--template-file',(Join-Path $PSScriptRoot 'azure-arm64-sql-server.json'),
+        '--parameters',"@$path")
+    if ($deployment.properties.provisioningState -ne 'Succeeded') { throw 'Azure SQL server deployment did not succeed.' }
+    Assert-AzureSqlAuthentication
+    Invoke-Azure @('sql','server','conn-policy','update','--resource-group',$receipt.resource_group,
+        '--server',$receipt.server,'--connection-type','Proxy') | Out-Null
+    New-AzureSqlDatabase
+    $rules = @(Invoke-Azure @('sql','server','firewall-rule','list','--resource-group',$receipt.resource_group,'--server',$receipt.server))
+    if ($rules.Count) { throw 'Unexpected pre-existing Azure SQL firewall rules; refusing to broaden or alter them.' }
+    Publish-RunSqlSecret $password
+    $password = $null
+    $receipt.sql_address = "$($receipt.server).database.windows.net"
+    Save-Receipt
+    @{
+        target='AzureSqlSqlAuth';server=$receipt.sql_address;database='validation';username='sqlsim'
+        secret_name=$receipt.secret_name;run_id=$runId;ref=$Ref
+    } | ConvertTo-Json -Compress
 }
 
 function Assert-PublicSqlIngress {
@@ -97,9 +155,7 @@ function New-SqlServerFixture {
     }
     $bootstrap | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $runDirectory 'fixture-bootstrap.json')
     Assert-PublicSqlIngress
-    if ((Get-RunSecrets).name -contains $receipt.secret_name) { throw 'Generated GitHub secret already exists; refusing overwrite.' }
-    $password | & gh secret set $receipt.secret_name --repo $repository
-    if ($LASTEXITCODE -ne 0) { throw 'Run-only SQL secret publication failed.' }
+    Publish-RunSqlSecret $password
     $password = $null
     Save-Receipt
     @{
@@ -124,12 +180,27 @@ function Open-RunnerIngress {
                 $network.github_run -ne $receipt.github_run -or $network.source_commit -ne $receipt.source_commit) {
                 throw 'Runner network evidence does not match the requested run/source.'
             }
+            if ($Target -eq 'AzureSqlSqlAuth') {
+                Assert-AzureSqlAuthentication
+                $rules = @(Invoke-Azure @('sql','server','firewall-rule','list','--resource-group',$receipt.resource_group,'--server',$receipt.server))
+                if ($rules.Count) { throw 'Unexpected Azure SQL firewall rules appeared; refusing alteration.' }
+                $ruleName = "runner-$($receipt.github_run)"
+                Invoke-Azure @('sql','server','firewall-rule','create','--resource-group',$receipt.resource_group,
+                    '--server',$receipt.server,'--name',$ruleName,'--start-ip-address',$network.ipv4,'--end-ip-address',$network.ipv4) | Out-Null
+                $rules = @(Invoke-Azure @('sql','server','firewall-rule','list','--resource-group',$receipt.resource_group,'--server',$receipt.server))
+                if ($rules.Count -ne 1 -or $rules[0].name -ne $ruleName -or
+                    $rules[0].startIpAddress -ne $network.ipv4 -or $rules[0].endIpAddress -ne $network.ipv4) {
+                    throw 'Exact single-runner Azure SQL firewall restriction was not verified.'
+                }
+                $rules | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $runDirectory 'runner-firewall.json')
+            } else {
             Assert-PublicSqlIngress
             Invoke-Azure @('network','nsg','rule','create','-g',$receipt.resource_group,
                 '--nsg-name',"$($receipt.server)-nsg",'-n','runner-sql','--priority','1000',
                 '--access','Allow','--direction','Inbound','--protocol','Tcp',
                 '--source-address-prefixes',"$($network.ipv4)/32",'--source-port-ranges','*',
                 '--destination-address-prefixes','*','--destination-port-ranges','1433') | Out-Null
+            }
             $receipt.runner_ipv4 = $network.ipv4
             Save-Receipt
             return
@@ -149,8 +220,8 @@ function Remove-ValidationTarget {
         $receipt.subscription_id -notmatch '^[0-9a-fA-F-]{36}$') {
         throw 'Invalid receipt; refusing resource deletion.'
     }
-    if ($receipt.target -and $receipt.target -notin 'AzureSql','SqlServerVm') { throw 'Invalid receipt target.' }
-    if ($receipt.target -eq 'SqlServerVm' -and
+    if ($receipt.target -and $receipt.target -notin 'AzureSql','SqlServerVm','AzureSqlSqlAuth') { throw 'Invalid receipt target.' }
+    if ($receipt.target -in 'SqlServerVm','AzureSqlSqlAuth' -and
         $receipt.secret_name -cne "SQLSIM_ARM64_SQL_$($receipt.run_id.ToUpperInvariant())") { throw 'Invalid receipt secret ownership.' }
     $scope = "/subscriptions/$SubscriptionId/resourceGroups/$($receipt.resource_group)"
     $serverId = "$scope/providers/Microsoft.Sql/servers/$($receipt.server)"
@@ -193,7 +264,7 @@ function Remove-ValidationTarget {
         }
     }
     $secretError = $null
-    if ($receipt.target -eq 'SqlServerVm') {
+    if ($receipt.target -in 'SqlServerVm','AzureSqlSqlAuth') {
         try {
             if ($receipt.github_run -and $receipt.status -ne 'passed') {
                 $status = & gh run view $receipt.github_run --repo $repository --json status --jq '.status'
@@ -271,16 +342,20 @@ $editions = @(Invoke-Azure @('sql','db','list-editions','--location',$Location,'
 if (-not ($editions.supportedServiceLevelObjectives | Where-Object { $_.name -eq 'GP_S_Gen5_2' -and $_.status -eq 'Available' })) {
     throw 'Requested 2-vCore serverless SQL SKU is not available in this subscription/location.'
 }
-Write-Host "Plan: new dedicated Entra-only Azure SQL server/database in $Location; serverless 0.5-2 vCores, 32 GiB, LRS backup."
+Write-Host "Plan: new dedicated $Target Azure SQL server/database in $Location; serverless 0.5-2 vCores, 32 GiB, LRS backup."
 Write-Host 'Temporary compute/storage is billable. Run always attempts complete teardown; recover interruptions with Cleanup and its receipt.'
-Write-Host 'GitHub OIDC trusts only this repository/branch; no passwords or repository credentials are stored.'
+if ($Target -eq 'AzureSqlSqlAuth') {
+    Write-Host 'Run-only SQL credentials/Actions secret, exact runner-IP firewall and Proxy TCP 1433; no runner Azure sign-in or Entra policy change.'
+} else {
+    Write-Host 'GitHub OIDC trusts only this repository/branch; no passwords or repository credentials are stored.'
+}
 }
 if ($Action -eq 'Plan' -or -not $PSCmdlet.ShouldProcess("new ephemeral SQL target in $Location", 'Provision, run ARM64 live tests, and delete')) { return }
 
 $runId = [guid]::NewGuid().ToString('N')
 $runDirectory = Join-Path ($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)) "arm64-$runId"
 New-Item -ItemType Directory -Path $runDirectory | Out-Null
-if ($Target -eq 'SqlServerVm') {
+if ($Target -in 'SqlServerVm','AzureSqlSqlAuth') {
     if ($IsWindows) {
         $acl = Get-Acl -LiteralPath $runDirectory
         $acl.SetAccessRuleProtection($true,$false)
@@ -301,7 +376,7 @@ $receipt = [ordered]@{
     ref = $Ref; status = 'running'; teardown = 'pending'; started_at = [DateTime]::UtcNow.ToString('o')
     target = $Target
 }
-if ($Target -eq 'SqlServerVm') { $receipt.secret_name = "SQLSIM_ARM64_SQL_$($runId.ToUpperInvariant())" }
+if ($Target -in 'SqlServerVm','AzureSqlSqlAuth') { $receipt.secret_name = "SQLSIM_ARM64_SQL_$($runId.ToUpperInvariant())" }
 Save-Receipt
 Write-Host "Recovery receipt: $ReceiptPath"
 $cleanupRequired = $false
@@ -325,6 +400,9 @@ try {
     if ($Target -eq 'SqlServerVm') {
         $config = New-SqlServerFixture
         $dispatchInput = "arm64_sql_config=$config"
+    } elseif ($Target -eq 'AzureSqlSqlAuth') {
+        $config = New-AzureSqlFixture
+        $dispatchInput = "arm64_sql_config=$config"
     } else {
     $identity = Invoke-Azure @('identity','create','--name',$receipt.identity,'--resource-group',$receipt.resource_group,'--location',$Location)
     $receipt.principal_id = $identity.principalId
@@ -343,10 +421,7 @@ try {
         '--assignee-principal-type','ServicePrincipal','--role','Reader','--scope',$groupId) | Out-Null
     Invoke-Azure @('role','assignment','create','--assignee-object-id',$identity.principalId,
         '--assignee-principal-type','ServicePrincipal','--role','SQL Server Contributor','--scope',$server.id) | Out-Null
-    Invoke-Azure @('sql','db','create','--resource-group',$receipt.resource_group,'--server',$receipt.server,
-        '--name',$receipt.database,'--edition','GeneralPurpose','--family','Gen5','--capacity','2',
-        '--compute-model','Serverless','--min-capacity','0.5','--auto-pause-delay','15','--max-size','32GB',
-        '--backup-storage-redundancy','Local') | Out-Null
+    New-AzureSqlDatabase
     $policy = Invoke-Azure @('sql','server','ad-only-auth','get','--resource-group',$receipt.resource_group,'--name',$receipt.server)
     if ($policy.azureADOnlyAuthentication -ne $true) { throw 'Entra-only server policy was not verified.' }
     $config = @{
@@ -362,7 +437,7 @@ try {
     $receipt.github_run = $Matches[1]
     Save-Receipt
     Write-Host "Live runner: https://github.com/$repository/actions/runs/$($receipt.github_run)"
-    if ($Target -eq 'SqlServerVm') { Open-RunnerIngress }
+    if ($Target -in 'SqlServerVm','AzureSqlSqlAuth') { Open-RunnerIngress }
     & gh run watch $receipt.github_run --repo $repository --exit-status --interval 30
     $watchExit = $LASTEXITCODE
     & gh run download $receipt.github_run --repo $repository --name native-arm64-validation --dir (Join-Path $runDirectory 'runner')
@@ -374,7 +449,7 @@ try {
     $result = Get-Content -LiteralPath (Join-Path $runDirectory 'runner\arm64-validation.json') -Raw | ConvertFrom-Json
     if ($watchExit -ne 0 -or $result.status -ne 'passed' -or $result.live_status -ne 'passed_scale_excluded' -or
         $result.source_commit -ne $receipt.source_commit -or $result.process_architecture -ne 'Arm64' -or
-        ($Target -eq 'SqlServerVm' -and $result.authentication -ne 'sql')) {
+        ($Target -in 'SqlServerVm','AzureSqlSqlAuth' -and $result.authentication -ne 'sql')) {
         throw 'Native ARM64 live validation did not pass on the requested source.'
     }
     $receipt.status = 'passed'
@@ -396,7 +471,7 @@ try {
             }
         }
         } finally {
-            foreach ($file in @('vm-init.sh','vm-key','vm-key.pub')) {
+            foreach ($file in @('vm-init.sh','vm-key','vm-key.pub','sql-parameters.json')) {
                 $path = Join-Path $runDirectory $file
                 if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path }
             }
