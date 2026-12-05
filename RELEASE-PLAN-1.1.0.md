@@ -7,10 +7,11 @@ for 1.1; the Studio dependency fix is required. SQL Server 2025 is the fully
 validated on-premises target. The user-facing feature scope and ship date are
 still open.
 
-## Resume on another computer (2026-12-04 handoff)
+## Resume on another computer (2026-12-05 UTC handoff)
 
 - Check out and pull branch `1.1.0`. Completed work is committed through
-  `3498438` (complete native full-suite failure output), including `d4b2faa`
+  `ba27152` (hosted scale handoff), including `3498438`
+  (complete native full-suite failure output), `d4b2faa`
   (published Python wheel validation), `bee0d5a`
   (concurrent output/final statistics accuracy) and `cf402b0` (native paths).
   This document is the portable handoff; local chat history, virtual
@@ -19,14 +20,18 @@ still open.
   published `mssql-python==1.19.0` wheel: smoke 53, full 93 plus one Kerberos
   capability skip, unit 31. Native smoke passed 65 with one replay capability
   skip; full passed 208 but failed both 1024-connection tests.
-  [Latest all-tools run](https://github.com/microsoft/sqlsimtools/actions/runs/47407841947)
+  [Latest hosted all-tools run](https://github.com/microsoft/sqlsimtools/actions/runs/47407841947)
   tested source `3498438`. The dispatch-only workflow and maintainer skill
   are pushed separately on `feat/live-validation`, through `929393d`; they
   have not been merged into this release branch or `main`.
   Windows x64 published-wheel validation is complete: smoke 53/53, full
   94/94, unit 31/31, and four focused live checks; details below.
-- Next: resolve the native scale gate on a higher-capacity disposable SQL
-  target. Four-core hosted-runner diagnostics showed near-full SQL CPU and
+- The native scale gate passed on the authorized 16-vCPU Azure VM: full
+  210/210, including both unchanged 1024-connection cases; all selected Python
+  suites passed and deallocation was verified. See
+  [Azure evidence](#azure-vm-scale-validation-2026-12-05-utc).
+  The on-demand scripts and updated handoff are included on this release branch.
+  Four-core hosted-runner diagnostics showed near-full SQL CPU and
   substantial worker waits; increasing workers from automatic 512 to 2048
   did not fix either 1024-connection case, so that tuning was removed.
   Keep the tests enabled. Do not run them on a shared machine or provision
@@ -317,9 +322,10 @@ already enabled.
 - [x] Ubuntu x64 sqlpysim against SQL Server 2025 with published driver 1.19.0:
   smoke 53 passed, full 93 passed / one Kerberos capability skip, unit 31
   passed. See [run 47407841947](https://github.com/microsoft/sqlsimtools/actions/runs/47407841947).
-- [ ] Ubuntu x64 sqlsim full scale gate: smoke 65 passed / one replay
-  capability skip; full 208 passed / two 1024-connection failures, with no
-  scale skips. The operational workflow does not make this gate green.
+- [x] Ubuntu x64 sqlsim full scale gate on the dedicated Azure fixture:
+  smoke 65 passed / one replay capability skip; full 210/210 with no scale
+  skips. See [Azure evidence](#azure-vm-scale-validation-2026-12-05-utc).
+  The four-core hosted workflow still fails its two scale cases.
 - [ ] Windows ARM64 sqlpysim suites against a remote SQL Server 2025 or Azure
   SQL Database target.
 - [ ] Release matrix against SQL Server 2025 and Azure SQL Database, including
@@ -423,7 +429,8 @@ the maintainer's own Windows, Ubuntu, macOS, and Azure environments.
   [run 45308943683](https://github.com/microsoft/sqlsimtools/actions/runs/45308943683).
   Keep both tests enabled and failures visible. The standard four-core runner
   plus its co-located container is not yet validated for this gate.
-  A higher-capacity SQL target is the next experiment, not a proven fix.
+  The dedicated Azure fixture passed the unchanged gate; see
+  [Azure evidence](#azure-vm-scale-validation-2026-12-05-utc).
   Azure SQL jobs pass `-SkipScale` unless the database allows at least 1024
   concurrent logins and workers. For example, General Purpose serverless with a
   10-vCore maximum allows 750 of each.
@@ -469,9 +476,49 @@ the maintainer's own Windows, Ubuntu, macOS, and Azure environments.
   usage, SQL settings, and before/after waits. All eight cases run even
   when earlier ones fail; the job fails on any failed case. Monitor cleanup,
   artifact upload, and disposable-server cleanup completed normally.
-- No self-hosted runner is configured. A higher-capacity target and permission
-  to use it are the remaining infrastructure prerequisite; do not run the
-  scale burst on a shared local SQL instance.
+- No self-hosted runner is configured. The authorized higher-capacity Azure
+  target passed the unchanged gate as recorded below; hosted workflow
+  integration remains separate. Do not run the burst on a shared local SQL instance.
+
+### Azure VM scale validation (2026-12-05 UTC)
+
+- [`scripts/azure-live-validation.ps1`](scripts/azure-live-validation.ps1)
+  used Azure Run Command on a dedicated `Standard_D16s_v5`, Ubuntu 24.04,
+  16 x64 vCPUs / 64 GiB. Exact source:
+  `ba27152fd7fe88a2b8d190173b3da8129252a411`; run ID:
+  `sqlsim-0d44d9f6479f456585b9db85aabcbd59`.
+- SQL Server 2025 CU11, `17.0.5065.9`, Enterprise Developer, from
+  `mcr.microsoft.com/mssql/server:2025-CU11-ubuntu-24.04`.
+  ODBC package `18.7.2.1-1` (reported driver `18.07.0002`).
+  Published `mssql-python==1.19.0` on Python 3.12.3.
+- Native smoke: 65 passed / zero failed / one replay capability skip.
+  Native full: **210 passed / zero failed / zero skipped**, including
+  `Higher Thread Count (1024)` and its prepared-statement counterpart.
+  The existing suites retain `-n 1024 -r 2 -l 60 -v` and
+  `-p -n 1024 -r 1 -l 60 -v`; no scale skips, worker tuning, or test retries.
+  Successful commands' verbose output is not retained by the suite, so this
+  evidence establishes both gate passes, not a separate per-case JSON count.
+- Python unit: 31/31; smoke: 53/53; full: 93 passed / zero failed /
+  one Kerberos capability skip. All five recorded suite exits and the guest
+  result were zero; the controller verified the manifest and guest exit marker.
+- SQL exposed 16 CPUs and 704 automatic workers (`max worker threads=0`).
+  Across the entire suite interval, `THREADPOOL` increased by 154 waits /
+  30378 ms; sampled SQL CPU peaked at 1485.34%. These are whole-interval,
+  sampled diagnostics, not isolated login-cost measurements or wall time.
+  The initial Docker sample artifact contains ANSI terminal sequences despite
+  its `.jsonl` suffix; they were explicitly removed before JSON parsing.
+  Subsequent runs name this raw stream `server-samples.log`.
+- Full logs, source/driver receipts, JSON suite status, and resource diagnostics
+  downloaded to `$HOME\sqlsimtools-validation-results\<run-id>`.
+  Private Blob uploads used the VM's system-assigned identity with access only
+  to the artifact container. Anonymous access is disabled, HTTPS-only is enabled,
+  and minimum TLS is 1.2. No public inbound or SQL port was required.
+- Controller cleanup and independent status inspection verified **VM deallocated**.
+  Disk, public-IP, Blob storage, and transaction charges can remain; no resources
+  were deleted. This passes the native Ubuntu scale gate on the larger fixture,
+  not the existing four-core workflow or Azure SQL/authentication release gates.
+  Reuse and recovery commands are in
+  [`scripts/README.md`](scripts/README.md#on-demand-azure-validation-vm).
 
 ```powershell
 gh workflow run live-validation.yml --repo microsoft/sqlsimtools `

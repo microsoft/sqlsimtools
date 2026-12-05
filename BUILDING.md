@@ -213,6 +213,24 @@ It requires Ubuntu 24.04 or 26.04 x64, `build-essential`, CMake,
 `unixodbc-dev`, and Microsoft ODBC Driver 18. The preflight reports the
 repository-supported `apt-get` command when build packages are missing.
 
+## On-demand Azure live validation
+
+For the 1024-connection gate that has not passed on the standard four-core
+GitHub runner, [`scripts/azure-live-validation.ps1`](scripts/azure-live-validation.ps1)
+provides a larger dedicated Ubuntu VM fixture. Its default action is a read-only
+subscription/SKU/quota/image check. An explicit `-Action Run` provisions or
+starts the VM, runs the unchanged suites, downloads logs, and deallocates it,
+with an Azure auto-shutdown backstop. This does not require organization-level
+GitHub runner permissions.
+
+See [setup, cost warnings, and commands](scripts/README.md#on-demand-azure-validation-vm).
+The 2026-12-05 UTC Run Command validation passed native full 210/210, including
+both unchanged 1024-connection cases, and all selected Python suites.
+See [source and driver evidence](RELEASE-PLAN-1.1.0.md#azure-vm-scale-validation-2026-12-05-utc).
+This resolves the native Ubuntu scale gate on the larger fixture, not the
+four-core hosted workflow or Azure SQL authentication coverage. Deallocation
+was independently verified; disks, public IP, and Blob storage remain billable.
+
 ## Install a source build into a project
 
 To build sqlsim from this checkout and install it, with its manual, examples,

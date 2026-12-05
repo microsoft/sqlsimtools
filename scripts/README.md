@@ -7,6 +7,7 @@ Run them from the repository root:
 
 | Script | Purpose |
 | --- | --- |
+| `azure-live-validation.ps1` | Previews or runs validation on a dedicated on-demand Azure VM, downloads logs, and deallocates it |
 | `check-engine-parity.ps1` | Checks shared sqlsim and sqlpysim command behavior |
 | `check-suite-parity.ps1` | Confirms Windows and Linux test suites cover the same tests |
 | `check-test-prerequisites.ps1` | Checks prerequisites used by repository test workflows |
@@ -16,6 +17,138 @@ Run them from the repository root:
 | `set-welcome-discussion.ps1` | Configures the repository welcome discussion |
 | `sync-plugins.ps1` | Copies canonical public skills into generated plugin packages |
 | `validate-plugins.ps1` | Validates skills, plugin manifests, generated copies, and marketplaces |
+
+## On-demand Azure validation VM
+
+Use PowerShell **7.4+** on Windows with Azure CLI signed in (`az login`) and
+OpenSSH client tools (`ssh`, `scp`, `ssh-keygen`). The active Azure subscription
+is used unless `-SubscriptionId <guid>` is supplied; the script never changes
+your CLI default subscription. You need permission to create/manage compute,
+networking, and the Azure VM auto-shutdown schedule in a dedicated resource group.
+
+The default is **read-only**: it verifies SKU restrictions, regional/family vCPU
+quota, and the Ubuntu image before showing the plan.
+
+```powershell
+.\scripts\azure-live-validation.ps1
+```
+
+Default fixture: one `Standard_D16s_v5` (16 x64 vCPUs, 64 GiB RAM) in `eastus2`,
+Ubuntu 24.04, a 128-GiB Standard SSD OS disk, and a Standard public IPv4 address.
+The 2026-12-04 preflight passed in the maintainer's active subscription; quotas
+are rechecked each time and do not guarantee physical capacity at allocation.
+The observed retail Linux compute rate was USD 0.768/hour, **excluding** disks,
+public IP, and outbound transfer; actual subscription prices can differ.
+Check the [Azure calculator](https://azure.microsoft.com/pricing/calculator/)
+before creating resources. Live validation passed on 2026-12-05 UTC using
+`-Transport RunCommand`: native smoke 65 passed / one capability skip, native
+full 210/210 including both unchanged 1024-connection cases, Python unit 31,
+smoke 53, and full 93 / one capability skip. Deallocation was independently
+verified. See the [source and driver evidence](../RELEASE-PLAN-1.1.0.md#azure-vm-scale-validation-2026-12-05-utc).
+
+To actually create/start and run, supply your approved public **IPv4 /32**
+egress address (replace the documentation address below). This opts into paid
+resources; `-WhatIf` can preview the operation without creating anything.
+Use the address seen by SSH, not necessarily an HTTPS IP-lookup service:
+VPN/proxy routing can give those protocols different public egress addresses.
+
+```powershell
+.\scripts\azure-live-validation.ps1 -Action Run -AdminSourceCidr 203.0.113.10/32
+
+# Shorter check, or run only the native tool while investigating scale:
+.\scripts\azure-live-validation.ps1 -Action Run -AdminSourceCidr 203.0.113.10/32 -Suite smoke
+.\scripts\azure-live-validation.ps1 -Action Run -AdminSourceCidr 203.0.113.10/32 -Tool sqlsim
+
+.\scripts\azure-live-validation.ps1 -Action Status
+.\scripts\azure-live-validation.ps1 -Action Deallocate
+```
+
+### Management-API transport (no SSH connection required)
+
+When VPN/proxy routing makes SSH unreliable, use:
+
+```powershell
+.\scripts\azure-live-validation.ps1 -Action Run -Transport RunCommand
+```
+
+This runs the same payload through Azure Action Run Command. It removes the
+script's SSH allow rule and leaves inbound access denied; no public SQL port is
+opened. `ssh-keygen` is still needed to provision the VM's administrative key,
+but `ssh`, `scp`, and `-AdminSourceCidr` are not required for this transport.
+
+A dedicated, ownership-tagged Standard LRS StorageV2 account is created/reused
+in the same resource group, with anonymous Blob access disabled and an
+`artifacts` container. The VM receives a system-assigned managed identity and
+`Storage Blob Data Contributor` **only at that container's scope**. Upload uses
+the VM's IMDS token, not a storage key or SAS embedded in script arguments.
+The controller downloads through Azure CLI's management-key authentication;
+keys are retrieved internally by Azure CLI, never printed or placed in arguments.
+This needs permission to assign the scoped role and list storage account keys.
+Small storage/transaction charges remain after VM deallocation.
+
+The full archive and explicit guest result manifest are downloaded. The script
+checks the guest exit marker and selected-suite statuses: Run Command API
+`Provisioning succeeded` alone is **not** treated as successful validation.
+Run Command limits `-MaxRunMinutes` to 85, leaving cleanup time within Azure's
+90-minute Action Run Command limit. The VM is deallocated on failures as usual.
+
+`Run` does the following:
+
+- Creates or reuses only the dedicated, ownership-tagged
+  `rg-sqlsimtools-validation` / `sqlsimtools-validation` VM. An existing running
+  VM is refused rather than interrupted; use one controller/run at a time.
+  `-Location`, `-VmSize`, `-ResourceGroup`, and `-VmName` can be overridden.
+  Use the same subscription/group/VM/location overrides for later `Status` or
+  `Deallocate` calls. An existing VM is never automatically resized.
+- Creates a dedicated SSH key under the user's `.ssh` directory if absent;
+  existing keys are never overwritten. Reusing the VM from another computer
+  requires its original key (`-SshKeyPath`). SSH accepts new host keys but rejects
+  changed keys. Only TCP 22 from the supplied /32 is allowed; other inbound
+  traffic is denied. Cold-start SSH readiness has a bounded five-minute window;
+  this does not change SQL login timeouts. SQL Server binds to `127.0.0.1:1433`,
+  never the public IP.
+- Copies the companion
+  [`azure-live-validation-linux.sh`](azure-live-validation-linux.sh), fetches
+  the requested public source ref (`-Ref`, default `1.1.0`), and records its
+  exact SHA. Builds sqlsim using its own script and installs the requested
+  source's pinned Python requirements into an isolated venv. Python is the
+  Ubuntu system version, recorded in the artifacts (not the hosted workflow's
+  Python 3.11 fixture).
+- Runs the selected tools' existing smoke/full suites against a fresh SQL Server
+  2025 CU11 Developer container. Native full runs retain both unchanged
+  **1024-connection** cases: no scale skips, retries added to test commands,
+  weakened authentication, pooling changes, or worker tuning. Suite failures
+  remain failures but do not prevent the other selected suites from running.
+- Retains full suite/provisioning logs, JSON suite exit statuses, source/driver
+  receipts, CPU/memory/limit information, sampled VM/container resources,
+  server settings, and before/after waits. The generated SQL password is passed
+  to tools via stdin; password/environment files are excluded from artifacts
+  and removed during guest cleanup.
+  `server-samples.log` is Docker's raw terminal stream, including ANSI control
+  sequences; strip those sequences before parsing its JSON records.
+- Downloads `results.tar.gz` and writes `receipt.json` under
+  `$HOME\sqlsimtools-validation-results\<run-id>` (override `-OutputDirectory`).
+  Setup/test/download/cleanup failures are reported, not converted to success.
+  If download fails, the archive/logs remain on the VM disk for recovery.
+- Deallocates the VM in `finally` and verifies `VM deallocated`, including
+  partially failed provisioning and failed tests. `-MaxRunMinutes` defaults to
+  60 for the guest payload. Before testing, an Azure daily auto-shutdown schedule
+  is set to the current UTC time plus that limit and 15 minutes as a backstop.
+  It is refreshed on each run; it is **not** a hard billing cap. The VM must be
+  created before the schedule can be set. Forced controller termination,
+  connectivity failures, or Azure control-plane outages can prevent cleanup;
+  check status in the portal and explicitly deallocate if needed.
+
+**Deallocation stops compute billing, not disk or public-IP billing.** The
+resources and logs stay available for the next run. When no longer needed,
+inspect the dedicated resource group in the portal and explicitly delete it
+to remove retained costs. This script never deletes a resource group.
+
+Offline controller regression tests (no Azure resources are created):
+
+```powershell
+Invoke-Pester .\scripts\tests\azure-live-validation.Tests.ps1
+```
 
 ## Plugin maintenance
 

@@ -1,6 +1,6 @@
 # Session handoff: 1.1.0 and sqlsim Studio
 
-Updated: 2026-12-04. Continue on branch `1.1.0` in
+Updated: 2026-12-05 UTC. Continue on branch `1.1.0` in
 `microsoft/sqlsimtools`; its upstream is `origin/1.1.0`.
 This is a portable conversation handoff, not a full chat transcript.
 Private session files, credentials, connection history, browser bootstrap
@@ -36,13 +36,38 @@ Do not commit to `main`.
   [2048-worker experiment](https://github.com/microsoft/sqlsimtools/actions/runs/47407834589)
   still failed both 1024-connection cases; that setting was removed.
   Authentication, encryption, and test thresholds were not weakened.
-- Next: repeat the unchanged ladder/gate on a higher-capacity disposable SQL
-  target. No self-hosted runner is configured; do not provision paid resources
-  without approval or run the burst on a shared machine. The scale gate is
-  unresolved, not waived. ARM64 execution, Azure/auth coverage, real-Mac
-  feedback, support docs, version stamping, and RC validation remain pending.
+- The hosted fixture did not resolve the scale gate. The subsequent authorized
+  Azure VM validation below passed the unchanged gate; the hosted workflow
+  still needs separate integration of a suitable target.
 - Full evidence, dispatch syntax, and the corrected bootstrap guidance are in
   [RELEASE-PLAN-1.1.0.md](RELEASE-PLAN-1.1.0.md#scale-diagnostic-evidence-2026-12-04).
+
+## On-demand Azure validation (2026-12-05 UTC)
+
+- The user authorized a dedicated 16-vCPU / 64-GiB Ubuntu 24.04 VM after cost
+  disclosure. [`scripts/azure-live-validation.ps1`](scripts/azure-live-validation.ps1)
+  ran source `ba27152fd7fe88a2b8d190173b3da8129252a411` against SQL Server
+  2025 CU11 using `-Action Run -Transport RunCommand`. SSH routing was unreliable;
+  Run Command required no public ingress and uploaded private Blob artifacts
+  through the VM's container-scoped managed identity.
+- Native smoke: 65 passed / one replay capability skip. Native full: 210/210,
+  no skips, including both unchanged 1024-connection direct/prepared cases.
+  Python unit: 31/31; smoke: 53/53; full: 93 passed / one Kerberos capability
+  skip. Published `mssql-python` was 1.19.0, Python 3.12.3, and ODBC package
+  18.7.2.1-1. Automatic worker configuration was unchanged.
+- All five suite exits and the guest exit were zero. Artifacts downloaded and
+  VM deallocation was independently verified. Compute is stopped; retained
+  disk, public IP, and Blob storage costs remain. No resources were deleted.
+- Run ID: `sqlsim-0d44d9f6479f456585b9db85aabcbd59`. Local evidence is under
+  `$HOME\sqlsimtools-validation-results\<run-id>` and is not transferred by Git.
+  Usage/recovery and cost warnings are in [`scripts/README.md`](scripts/README.md#on-demand-azure-validation-vm).
+  Controller offline regressions: 17 passed. The new controller, guest payload,
+  tests, and these documentation changes are included on branch `1.1.0`.
+- The native Ubuntu scale gate is resolved on this fixture, not waived.
+  This was SQL authentication to a VM-local container, **not** Azure SQL Database
+  or SQL managed-identity authentication validation. ARM64 execution, Azure/auth
+  coverage, real-Mac feedback, support docs, version stamping, and RC validation
+  remain pending. No release, tag, merge, or runner registration was performed.
 
 ## Earlier work already pushed
 
