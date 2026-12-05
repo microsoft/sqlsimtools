@@ -69,6 +69,33 @@ Do not commit to `main`.
   coverage, real-Mac feedback, support docs, version stamping, and RC validation
   remain pending. No release, tag, merge, or runner registration was performed.
 
+## Larger native replay enhancement for upcoming 1.1.0 (2026-12-05)
+
+The user accepted #51 for 1.1.0 as an enhancement to documented v1.0.0 limits.
+Local changes stream XML into a shared hybrid store, keep smaller captures in
+RAM, and spill larger ones to private delete-on-close files with bounded shared
+caching and external stress sorting. `-replaymemory` controls estimated
+retained data, not whole-process RAM. Studio upload limits remain unchanged.
+Windows x64/ARM64 and Ubuntu builds pass; ARM64 execution remains pending.
+Large offline fixtures exceed both former caps, including a multi-GB capture,
+without retaining the XML or full event tree. Final Windows live validation
+passed smoke 47/47 and full 250/250 on an isolated SQL Server 2025 container,
+with the constrained fixture's scale tests explicitly excluded. A 144.8 MB /
+100,001-event capture replayed twice: fast 200,002 successes / eight connections,
+stress 400,004 / two, with zero failures. Cppcheck and related offline checks
+pass. The Ubuntu-built binary also passed live disk-backed fast/stress
+iteration checks and the large fast capture with exact counts and no failures.
+Pre-commit guard/spool-finalization corrections were rebuilt for Windows
+x64/ARM64 and Ubuntu x64; final Windows full validation passed 257/257 with
+`-SkipScale`.
+Owned containers, generated captures and the baseline worktree were removed;
+Docker Desktop was restored to its initially stopped state.
+Short-run comparisons show preparation/output overhead even in RAM;
+spill execution can be slower, and shared-host variability prevents a fixed
+performance promise. The enhancement targets the upcoming, unreleased 1.1.0;
+v1.0.0 retains its documented limits. See the current
+[release-plan checks](RELEASE-PLAN-1.1.0.md#larger-replay-capture-enhancement-2026-12-05).
+
 ## Earlier work already pushed
 
 - `7d11473`: whole-run `-maxruntime` support in sqlsim and sqlpysim, plus the

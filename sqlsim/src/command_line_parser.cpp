@@ -116,7 +116,7 @@ std::string CommandLineParser::getParamValue(int& index, char* argv[], int argc,
             "-c", "-S", "-d", "-E", "-A", "-T", "-U", "-P", "-l", "-t", "-N", "-C", "-F", "-R", "-M",
             "-app", "-retry", "-retrydelay", "-maxruntime", "-n", "-r", "-p", "-Q", "-i", "-o", "-q", "-v", "-stoponerror", "-json", "-stream-json",
             "-reconnect", "-usepool", "-h", "-?", "--help", "--version",
-            "-replay", "-replayfile", "-querystats", "-querystats-interval", "-querystats-file", "-workload"
+            "-replay", "-replayfile", "-replaymemory", "-querystats", "-querystats-interval", "-querystats-file", "-workload"
         };
         
         for (const auto& knownFlag : knownFlags) {
@@ -577,6 +577,10 @@ bool CommandLineParser::validateConfiguration(
     }
 
     // Validate replay mode parameters
+    if (config.hasReplayMemory && config.replayMode.empty()) {
+        errorMsg = "sqlsim error: -replaymemory requires -replay";
+        return false;
+    }
     if (!config.replayMode.empty() || !config.replayFile.empty()) {
         if (config.replayMode.empty()) {
             errorMsg = "sqlsim error: -replayfile requires -replay <mode> (fast or stress)";
@@ -1021,6 +1025,21 @@ ParseResult CommandLineParser::parse(int argc, char* argv[], WorkloadConfig& con
         }
         else if (arg == "-usepool") {
             config.useConnectionPooling = true;
+        }
+        else if (arg == "-replaymemory" || arg.compare(0, 13, "-replaymemory") == 0) {
+            const auto value = getParamValue(i, argv, argc, arg, "-replaymemory");
+            if (value.empty() || value.find_first_not_of("0123456789") != std::string::npos) {
+                return ParseResult::error("sqlsim error: -replaymemory requires an integer from 16 to 65536 MiB");
+            }
+            try {
+                const auto memory = std::stoull(value);
+                if (memory < 16 || memory > 65536)
+                    return ParseResult::error("sqlsim error: -replaymemory must be from 16 to 65536 MiB");
+                config.replayMemoryMiB = static_cast<size_t>(memory);
+                config.hasReplayMemory = true;
+            } catch (const std::out_of_range&) {
+                return ParseResult::error("sqlsim error: -replaymemory is out of range");
+            }
         }
         else if (arg == "-replay" || (arg.length() > 7 && arg.substr(0, 7) == "-replay" && arg.substr(0, 11) != "-replayfile")) {
             std::string value = getParamValue(i, argv, argc, arg, "-replay");

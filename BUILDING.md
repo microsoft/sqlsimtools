@@ -47,6 +47,29 @@ bash ./build-linux.sh --clean
 See [sqlsim/BUILD.md](sqlsim/BUILD.md) for required packages and experimental
 macOS instructions.
 
+### Offline replay storage checks
+
+Normal sqlsim builds also compile `replay-parser-tests`, which does not connect
+to SQL Server. From the `sqlsim` directory after building:
+
+```powershell
+.\build\x64\Release\replay-parser-tests.exe
+.\build\x64\Release\replay-parser-tests.exe --spool-failure
+.\test-replay.ps1 -SkipOnline
+```
+
+```bash
+./build/linux-x64/replay-parser-tests
+./build/linux-x64/replay-parser-tests --spool-failure
+```
+
+Pass `--large` to validate 321,327 events in a roughly 397 MB generated capture,
+or `--multi-gb` for a roughly 2.33 GB capture. Both force a 16 MiB retained-data
+budget and check session traversal and stress ordering. The multi-GB case needs
+several GB of free temporary disk space; fixtures and private spools are cleaned
+up automatically. These checks do not replace live smoke/full suites or actual
+ARM64 execution.
+
 ## Prepare sqlpysim
 
 sqlpysim is Python source and does not require compilation.

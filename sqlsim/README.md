@@ -191,6 +191,9 @@ text, JSON, or streaming JSON output.
 flowchart LR
 input[CLI / workload / replay input] --> parser[command_line_parser]
 parser --> config[WorkloadConfig]
+parser --> replayParser[xel_replay]
+replayParser --> replayStore[shared RAM / private disk replay_store]
+replayStore --> config
 config --> simulator[workload_simulator]
 simulator --> workers[worker threads]
 workers --> odbc[ODBC connections]
@@ -206,7 +209,16 @@ metrics --> output[text / JSON / NDJSON]
 - **metrics_collector** - Thread-safe timing, errors, warnings, percentiles, replay summaries, and final/streaming output data
 - **query_stats** - Per-query aggregation from SQL Server statistics messages and execution plans
 - **xel_replay** - Converted XEvent trace parsing and replay event modeling
+- **replay_store** - Shared replay event ownership, memory-budgeted private disk spill, session links, pinned caching, and external stress ordering
 - **console_output** - Private message formatting and a shared stdout/stderr write lock, preserving the existing text and JSON contracts
+
+The [replay design](replay/DESIGN.md#storage-lifecycle-and-invariants) documents
+storage ownership, mutation/read phases, iterator lifetimes, budget boundaries,
+temporary-file cleanup, and Windows exception-unwinding requirements.
+[Offline storage checks](../BUILDING.md#offline-replay-storage-checks) cover
+memory/spill parity, resource failures, and generated captures beyond the
+v1.0.0 limits. See the [manual](sqlsim.md#larger-replay-captures-110) for
+`-replaymemory` usage and throughput/memory caveats.
 
 ### Platform Architecture
 

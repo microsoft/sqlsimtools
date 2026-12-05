@@ -780,8 +780,9 @@ size.
 | Item | Limit | Behavior |
 |------|-------|----------|
 | Command-line query (`-Q`) | 1,048,576 bytes (1 MiB) | sqlsim rejects a larger value. Use `-i` for large scripts. |
-| Replay XML file (`-replayfile`) | 100 MiB | sqlsim rejects a larger file before parsing it. |
-| Replay events | 100,000 events | sqlsim rejects replay XML containing more events. |
+| Replay XML file/events (`-replayfile`) | Memory and available temporary disk space | 1.1.0 streams XML and spills retained events to private temporary storage instead of enforcing the former 100 MiB / 100,000-event caps. |
+| Replay memory (`-replaymemory`) | 16 to 65,536 MiB; default 256 | Budget for estimated retained event data and shared cache; not a total-process RAM cap. |
+| Individual replay XML element / decoded event | One quarter of the replay budget | Oversized elements/events fail explicitly; raise `-replaymemory` for unusually large SQL text. |
 | Replay XML nesting | 64 levels | sqlsim rejects more deeply nested XML. |
 | Input and replay file paths | 4,096 characters | The operating system may impose a lower practical path limit. |
 | Command-line threads (`-n`) | 1 to 2,147,483,647 | This is a parser range, not a safe or practical thread count. |
@@ -789,6 +790,7 @@ size.
 | Displayed column value | 1,048,576 wide characters | Larger values are truncated and marked with a warning in result output. |
 
 Replay limits apply only to sqlsim; sqlpysim does not support replay.
+Version 1.0.0 retains its documented 100 MiB and 100,000-event caps.
 
 ### Memory-, Disk-, and Server-Dependent Limits
 
@@ -2055,6 +2057,46 @@ This is valuable for identifying:
 }
 ```
 
+### Larger Replay Captures (1.1.0+)
+
+sqlsim validates the complete XML before executing replay SQL. It parses one
+top-level element at a time, keeping smaller captures in memory and automatically
+spilling larger captures to private, delete-on-close files in the operating
+system's temporary directory. SQL text and parameters are stored once; session
+sequences use links rather than copies. No temporary replay files are published
+as artifacts.
+
+`-replaymemory <MiB>` controls estimated retained data memory (default 256,
+range 16-65536). Disk-backed reads share a cache capped at half that budget;
+the remainder leaves headroom for preparation and indexing. The budget is not
+a cap on total process RAM: XML parsing buffers, allocator overhead, session
+connections, prepared handles, JSON replay-capture aggregation, and query-statistics
+aggregation consume additional memory. XML elements and decoded events larger
+than one quarter of the budget are rejected. Session metadata and stress-sort
+metadata also have budget checks;
+resource failures are reported rather than silently dropping events.
+
+JSON replay-capture aggregates grow with distinct SQL text; query statistics
+also retain per-query details. Use text output with `-q` and omit `-querystats`
+when those growing aggregates are not needed and memory is the priority.
+
+Fast mode keeps original order within each session, including prepared-handle
+lifecycles. Stress mode filters the same unsupported lifecycle events and sorts
+by timestamp using bounded external merge passes when disk-backed. Equal
+timestamps keep input order. Each thread/iteration has an independent cursor.
+
+Disk-backed preparation and cache misses can reduce replay throughput. The
+implementation uses buffered file I/O and a shared LRU cache; it does not promise
+asynchronous read-ahead or in-memory-equivalent speed. Measure preparation,
+first-pass replay, and repeat-pass replay separately on a dedicated client.
+Use local fast temporary storage with enough free space for records and indexes.
+Spools are flushed before replay; creation, write, seek, read, and flush failures
+fail the operation. Cancellation/process exit closes and deletes owned spools.
+
+This changes the **sqlsim CLI**, not Studio's upload limits. Studio still accepts
+at most 100 MB and 100,000 events because its upload/validation path has separate
+memory constraints.
+
 ### Replay Options Reference
 
 #### Connection Requirements
@@ -2087,6 +2129,7 @@ The following parameters work with replay mode:
 | `-t <seconds>` | Query timeout applied to all replay events. Timeouts show as "abort" in the replay summary |
 | `-n <threads>` | Thread count — **stress mode only**. In fast mode, thread count is determined by session count (specifying `-n` produces a warning) |
 | `-r <iterations>` | Repeat the entire replay N times per thread |
+| `-replaymemory <MiB>` | 1.1.0+: retained-data/cache budget, 16-65536 MiB, default 256; larger captures spill to private temporary disk |
 | `-v` | Verbose — shows each event as it replays with event type and SQL preview |
 | `-q` | Quiet — suppresses query result output during replay |
 | `-json` | JSON output including `replay_summary` section |

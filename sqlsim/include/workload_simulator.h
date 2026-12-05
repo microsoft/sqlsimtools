@@ -81,6 +81,8 @@ struct WorkloadConfig {
     // Replay mode options
     std::string replayMode;                // "fast" or "stress" (empty = not replay mode)
     std::string replayFile;                // Path to XML replay file
+    size_t replayMemoryMiB = 256;          // Retained replay-data/cache budget
+    bool hasReplayMemory = false;
     ReplayData replayData;                 // Parsed replay data (populated by main.cpp)
     
     // Query stats options

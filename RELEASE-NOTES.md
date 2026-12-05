@@ -12,6 +12,17 @@ release issues rather than duplicating their descriptions.
 
 ## Planned for 1.1.0 (unreleased)
 
+- [#51](https://github.com/microsoft/sqlsimtools/issues/51) (implemented for the
+  upcoming release): native sqlsim adds
+  hybrid replay storage for captures above the documented v1.0.0 limits of
+  100 MiB and 100,000 events. XML is validated incrementally before execution;
+  smaller captures stay in RAM and larger captures spill to private temporary
+  files. `-replaymemory <MiB>` sets the retained-data/cache budget (default 256),
+  not total process RAM. Disk-backed preparation and cache misses can affect
+  throughput. Fast-mode session ordering and prepared handles are retained;
+  stress-mode ties keep input order. Studio's separate upload limits do not
+  change. This is a capacity enhancement, not a correction to v1.0.0's
+  documented behavior.
 - [#33](https://github.com/microsoft/sqlsimtools/issues/33): sqlsim formats
   concurrent messages privately and serializes stdout/stderr writes to prevent
   interleaved output and shared formatting-state leakage. The periodic query

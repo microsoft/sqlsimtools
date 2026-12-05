@@ -64,6 +64,16 @@ jobs:
       - name: Test file-path handling without SQL Server
         run: .\test-file-paths.ps1
 
+      - name: Test hybrid replay parsing and storage without SQL Server
+        run: |
+          & .\build\x64\Release\replay-parser-tests.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & .\build\x64\Release\replay-parser-tests.exe --spool-failure
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & .\build\x64\Release\replay-parser-tests.exe --large
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\test-replay.ps1 -SkipOnline
+
       - name: Validate authentication parser matrix
         run: |
           $exe = ".\build\x64\Release\sqlsim.exe"
@@ -134,6 +144,12 @@ jobs:
 
       - name: Run offline smoke tests
         run: bash ./smoke-test-linux.sh --skip-build
+
+      - name: Test hybrid replay parsing and storage without SQL Server
+        run: |
+          ./build/linux-x64/replay-parser-tests
+          ./build/linux-x64/replay-parser-tests --spool-failure
+          ./build/linux-x64/replay-parser-tests --large
 
       - name: Test file-path handling without SQL Server
         shell: pwsh

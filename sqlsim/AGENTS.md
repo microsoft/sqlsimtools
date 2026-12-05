@@ -124,7 +124,15 @@ from the name on the certificate.
 | `-reconnect` | New connection per iteration |
 | `-t <sec>` | Query timeout (default 30) |
 | `-maxruntime <sec>` | 1.1.0+: whole-run cancellation deadline (integer 1-86400); not supported with replay |
+| `-replaymemory <MiB>` | 1.1.0+: replay retained-data/cache budget, 16-65536 MiB (default 256); automatic private disk spill; not a total-process RAM cap |
 | `-l <sec>` | Login timeout (default 15) |
+
+Native replay in 1.1.0 validates XML incrementally before executing SQL and
+automatically spills larger captures to private temporary files. The v1.0.0
+100 MiB / 100,000-event caps no longer apply to the native CLI. Available disk,
+per-event/session guards, connections and JSON/query-statistics aggregation
+still matter; disk I/O can affect throughput. Studio's separate upload limits
+are unchanged. See [Larger Replay Captures](sqlsim.md#larger-replay-captures-110).
 
 `-maxruntime` starts before connections and ramp-up. It cancels active
 statement work rather than waiting for the current iteration as workload

@@ -166,6 +166,7 @@ void printUsage() {
               << "Replay Options:\n\n"
               << "    -replay <mode>          Replay mode: fast (per-session) or stress (flattened workload)\n"
               << "    -replayfile <xmlfile>    XML replay file (from convert-xel.ps1)\n"
+              << "    -replaymemory <MiB>      Replay memory budget (16-65536; default 256); spills to private temporary storage\n"
               << "                            Mutually exclusive with -Q, -i, -workload\n"
               << "                            Outputs replay summary comparing original trace vs replay outcomes\n\n"
               << "Security & Encryption Options:\n\n"
@@ -241,23 +242,26 @@ int main(int argc, char* argv[]) {
     if (!config.replayMode.empty()) {
         XelReplayParser parser;
         std::string parseError;
-        if (!parser.parseFile(config.replayFile, parseError)) {
+        if (!parser.parseFile(config.replayFile, parseError, config.replayMemoryMiB * 1024 * 1024)) {
             TS_ERR << "sqlsim error: Failed to parse replay file: " << parseError << std::endl;
             return 1;
         }
         
-        config.replayData = parser.getReplayData();
-        
-        if (config.replayData.replayableEvents == 0) {
+        if (parser.getReplayData().replayableEvents == 0) {
             TS_ERR << "sqlsim error: No replayable events found in replay file" << std::endl;
             return 1;
         }
         
         // For stress mode, build the flattened sequence
         if (config.replayMode == "stress") {
-            parser.buildStressSequence();
-            config.replayData = parser.getReplayData();
+            try {
+                parser.buildStressSequence();
+            } catch (const std::exception& error) {
+                TS_ERR << "sqlsim error: Failed to prepare replay: " << error.what() << std::endl;
+                return 1;
+            }
         }
+        config.replayData = std::move(parser.getReplayData());
     }
     
     // Auto-generate querystats file path if interval is set but no file specified

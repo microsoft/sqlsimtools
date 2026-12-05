@@ -51,6 +51,7 @@ still open.
 
 | Status | Work | Decision |
 | --- | --- | --- |
+| Include | [#51: Larger native replay captures](https://github.com/microsoft/sqlsimtools/issues/51) | Accepted 2026-12-05 as an enhancement to documented v1.0.0 limits, not a bug. Stream XML, retain smaller captures in RAM, spill larger captures to private temporary files, bound shared caching and stress sorting, and preserve session/prepared-statement behavior. Validate memory and throughput before RC; Studio upload limits remain unchanged. |
 | Include | [#49: Whole-run cancellation deadline](https://github.com/microsoft/sqlsimtools/issues/49) | Add opt-in `-maxruntime <seconds>` to sqlsim and sqlpysim for query, file, mixed-workload, and connection-test runs. Preserve graceful JSON `duration_seconds` and per-query `-t`. Requires Python driver 1.19.0; native replay explicitly rejects the new flag. |
 | Include | [#40: Studio NuGet advisories](https://github.com/microsoft/sqlsimtools/issues/40) | Upgrade `Microsoft.Data.SqlClient` from 7.1.0 to 7.1.2 (or a later reviewed stable patch). Verify that the shipped Studio build resolves a version of `System.Security.Cryptography.Pkcs` patched for both advisories. Update the driver compatibility doc and Studio notices. |
 | Include | [#42: ODBC and Python drivers](https://github.com/microsoft/sqlsimtools/issues/42) | Review stable updates within the supported driver families. Adopt those that pass the release checks below; keep the last validated version and record the reason if a candidate regresses. |
@@ -63,6 +64,82 @@ still open.
 | Include | [#34 path length](https://github.com/microsoft/sqlsimtools/issues/34) | Implemented: remove arbitrary input/replay path caps and report OS reasons for file-open failures, with Windows long-path guidance. Windows x64/ARM64 and WSL Ubuntu builds pass. Offline validation: 9 Windows path checks (including 4,236-character input/replay paths), 7 Linux path checks, 19 Linux smoke checks, and 15 Windows replay checks. Live SQL Server 2025 validation on 2026-12-03: 48/48 smoke and 254/254 executed full-suite checks pass with `-SkipScale` and the normal capability skips, plus six end-to-end extended-path checks; see below. |
 | Include | [#33 threaded output](https://github.com/microsoft/sqlsimtools/issues/33) | Accuracy takes precedence over a small output-related performance cost, per the 2026-12-03 decision. Adapt the private-message/shared-lock fix without cosmetic format or JSON schema changes. Stop the periodic statistics writer before publishing the final snapshot. Validate concurrent text/error output and agreement between streamed counts, canonical results, and final statistics snapshots; measure overhead separately. |
 | Deferred | [#47 T-SQL testing idea](https://github.com/microsoft/sqlsimtools/issues/47) | Keep the prior decision; not a prerequisite for shipping 1.1. |
+
+### Larger replay capture enhancement, 2026-12-05
+
+- New `-replaymemory <MiB>` (16-65536, default 256) budgets estimated retained
+  replay data. A disk-backed cache uses at most half that budget; XML buffers,
+  session/connection state, JSON replay-capture aggregation, and query statistics
+  are additional memory, not covered by a total-process cap.
+- Streaming parses one top-level XML child at a time. Records have shared
+  ownership, disk locators and per-session links; stress sorting uses bounded
+  merge passes. Complete XML validation and spool flush precede replay SQL.
+  Windows targets explicitly enable `/EHsc` so failures unwind locks, prepared
+  handles and private delete-on-close spools.
+- Windows x64 and ARM64 compile; ARM64 is cross-compiled, not executed.
+  Focused storage/parser checks cover memory/spill parity, concurrent and
+  repeated cursors, prepared-event filtering, CDATA, malformed tails, nesting,
+  oversized events, malformed disk-backed tails, spool-creation failure and
+  pinned-cache exhaustion/recovery. Windows replay CLI/live checks: 28/28
+  (including the 19 offline checks), accepting the former event-count cap.
+- Standalone Windows fixture: 396,616,700 bytes / 321,327 events with a 16 MiB
+  replay budget, peak process working set 23,478,272 bytes; parsing took
+  31.50 seconds and traversal/sorting 25.36 seconds. A 2,326,437,855-byte /
+  140,000-event fixture peaked at 23,597,056 bytes, parsing in 131.66 seconds
+  and traversing/sorting in 29.34 seconds. These are parser/store/sort
+  tests, not live SQL or total-runtime performance claims.
+- Ubuntu 24.04 x64 build and focused checks passed; the 396,616,700-byte
+  fixture parsed in 11.49 seconds and session traversal plus stress ordering
+  took 2.43 seconds, with peak RSS 19,932 KiB. Offline smoke: 19 passed.
+  Measurements are fixture/host-specific and not a fixed overhead estimate.
+- Final Windows binaries against an isolated SQL Server 2025 CU11 container
+  (4 CPUs / 4 GiB): smoke 47/47, full 250/250 including its smoke phase.
+  `-SkipScale` deliberately excludes the 1024-connection cases on this fixture;
+  this is not new evidence for the earlier Azure scale gate.
+- Final disk-backed live capture: 144,801,465 bytes / 100,001 events, 16 MiB
+  budget, two iterations. Fast: 200,002 successful executions / eight
+  successful connections; stress: 400,004 / two. Both have zero query or
+  connection failures and matching canonical JSON replay counts.
+- Final Ubuntu-built binary executed inside the isolated Ubuntu SQL fixture:
+  disk-backed fast/stress small captures completed two iterations with
+  8,000/16,000 successes respectively; the 144.8 MB capture completed fast
+  replay twice with 200,002 successes / eight connections. All three canonical
+  JSON results have exact counts and zero query/connection failures.
+- Owned SQL containers, generated captures and the temporary baseline worktree
+  were removed; Docker Desktop was returned to its initially stopped state.
+- Cppcheck passed with the CI warning/performance/portability options.
+  PowerShell error-level analysis, suite parity, and whitespace checks passed.
+- Pre-commit review corrected normal-exit prepared-handle cleanup and explicitly
+  sealed the external stress-order spool before execution. Windows x64/ARM64
+  and Ubuntu rebuilt successfully; focused/spool-failure and 321,327-event
+  checks passed on both executable platforms. The final Windows full suite
+  passed 257/257 against localhost/tempdb with `-SkipScale`; the extra checks
+  reflect this target's capabilities, not a changed scale gate.
+
+#### Replay performance measurements
+
+The pre-cleanup development candidate was compared with source `2b55452`
+using 4,000 events, eight captured sessions, identical 6,000-character SQL
+comments, RAM budget 256 MiB, and forced-spill budget 16 MiB. Each combination
+has three trials; stress uses two workers. This isolates replay storage from
+growth in distinct-query statistics, not every real capture's behavior.
+
+| Mode / iterations | Baseline runtime median (s) | RAM delta | Spill delta | Baseline wall median (s) | RAM wall delta | Spill wall delta |
+| --- | --- | --- | --- | --- | --- | --- |
+| Fast / 1 | 1.378 | +4.50% | +5.08% | 1.757 | +40.85% | +48.93% |
+| Fast / 2 | 2.523 | +0.67% | +4.20% | 2.841 | +26.44% | +31.44% |
+| Stress / 1 | 6.073 | +3.11% | +5.86% | 6.372 | +13.51% | +17.16% |
+| Stress / 2 | 12.096 | -3.71% | +12.91% | 12.390 | +3.08% | +19.53% |
+
+Runtime is the tool's execution metric; wall time additionally includes
+preparation, process startup and JSON aggregation, not an isolated parsing
+timer. Preparation/output overhead is visible even on the RAM path. The SQL
+fixture was isolated but the developer host was shared with other validation,
+so these are descriptive measurements, not fixed percentages or a throughput
+equivalence guarantee. Final guard/cleanup changes were validated separately.
+Large stress runtime varied from 318.88 to 203.55 seconds across development
+and final-code runs, further demonstrating why release performance conclusions
+need a dedicated client and controlled repeated measurements.
 
 ### Path-length fix live validation, 2026-12-03
 

@@ -1180,8 +1180,14 @@ void WorkloadSimulator::workerThread(int threadId) {
 void WorkloadSimulator::replayFastSession(int threadId, const ReplaySession& session, ODBCConnection& conn, QueryStatsCollector::Slot* qsSlot, int64_t replaySpid) {
     // Per-session handle map for sp_prepare/sp_execute lifecycle
     std::unordered_map<int, SQLHSTMT> handleMap;
+    struct HandleCleanup {
+        std::unordered_map<int, SQLHSTMT>& handles;
+        ~HandleCleanup() {
+            for (const auto& handle : handles) SQLFreeHandle(SQL_HANDLE_STMT, handle.second);
+        }
+    } cleanup{handleMap};
     
-    int eventIndex = 0;
+    size_t eventIndex = 0;
     for (const auto& event : session.events) {
         if (!running_) break;
         eventIndex++;
@@ -1343,11 +1349,6 @@ void WorkloadSimulator::replayFastSession(int threadId, const ReplaySession& ses
         }
     }
     
-    // Cleanup any remaining prepared statement handles
-    for (auto& pair : handleMap) {
-        SQLFreeHandle(SQL_HANDLE_STMT, pair.second);
-    }
-    handleMap.clear();
 }
 
 void WorkloadSimulator::replayWorkerThread(int threadId) {
@@ -1548,7 +1549,7 @@ void WorkloadSimulator::replayWorkerThread(int threadId) {
             std::unordered_map<int, SQLHSTMT> handleMap; // Not used in stress (no prepare lifecycle)
             
             for (int iter = 0; iter < config_.iterationsPerThread && running_; ++iter) {
-                int stressEventIndex = 0;
+                size_t stressEventIndex = 0;
                 for (const auto& event : config_.replayData.allEvents) {
                     if (!running_) break;
                     stressEventIndex++;
@@ -1709,6 +1710,7 @@ void WorkloadSimulator::replayWorkerThread(int threadId) {
     } catch (const std::exception& e) {
         std::string errorMsg = std::string("Replay thread ") + std::to_string(threadId) + 
                               " encountered exception: " + e.what();
+        running_ = false;
         if (!config_.jsonOutput) {
             std::lock_guard<std::mutex> lock(stderrMutex_);
             TS_ERR << "ERROR: " << errorMsg << std::endl;
@@ -1717,6 +1719,7 @@ void WorkloadSimulator::replayWorkerThread(int threadId) {
     } catch (...) {
         std::string errorMsg = std::string("Replay thread ") + std::to_string(threadId) + 
                               " encountered unknown exception";
+        running_ = false;
         if (!config_.jsonOutput) {
             std::lock_guard<std::mutex> lock(stderrMutex_);
             TS_ERR << "ERROR: " << errorMsg << std::endl;

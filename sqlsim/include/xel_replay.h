@@ -5,6 +5,7 @@
 #include <unordered_map>
 #include <memory>
 #include <cstdint>
+#include <iosfwd>
 
 /**
  * Replay event types parsed from XEvent trace XML
@@ -92,13 +93,54 @@ struct ReplayEvent {
           originalRowCount(-1) {}
 };
 
+class ReplayStore;
+class ReplayOrder;
+
+class ReplayEvents {
+public:
+    class Iterator {
+    public:
+        const ReplayEvent& operator*() const;
+        Iterator& operator++();
+        bool operator!=(const Iterator& other) const { return position_ != other.position_; }
+        uint64_t id() const;
+    private:
+        friend class ReplayEvents;
+        Iterator(const ReplayEvents* events, size_t position, uint64_t id);
+        const ReplayEvents* events_;
+        size_t position_;
+        uint64_t id_;
+        mutable std::shared_ptr<const ReplayEvent> current_;
+    };
+
+    static ReplayEvents create(size_t memoryBytes);
+    ReplayEvents session() const;
+    uint64_t append(ReplayEvent event);
+    void appendId(uint64_t id);
+    ReplayEvents stressSequence() const;
+    size_t size() const { return count_; }
+    bool empty() const { return count_ == 0; }
+    bool diskBacked() const;
+    size_t retainedBytes() const;
+    void seal() const;
+    Iterator begin() const;
+    Iterator end() const;
+private:
+    std::shared_ptr<ReplayStore> store_;
+    std::shared_ptr<ReplayOrder> order_;
+    uint64_t first_ = 0;
+    uint64_t last_ = 0;
+    size_t count_ = 0;
+    bool session_ = false;
+};
+
 /**
  * A sequence of events for a single session (fast mode)
  */
 struct ReplaySession {
     int64_t sessionId;
     std::string databaseName;       // Initial database context
-    std::vector<ReplayEvent> events; // Events ordered by timestamp
+    ReplayEvents events;           // Events in original session order
     bool usesPooling;               // Whether sp_reset_connection was seen
     
     ReplaySession() : sessionId(0), usesPooling(false) {}
@@ -109,7 +151,7 @@ struct ReplaySession {
  */
 struct ReplayData {
     std::vector<ReplaySession> sessions;    // Grouped by session (for fast mode)
-    std::vector<ReplayEvent> allEvents;     // Flat ordered list (for stress mode)
+    ReplayEvents allEvents;                // Shared, optionally disk-backed events
     size_t totalEvents;                     // Total events parsed (including skipped)
     size_t replayableEvents;                // Events that will be replayed
     size_t skippedEvents;                   // Events that were skipped (sp_cursor*, etc.)
@@ -145,9 +187,11 @@ public:
      * Parse a replay XML file into ReplayData
      * @param filePath Path to the XML file
      * @param errorMsg Output: error message if parsing fails
+     * @param memoryBytes Estimated retained replay-data budget, not total process RAM
      * @return true if parsing succeeded
      */
-    bool parseFile(const std::string& filePath, std::string& errorMsg);
+    bool parseFile(const std::string& filePath, std::string& errorMsg,
+                   size_t memoryBytes = 256 * 1024 * 1024);
     
     /**
      * Get the parsed replay data (call after parseFile)
@@ -156,7 +200,7 @@ public:
     ReplayData& getReplayData() { return data_; }
     
     /**
-     * Build stress-mode flat event list from session data.
+     * Build a shared stress-mode event order before workers start.
      * Flattens all sessions, orders by timestamp, drops sp_prepare/sp_unprepare,
      * and promotes sp_execute to one-shot.
      */
@@ -177,7 +221,7 @@ private:
     };
     
     // Low-level XML parsing (focused on XEvent format)
-    bool parseXml(const std::string& xml, std::string& errorMsg);
+    bool parseStream(std::istream& input, std::string& errorMsg, size_t memoryBytes);
     bool parseElement(const std::string& xml, size_t& pos, XmlElement& element,
                       std::string& errorMsg, size_t depth);
     bool skipWhitespace(const std::string& xml, size_t& pos);
@@ -202,8 +246,6 @@ private:
     std::vector<std::string> splitTopLevelArgs(const std::string& text, size_t startPos);
     
     // Session grouping
-    void groupEventsBySessions();
-    
     ReplayData data_;
 };
 

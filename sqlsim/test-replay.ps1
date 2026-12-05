@@ -271,14 +271,27 @@ Test-Replay -TestName "Excessive replay XML nesting is rejected" `
     -ExpectedOutput "maximum nesting depth of 64"
 Remove-Item $deepXml -ErrorAction SilentlyContinue
 
-# Test 14: Excessive event count is rejected before connection
+# More than 100000 skipped events are parsed, then rejected for having no replayable SQL.
 $manyEventsXml = "testing\many-events-replay.xml"
 ('<replay>' + ('<event/>' * 100001) + '</replay>') | Out-File -FilePath $manyEventsXml -Encoding utf8 -NoNewline
-Test-Replay -TestName "Excessive replay event count is rejected" `
+Test-Replay -TestName "Replay parses beyond the former event-count limit" `
     -Arguments @("-S", "localhost", "-E", "-replay", "fast", "-replayfile", $manyEventsXml) `
     -ShouldFail `
-    -ExpectedOutput "maximum event count of 100000"
+    -ExpectedOutput "No replayable events"
 Remove-Item $manyEventsXml -ErrorAction SilentlyContinue
+
+Test-Replay -TestName "Replay memory budget accepts an explicit value" `
+    -Arguments @("-S", "localhost", "-E", "-replay", "fast", "-replayfile", $replayXml, "-replaymemory", "16") `
+    -IgnoreExitCode -ExpectedOutput "Replay mode: fast"
+Test-Replay -TestName "Replay memory budget rejects fractional input" `
+    -Arguments @("-S", "localhost", "-E", "-replay", "fast", "-replayfile", $replayXml, "-replaymemory", "16.5") `
+    -ShouldFail -ExpectedOutput "requires an integer"
+Test-Replay -TestName "Replay memory budget rejects an out-of-range value" `
+    -Arguments @("-S", "localhost", "-E", "-replay", "fast", "-replayfile", $replayXml, "-replaymemory", "0") `
+    -ShouldFail -ExpectedOutput "must be from 16 to 65536"
+Test-Replay -TestName "Replay memory budget requires replay mode" `
+    -Arguments @("-S", "localhost", "-E", "-Q", "SELECT 1", "-replaymemory", "16") `
+    -ShouldFail -ExpectedOutput "-replaymemory requires -replay"
 
 # Test 15: Verbose mode shows replay details
 Test-Replay -TestName "Verbose mode shows replay configuration" `

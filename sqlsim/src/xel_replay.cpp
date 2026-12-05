@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cctype>
 #include <iostream>
+#include <stdexcept>
 
 // ============================================================================
 // XML Entity Decoding
@@ -84,11 +85,12 @@ bool XelReplayParser::skipWhitespace(const std::string& xml, size_t& pos) {
 }
 
 std::string XelReplayParser::parseQuotedValue(const std::string& xml, size_t& pos) {
-    if (pos >= xml.size() || xml[pos] != '"') return "";
+    if (pos >= xml.size() || (xml[pos] != '"' && xml[pos] != '\'')) return "";
+    const char quote = xml[pos];
     ++pos; // skip opening quote
     
     size_t start = pos;
-    while (pos < xml.size() && xml[pos] != '"') {
+    while (pos < xml.size() && xml[pos] != quote) {
         ++pos;
     }
     std::string value = xml.substr(start, pos - start);
@@ -129,11 +131,15 @@ bool XelReplayParser::parseAttributes(const std::string& xml, size_t& pos,
         std::string attrName = xml.substr(nameStart, pos - nameStart);
         
         skipWhitespace(xml, pos);
-        if (pos >= xml.size() || xml[pos] != '=') continue;
+        if (attrName.empty() || pos >= xml.size() || xml[pos] != '=') return false;
         ++pos; // skip '='
         skipWhitespace(xml, pos);
         
         // Parse attribute value
+        if (pos >= xml.size() || (xml[pos] != '"' && xml[pos] != '\'')) return false;
+        const char quote = xml[pos];
+        const size_t quoteEnd = xml.find(quote, pos + 1);
+        if (quoteEnd == std::string::npos) return false;
         std::string attrValue = parseQuotedValue(xml, pos);
         
         XmlAttribute attr;
@@ -245,6 +251,22 @@ bool XelReplayParser::parseElement(const std::string& xml, size_t& pos,
     while (pos < xml.size()) {
         skipWhitespace(xml, pos);
         if (pos >= xml.size()) break;
+        if (xml.compare(pos, 2, "<?") == 0) {
+            const auto end = xml.find("?>", pos + 2);
+            if (end == std::string::npos) { errorMsg = "Unterminated processing instruction"; return false; }
+            pos = end + 2; continue;
+        }
+        if (xml.compare(pos, 4, "<!--") == 0) {
+            const auto end = xml.find("-->", pos + 4);
+            if (end == std::string::npos) { errorMsg = "Unterminated comment"; return false; }
+            pos = end + 3; continue;
+        }
+        if (xml.compare(pos, 9, "<![CDATA[") == 0) {
+            const auto end = xml.find("]]>", pos + 9);
+            if (end == std::string::npos) { errorMsg = "Unterminated CDATA section"; return false; }
+            element.textContent += xml.substr(pos + 9, end - pos - 9);
+            pos = end + 3; continue;
+        }
         
         // Check for closing tag
         if (pos + 1 < xml.size() && xml[pos] == '<' && xml[pos + 1] == '/') {
@@ -252,6 +274,12 @@ bool XelReplayParser::parseElement(const std::string& xml, size_t& pos,
             size_t closeEnd = xml.find('>', pos);
             if (closeEnd == std::string::npos) {
                 errorMsg = "Unterminated closing tag for <" + element.tag + ">";
+                return false;
+            }
+            auto closing = xml.substr(pos + 2, closeEnd - pos - 2);
+            while (!closing.empty() && std::isspace(static_cast<unsigned char>(closing.back()))) closing.pop_back();
+            if (closing != element.tag) {
+                errorMsg = "Mismatched closing tag for <" + element.tag + ">";
                 return false;
             }
             pos = closeEnd + 1;
@@ -271,72 +299,134 @@ bool XelReplayParser::parseElement(const std::string& xml, size_t& pos,
             while (pos < xml.size() && xml[pos] != '<') {
                 ++pos;
             }
-            element.textContent = decodeXmlEntities(xml.substr(textStart, pos - textStart));
+            element.textContent += decodeXmlEntities(xml.substr(textStart, pos - textStart));
         }
     }
     
-    return true;
+    errorMsg = "Unterminated element <" + element.tag + ">";
+    return false;
 }
 
-bool XelReplayParser::parseXml(const std::string& xml, std::string& errorMsg) {
-    size_t pos = 0;
-    
-    // Skip BOM if present
-    if (xml.size() >= 3 && 
-        static_cast<unsigned char>(xml[0]) == 0xEF &&
-        static_cast<unsigned char>(xml[1]) == 0xBB &&
-        static_cast<unsigned char>(xml[2]) == 0xBF) {
-        pos = 3;
-    }
-    
-    skipWhitespace(xml, pos);
-    
-    // Skip XML declaration if present
-    if (pos + 1 < xml.size() && xml[pos] == '<' && xml[pos + 1] == '?') {
-        size_t endPI = xml.find("?>", pos);
-        if (endPI != std::string::npos) {
-            pos = endPI + 2;
+bool XelReplayParser::parseStream(std::istream& input, std::string& errorMsg, size_t memoryBytes) {
+    std::vector<std::string> stack;
+    std::unordered_map<int64_t, size_t> sessions;
+    std::string buffer;
+    bool rootSeen = false, closed = false;
+    size_t sessionBytes = 0;
+    const auto fail = [&](const std::string& message) { errorMsg = message; return false; };
+    const auto append = [&](const std::string& text) {
+        if (text.size() > memoryBytes / 4 - buffer.size())
+            throw std::runtime_error("Replay XML element exceeds one quarter of replay memory budget");
+        buffer += text;
+    };
+    const auto finishChild = [&]() {
+        XmlElement child;
+        size_t position = 0;
+        if (!parseElement(buffer, position, child, errorMsg, 1)) return false;
+        if (child.tag == "event") {
+            auto event = processEventElement(child);
+            ++data_.totalEvents;
+            const bool skipped = event.eventType == ReplayEventType::Skipped;
+            const bool reset = event.eventType == ReplayEventType::RpcResetConnection;
+            const auto sessionId = event.sessionId;
+            if (skipped) ++data_.skippedEvents; else ++data_.replayableEvents;
+            if (!skipped && sessions.find(sessionId) == sessions.end()) {
+                sessionBytes += sizeof(ReplaySession) + 128 + 2 * event.databaseName.size();
+                if (sessionBytes > memoryBytes / 8)
+                    throw std::runtime_error("Replay session metadata exceeds memory budget");
+                ReplaySession session;
+                session.sessionId = sessionId; session.databaseName = event.databaseName;
+                session.events = data_.allEvents.session();
+                sessions.emplace(sessionId, data_.sessions.size());
+                data_.sessions.push_back(std::move(session));
+            }
+            const auto id = data_.allEvents.append(std::move(event));
+            if (!skipped) {
+                auto& session = data_.sessions[sessions.at(sessionId)];
+                if (reset) session.usesPooling = true;
+                else session.events.appendId(id);
+            }
         }
+        buffer.clear();
+        return true;
+    };
+    if (input.peek() == 0xEF) {
+        input.get();
+        if (input.get() != 0xBB || input.get() != 0xBF) return fail("Invalid replay XML BOM");
     }
-    
-    skipWhitespace(xml, pos);
-    
-    // Parse root element
-    XmlElement root;
-    if (!parseElement(xml, pos, root, errorMsg, 0)) {
-        return false;
-    }
-    
-    if (root.tag != "replay") {
-        errorMsg = "Expected root element <replay>, got <" + root.tag + ">";
-        return false;
-    }
-    
-    // Process each <event> child
-    constexpr size_t MAX_REPLAY_EVENTS = 100000;
-    for (const auto& child : root.children) {
-        if (child.tag != "event") continue;
-
-        if (data_.totalEvents >= MAX_REPLAY_EVENTS) {
-            errorMsg = "Replay XML exceeds maximum event count of " + std::to_string(MAX_REPLAY_EVENTS);
-            return false;
+    char c;
+    while (input.get(c)) {
+        if (c != '<') {
+            if (stack.size() > 1) append(std::string(1, c));
+            else if (!std::isspace(static_cast<unsigned char>(c))) return fail("Unexpected text outside replay event");
+            continue;
         }
-        
-        ReplayEvent event = processEventElement(child);
-        data_.totalEvents++;
-        
-        if (event.eventType == ReplayEventType::Skipped) {
-            data_.skippedEvents++;
+        std::string token(1, '<');
+        char quote = 0;
+        bool complete = false;
+        while (input.get(c)) {
+            if (token.size() >= memoryBytes / 4) return fail("Replay XML token exceeds memory budget");
+            token += c;
+            if (token.compare(0, 4, "<!--") == 0) {
+                complete = token.size() >= 7 && token.compare(token.size() - 3, 3, "-->") == 0;
+            } else if (token.compare(0, 9, "<![CDATA[") == 0) {
+                complete = token.size() >= 12 && token.compare(token.size() - 3, 3, "]]>") == 0;
+            } else if (token.compare(0, 2, "<?") == 0) {
+                complete = token.size() >= 4 && token.compare(token.size() - 2, 2, "?>") == 0;
+            } else {
+                if (quote) { if (c == quote) quote = 0; }
+                else if (c == '\'' || c == '"') quote = c;
+                else if (c == '>') complete = true;
+            }
+            if (complete) break;
+        }
+        if (!complete) return fail("Unterminated replay XML token");
+        if (token.compare(0, 4, "<!--") == 0 || token.compare(0, 2, "<?") == 0) {
+            if (stack.size() > 1) append(token);
+            continue;
+        }
+        if (token.compare(0, 9, "<![CDATA[") == 0) {
+            if (stack.size() <= 1) return fail("CDATA outside replay event");
+            append(token); continue;
+        }
+        if (token.compare(0, 2, "<!") == 0) return fail("Replay XML declarations are not supported");
+        const bool closing = token.size() > 2 && token[1] == '/';
+        size_t start = closing ? 2 : 1, end = start;
+        while (end < token.size() && token[end] != '>' && token[end] != '/' &&
+               !std::isspace(static_cast<unsigned char>(token[end]))) ++end;
+        const auto name = token.substr(start, end - start);
+        if (name.empty()) return fail("Empty replay XML tag");
+        const bool selfClosing = token.size() > 2 && token[token.size() - 2] == '/';
+        if (!rootSeen) {
+            if (closing || name != "replay") return fail("Expected root element <replay>, got <" + name + ">");
+            XmlElement root;
+            size_t position = 0;
+            const auto header = selfClosing ? token : token.substr(0, token.size() - 1) + "/>";
+            if (!parseElement(header, position, root, errorMsg, 0)) return false;
+            rootSeen = true; closed = selfClosing;
+            if (!closed) stack.push_back(name);
+            continue;
+        }
+        if (closed) return fail("Unexpected content after </replay>");
+        if (closing) {
+            if (stack.empty() || stack.back() != name) return fail("Mismatched replay XML closing tag");
+            for (size_t i = end; i + 1 < token.size(); ++i)
+                if (!std::isspace(static_cast<unsigned char>(token[i]))) return fail("Invalid replay XML closing tag");
+            if (stack.size() > 1) append(token);
+            stack.pop_back();
+            if (stack.empty()) closed = true;
+            else if (stack.size() == 1 && !finishChild()) return false;
         } else {
-            data_.replayableEvents++;
+            append(token);
+            if (!selfClosing) {
+                stack.push_back(name);
+                if (stack.size() > 65) return fail("Replay XML exceeds maximum nesting depth of 64");
+            } else if (stack.size() == 1 && !finishChild()) return false;
         }
-        
-        data_.allEvents.push_back(std::move(event));
     }
-    
-    // Group events into sessions
-    groupEventsBySessions();
-    
+    if (input.bad()) return fail("Replay XML read failed");
+    if (!rootSeen) return fail("Replay file is empty or has no <replay> root");
+    if (!closed) return fail("Unterminated replay XML");
     return true;
 }
 
@@ -872,44 +962,12 @@ void XelReplayParser::parseProcParams(ReplayEvent& event) {
 // Session Grouping
 // ============================================================================
 
-void XelReplayParser::groupEventsBySessions() {
-    // Group events by session_id, preserving order
-    std::unordered_map<int64_t, size_t> sessionIndex;
-    
-    for (auto& event : data_.allEvents) {
-        if (event.eventType == ReplayEventType::Skipped) continue;
-        
-        auto it = sessionIndex.find(event.sessionId);
-        if (it == sessionIndex.end()) {
-            sessionIndex[event.sessionId] = data_.sessions.size();
-            ReplaySession session;
-            session.sessionId = event.sessionId;
-            session.databaseName = event.databaseName;
-            
-            if (event.eventType == ReplayEventType::RpcResetConnection) {
-                session.usesPooling = true;
-            } else {
-                session.events.push_back(event);
-            }
-            
-            data_.sessions.push_back(std::move(session));
-        } else {
-            auto& session = data_.sessions[it->second];
-            if (event.eventType == ReplayEventType::RpcResetConnection) {
-                session.usesPooling = true;
-            } else {
-                session.events.push_back(event);
-            }
-        }
-    }
-}
-
 // ============================================================================
 // File Parsing Entry Point
 // ============================================================================
 
-bool XelReplayParser::parseFile(const std::string& filePath, std::string& errorMsg) {
-    // Read the entire file
+bool XelReplayParser::parseFile(const std::string& filePath, std::string& errorMsg, size_t memoryBytes) {
+    data_ = ReplayData{};
     errno = 0;
     std::ifstream file(filePath, std::ios::binary);
     if (!file.is_open()) {
@@ -918,36 +976,14 @@ bool XelReplayParser::parseFile(const std::string& filePath, std::string& errorM
         return false;
     }
     
-    // Get file size for validation
-    file.seekg(0, std::ios::end);
-    auto fileSize = file.tellg();
-    file.seekg(0, std::ios::beg);
-    
-    if (fileSize == 0) {
-        errorMsg = "Replay file is empty: " + filePath;
-        return false;
-    }
-    
-    // Limit file size to prevent memory issues (100 MB)
-    const auto MAX_FILE_SIZE = static_cast<std::streamoff>(100 * 1024 * 1024);
-    if (fileSize > MAX_FILE_SIZE) {
-        errorMsg = "Replay file exceeds maximum size of 100 MB: " + filePath;
-        return false;
-    }
-    
-    std::string xml;
     try {
-        xml.resize(static_cast<size_t>(fileSize));
-    } catch (const std::bad_alloc&) {
-        errorMsg = "Out of memory reading replay file: " + filePath;
-        return false;
+        data_.allEvents = ReplayEvents::create(memoryBytes);
+        if (parseStream(file, errorMsg, memoryBytes)) { data_.allEvents.seal(); return true; }
+    } catch (const std::exception& error) {
+        errorMsg = error.what();
     }
-    
-    file.read(&xml[0], fileSize);
-    file.close();
-    
-    // Parse the XML
-    return parseXml(xml, errorMsg);
+    data_ = ReplayData{};
+    return false;
 }
 
 // ============================================================================
@@ -961,41 +997,7 @@ void XelReplayParser::buildStressSequence() {
     // - Keep all other events
     // - Sort by timestamp
     
-    std::vector<ReplayEvent> stressEvents;
-    stressEvents.reserve(data_.replayableEvents);
-    
-    for (const auto& event : data_.allEvents) {
-        switch (event.eventType) {
-            case ReplayEventType::RpcPrepare:
-            case ReplayEventType::RpcUnprepare:
-            case ReplayEventType::RpcResetConnection:
-            case ReplayEventType::Skipped:
-                // Skip these in stress mode
-                break;
-                
-            case ReplayEventType::RpcExecute:
-                // Promote sp_execute to a one-shot execution
-                // In stress mode, we replay the statement text directly
-                if (!event.statementText.empty()) {
-                    ReplayEvent promoted = event;
-                    promoted.eventType = ReplayEventType::RpcExecuteSql; // Treat as one-shot
-                    stressEvents.push_back(std::move(promoted));
-                }
-                break;
-                
-            default:
-                stressEvents.push_back(event);
-                break;
-        }
-    }
-    
-    // Sort by timestamp
-    std::sort(stressEvents.begin(), stressEvents.end(),
-              [](const ReplayEvent& a, const ReplayEvent& b) {
-                  return a.timestamp < b.timestamp;
-              });
-    
-    data_.allEvents = std::move(stressEvents);
+    data_.allEvents = data_.allEvents.stressSequence();
 }
 
 // ============================================================================
