@@ -240,6 +240,7 @@ jobs:
             "$field=$($config.$field)" | Add-Content -LiteralPath $env:GITHUB_OUTPUT
           }
       - name: Authenticate with ephemeral GitHub OIDC identity
+        id: azure-login
         if: ${{ inputs.arm64_live_config != '' }}
         uses: Azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2.3.1
         with:
@@ -268,7 +269,7 @@ jobs:
           ./scripts/test-windows-arm64.ps1 -OutputDirectory "$env:RUNNER_TEMP\arm64-validation" `
             -Live -Server "$($config.server).database.windows.net" -Database $config.database -UseToken $token
       - name: Remove ephemeral runner firewall
-        if: ${{ always() && inputs.arm64_live_config != '' && steps.live-config.outcome == 'success' }}
+        if: ${{ always() && inputs.arm64_live_config != '' && steps.azure-login.outcome == 'success' }}
         run: |
           $config = $env:ARM64_LIVE_CONFIG | ConvertFrom-Json
           $rules = az sql server firewall-rule list -g $config.resource_group -s $config.server --only-show-errors -o json | ConvertFrom-Json

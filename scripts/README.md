@@ -83,6 +83,9 @@ Reader at the new group and SQL Server Contributor at the new server only.
 No tenant directory role, app secret, SQL password, or GitHub secret/variable is
 created. Azure generates a disabled, system-managed SQL administrator as part
 of Entra-only provisioning; SQL authentication is never enabled or used.
+The federation subject prefix is read from GitHub's repository OIDC API, including
+immutable owner/repository IDs when enabled. Do not replace it with a legacy
+name-only subject or weaken the repository's OIDC settings.
 
 The default target is East US 2, General Purpose Gen5 serverless, 0.5-2 vCores,
 32-GiB storage, LRS backup, and 15-minute auto-pause. It is **billable**, including

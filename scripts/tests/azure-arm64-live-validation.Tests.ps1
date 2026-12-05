@@ -52,6 +52,9 @@ BeforeAll {
         $global:LASTEXITCODE = 0
         switch ($a[0..1] -join ' ') {
             'api repos/microsoft/sqlsimtools/commits/1.1.0' { 'a' * 40 }
+            'api repos/microsoft/sqlsimtools/actions/oidc/customization/sub' {
+                @{use_default=$true;use_immutable_subject=$true;sub_claim_prefix='repo:microsoft@123/sqlsimtools@456'} | ConvertTo-Json -Compress
+            }
             'workflow run' { 'https://github.com/microsoft/sqlsimtools/actions/runs/123' }
             'run watch' { if ($s.TestFails) { $global:LASTEXITCODE = 1 } }
             'run view' { 'sanitized runner log' }
@@ -96,6 +99,8 @@ Describe 'Ephemeral ARM64 SQL lifecycle' {
         $receipt.status | Should -Be 'passed'
         $receipt.teardown | Should -Be 'verified_deleted'
         @($state.Calls | Where-Object { $_ -contains '--admin-password' }).Count | Should -Be 0
+        $federation = @($state.Calls | Where-Object { $_[0] -eq 'identity' -and $_[1] -eq 'federated-credential' })[0]
+        $federation[[array]::IndexOf($federation,'--subject')+1] | Should -Be 'repo:microsoft@123/sqlsimtools@456:ref:refs/heads/1.1.0'
     }
     It 'tears down after partial provisioning fails' {
         $state.ProvisionFails = $true

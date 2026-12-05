@@ -124,6 +124,13 @@ try {
     $sha = & gh api "repos/$repository/commits/$Ref" --jq '.sha'
     if ($LASTEXITCODE -ne 0 -or $sha -notmatch '^[a-f0-9]{40}$') { throw 'Cannot resolve published source ref.' }
     $receipt.source_commit = $sha
+    $oidc = & gh api "repos/$repository/actions/oidc/customization/sub"
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot read repository OIDC security configuration.' }
+    $oidc = ($oidc -join "`n") | ConvertFrom-Json
+    if ($oidc.use_default -ne $true -or $oidc.sub_claim_prefix -notmatch '^repo:[a-zA-Z0-9_.@/-]+$') {
+        throw 'Unsupported repository OIDC subject template; refusing to configure speculative trust.'
+    }
+    $receipt.oidc_subject = "$($oidc.sub_claim_prefix):ref:refs/heads/$Ref"
     if (Invoke-Azure @('group','exists','--name',$receipt.resource_group)) { throw 'Generated resource group already exists; refusing reuse.' }
     $cleanupRequired = $true
     Invoke-Azure @('group','create','--name',$receipt.resource_group,'--location',$Location,
@@ -134,7 +141,7 @@ try {
     Save-Receipt
     Invoke-Azure @('identity','federated-credential','create','--name','github-arm64','--identity-name',$receipt.identity,
         '--resource-group',$receipt.resource_group,'--issuer','https://token.actions.githubusercontent.com',
-        '--subject',"repo:${repository}:ref:refs/heads/$Ref",'--audiences','api://AzureADTokenExchange') | Out-Null
+        '--subject',$receipt.oidc_subject,'--audiences','api://AzureADTokenExchange') | Out-Null
     $server = Invoke-Azure @('sql','server','create','--name',$receipt.server,'--resource-group',$receipt.resource_group,
         '--location',$Location,'--enable-ad-only-auth','--external-admin-principal-type','Application',
         '--external-admin-name',$receipt.identity,'--external-admin-sid',$identity.clientId,'--minimal-tls-version','1.2')
@@ -169,6 +176,7 @@ try {
     $log = & gh run view $receipt.github_run --repo $repository --log
     if ($LASTEXITCODE -ne 0) { throw 'Runner log download failed.' }
     [IO.File]::WriteAllLines((Join-Path $runDirectory 'runner\runner.log'), [string[]]$log)
+    if ($watchExit -ne 0) { throw 'Native ARM64 live validation did not pass; inspect the retained runner log.' }
     $result = Get-Content -LiteralPath (Join-Path $runDirectory 'runner\arm64-validation.json') -Raw | ConvertFrom-Json
     if ($watchExit -ne 0 -or $result.status -ne 'passed' -or $result.live_status -ne 'passed_scale_excluded' -or
         $result.source_commit -ne $receipt.source_commit -or $result.process_architecture -ne 'Arm64') {
