@@ -35,11 +35,11 @@ still open.
   substantial worker waits; increasing workers from automatic 512 to 2048
   did not fix either 1024-connection case, so that tuning was removed.
   Keep the tests enabled. Do not run them on a shared machine or provision
-  paid infrastructure without approval. Windows ARM64 execution and
+  paid infrastructure without approval. Windows ARM64 live SQL execution and
   Azure/authentication coverage also remain open; offline checks do not
   satisfy these gates.
 - Remaining work includes the support-policy documentation updates below,
-  real-Mac Homebrew feedback, the fresh VS 2026 ARM64 configuration issue,
+  real-Mac Homebrew feedback, live ARM64 SQL/authentication coverage,
   final version stamping, and an RC dry run with archive inspection before
   tagging. No stable performance overhead estimate is established for #33.
 - The Homebrew preview uses source `460fdb3`, before the #33 and #34 fixes.
@@ -195,6 +195,8 @@ need a dedicated client and controlled repeated measurements.
   regression estimates. Repeat on a controlled host before making that claim.
   The isolated baseline's x64 build passed; its fresh ARM64 configuration hit
   an MSBuild `VCTargetsPath` error, so no ARM64 benchmark result is claimed.
+  The current release branch subsequently passed fresh VS 2026 configuration
+  and offline execution on native ARM64; see the execution gate below.
 - No Studio schema change, release publication, or issue closure is implied.
   Linux live SQL, ARM64 execution, and Azure remain release-matrix checks.
 
@@ -305,7 +307,9 @@ Re-run driver compatibility suites before accepting this candidate.
 - [x] Published-wheel macOS ARM64 offline validation passes, as recorded
   below; it does not establish live cancellation or authentication
   compatibility on macOS.
-- [ ] Ubuntu, Windows ARM64 execution, and Azure validation.
+- [x] Windows ARM64 native offline execution and clean VS 2026 builds;
+  [runner evidence](#windows-arm64-engine-execution-gate-2026-12-05).
+- [ ] Windows ARM64 live SQL suites and remaining Ubuntu/Azure auth coverage.
 
 ### Updated macOS Homebrew candidate, 2026-12-03
 
@@ -616,8 +620,25 @@ gh workflow run live-validation.yml --repo microsoft/sqlsimtools `
   replay offline 19/19. Selected x64 full/nested smoke passed 257/257 against
   the existing local SQL Server fixture with scale explicitly excluded.
   The x64 host refusal produced explicit failed JSON evidence.
-- Native runner execution is not yet recorded here. The offline dispatch does
-  not complete the live ARM64 SQL/authentication gate. No dedicated Azure SQL
+- [Native ARM64 runner run](https://github.com/microsoft/sqlsimtools/actions/runs/47545133976)
+  passed on source `8bcd2ae59b5fd369a4be7fbeda0bb0ee970d9bed` in 5m14s.
+  Runner image `20261127.230.1`, VS 2026 `18.12.12412.261`, CMake 4.5.1:
+  clean x64 and ARM64 builds both passed. PowerShell/OS and both native
+  executables/ODBC DLL verified ARM64. Python 3.11.9 / `win-arm64` imported the
+  published `mssql-python==1.19.0` ARM64 wheel; ODBC was 18.7.1.1
+  (DLL file version `2018.0187.0001.01`).
+- Native replay parser/storage and spool-failure checks passed. The large
+  fixture parsed/sorted **396616700 bytes / 321327 events** at a 16-MiB budget:
+  retained cache 8387160 bytes, process peak working set 23146496 bytes
+  (22.1 MiB), parse 14.9075 s and traversal/sort 7.31755 s. These are offline
+  preparation measurements, not SQL replay throughput.
+- ARM64 replay CLI: **19/19**; file paths/selectors: **12/12**;
+  native Python unit: **31/31**. No failed checks. Studio/Ubuntu kit jobs were
+  intentionally skipped by engine-only dispatch. The downloaded
+  `native-arm64-validation` artifact's JSON verifies source, architectures,
+  all five completed check groups, `status=passed`, and
+  `live_status=not_requested`; full runner logs were also retained locally.
+- This does not complete the live ARM64 SQL/authentication gate. No dedicated Azure SQL
   validation target or GitHub OIDC/SQL identity/firewall configuration is
   established; do not repurpose a discovered shared/demo database.
 - Commands, artifact semantics, and optional dedicated-target live mode:

@@ -82,7 +82,17 @@ Do not commit to `main`.
   smoke. Caller-relative paths with spaces/brackets are execution-tested.
   Local checks: file paths/selectors 12/12, offline replay 19/19, full/nested
   smoke 257/257 against the existing local SQL fixture with scale excluded.
-- Native runner result is pending. Live SQL/auth remains blocked on a
+- [Actual native ARM64 run](https://github.com/microsoft/sqlsimtools/actions/runs/47545133976)
+  passed on `8bcd2ae` in 5m14s: clean VS 2026 x64/ARM64 builds, native
+  PowerShell/OS/PE/ODBC proof, replay parser/storage/spool-failure checks,
+  replay CLI 19/19, file paths/selectors 12/12, and Python unit 31/31.
+  VS version 18.12.12412.261; Python 3.11.9; `mssql-python==1.19.0`;
+  ODBC 18.7.1.1. The 396616700-byte / 321327-event offline capture passed
+  at a 16-MiB budget with 22.1-MiB process peak working set.
+  JSON evidence and full logs were downloaded; live status is explicitly
+  `not_requested`. Detailed receipts are in
+  [RELEASE-PLAN-1.1.0.md](RELEASE-PLAN-1.1.0.md#windows-arm64-engine-execution-gate-2026-12-05).
+- Live SQL/auth remains blocked on a
   dedicated approved target and runner identity/firewall setup. Repository
   secrets/variables were empty; no Azure resource was mutated for this task.
   Real-Mac feedback remains pending. No tag or release was requested.
@@ -94,7 +104,8 @@ Local changes stream XML into a shared hybrid store, keep smaller captures in
 RAM, and spill larger ones to private delete-on-close files with bounded shared
 caching and external stress sorting. `-replaymemory` controls estimated
 retained data, not whole-process RAM. Studio upload limits remain unchanged.
-Windows x64/ARM64 and Ubuntu builds pass; ARM64 execution remains pending.
+Windows x64/ARM64 and Ubuntu builds pass; native Windows ARM64 offline execution
+now passes as recorded above. ARM64 live SQL coverage remains pending.
 Large offline fixtures exceed both former caps, including a multi-GB capture,
 without retaining the XML or full event tree. Final Windows live validation
 passed smoke 47/47 and full 250/250 on an isolated SQL Server 2025 container,

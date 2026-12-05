@@ -108,6 +108,21 @@ Shared parameters for sqlsim `smoke-test.ps1` and `full-test-suite.ps1`:
 `-Verbose`, `-OutputFile`. `full-test-suite.ps1` also accepts `-SkipScale` to
 skip the 1024-thread test on constrained targets.
 
+Windows smoke/full/replay suites accept `-SqlsimExecutable` to select the exact
+binary; full forwards it to smoke. Explicit paths are caller-relative; defaults
+remain x64. A cross-build does not establish native ARM64 execution. Dispatch
+the registered native ARM64 / VS 2026 offline gate with:
+
+```powershell
+gh workflow run studio-private-preview.yml --repo microsoft/sqlsimtools `
+  --ref 1.1.0 -f arm64_engines_only=true
+```
+
+It verifies hardware/process/PE/ODBC/Python architectures and publishes
+`native-arm64-validation` evidence. Live SQL/auth remains a separate gate; use
+`scripts/test-windows-arm64.ps1 -Live` only with a dedicated authorized target
+and explicit authentication, as documented in `scripts/README.md`.
+
 sqlpysim Windows tests use `smoke-test.ps1` and `full-test-suite.ps1`.
 Native Linux/WSL Bash suites are supported for both tools, so PowerShell is not
 required. They take the target as options and work from any Linux VM,
