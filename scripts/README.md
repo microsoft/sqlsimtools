@@ -28,6 +28,34 @@ AzureSqlSqlAuth`. Defaults remain unchanged (no explicit retry override).
 The settings reach native sqlsim readiness/full/nested-smoke calls and are
 recorded in runner JSON. They do not rerun failed tests or configure sqlpysim.
 
+For a focused native x64/ARM64 connection comparison rather than another full
+suite, use the same disposable lifecycle:
+
+```powershell
+.\scripts\azure-arm64-live-validation.ps1 -Action Run -Target AzureSqlSqlAuth `
+  -CompareArchitectures -RetryCount 3 -RetryDelay 5 -Ref 1.1.0
+```
+
+Two native hosted runners execute sequentially against the same new database,
+using matching ODBC Driver 18.7.1.1, VS 2026 and published source. Each runs five rounds
+of `SELECT * FROM sys.objects` at 1, 3 and 25 connections, 10 iterations per
+connection. Every failed trial is retained; only readiness is retried. Per-process
+timeouts and five-minute readiness/trial deadlines bound execution.
+Evidence records hardware/process/PE/driver architecture, OS/image/compiler
+versions, hashes, per-trial exit codes, timestamps, and complete engine output.
+Different runner OS/compiler/network paths remain confounders: a difference
+correlates with the host/architecture, not proof of an ARM64 engine defect.
+
+Packet Monitor captures only TCP SYN/FIN/RST packets for the dedicated IPv4
+endpoint on port 1433, truncated to 64 bytes in a 32-MiB circular buffer.
+Only abbreviated text (no hex payload or raw ETL) is uploaded, with seven-day
+retention. ODBC API tracing is deliberately excluded because it can expose
+credentials. The controller retains both result sets and Azure SQL connection/
+CPU/worker/session metrics, then verifies deletion of the entire owned fixture,
+run-only secret and private files. It opens only the two evidenced runner IPv4s;
+it does not enable broad Azure-service access. `diagnostics_completed` means
+all 30 trials and tracing completed, **not** that the live release gate passed.
+
 Live bootstrap requires four simultaneous successful SQL connections within
 the existing five-minute readiness deadline, so a freshly provisioned target is
 ready for concurrency before the suites start. Readiness retries are logged;

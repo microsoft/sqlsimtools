@@ -34,6 +34,12 @@ BeforeAll {
                     $value=@{properties=@{provisioningState='Succeeded'}}
                 }
             }
+            'monitor metrics' {
+                if ($a[2] -eq 'list-definitions') {
+                    $value=@(@{name=@{value='connection_failed'};primaryAggregationType='Total'},
+                        @{name=@{value='cpu_percent'};primaryAggregationType='Average'})
+                } else { $value=@{value=@()} }
+            }
             'rest --method' { $value=@{value=@(@{properties=@{azureADOnlyAuthentication=$s.PaaSOnlyEntra}})} }
             'identity create' { $value = @{clientId='33333333-3333-3333-3333-333333333333';principalId='44444444-4444-4444-4444-444444444444'} }
             'vm list-skus' { $value = @(@{name='Standard_D16s_v5';resourceType='virtualMachines';family='standardDSv5Family';restrictions=@()}) }
@@ -100,7 +106,9 @@ BeforeAll {
             }
             'api repos/microsoft/sqlsimtools/actions/runs/123/artifacts' {
                 $s.NetworkLookups++
-                $artifacts = if ($s.NetworkDelayed -and $s.NetworkLookups -eq 1) { @() } else { @(@{name='arm64-runner-network'}) }
+                $artifacts = if ($s.NetworkDelayed -and $s.NetworkLookups -eq 1) { @() }
+                    elseif ($s.SqlConfig.compare_architectures) { @(@{name='sqlsim-network-ARM64'},@{name='sqlsim-network-x64'}) }
+                    else { @(@{name='arm64-runner-network'}) }
                 @{artifacts=$artifacts} | ConvertTo-Json -Compress
             }
             'secret set' { $input | Out-Null; $s.SecretName=$a[2]; $s.SecretExists=$true }
@@ -139,9 +147,24 @@ BeforeAll {
             'run download' {
                 $directory = $a[[array]::IndexOf($a,'--dir')+1]
                 New-Item -ItemType Directory -Path $directory | Out-Null
-                if ($a -contains 'arm64-runner-network') {
-                    @{ipv4='203.0.113.4';github_run='123';source_commit=($(if ($s.BadNetwork) { 'b'*40 } else { 'a'*40 }))} |
+                if ($a -contains 'arm64-runner-network' -or $a -contains 'sqlsim-network-ARM64' -or $a -contains 'sqlsim-network-x64') {
+                    @{ipv4=($(if($a -contains 'sqlsim-network-x64'){'203.0.113.6'}else{'203.0.113.4'}));
+                        github_run='123';source_commit=($(if ($s.BadNetwork) { 'b'*40 } else { 'a'*40 }))} |
                         ConvertTo-Json | Set-Content -LiteralPath (Join-Path $directory 'runner-network.json')
+                    return
+                }
+                if ($s.SqlConfig.compare_architectures) {
+                    $architecture = if ($a -contains 'sqlsim-diagnostics-ARM64') { 'ARM64' } else { 'x64' }
+                    $trials = @(foreach ($round in 1..5) { foreach ($threads in 1,3,25) {
+                        @{name="round-$round-n$threads";threads=$threads;exit_code=0;timed_out=$false}
+                    } })
+                    if ($s.BadComparisonEvidence) { $trials[14].name=$trials[0].name }
+                    if ($s.ComparisonTrialFails) { $trials[14].exit_code=1 }
+                    @{status='completed';trace_status='captured';source_commit=('a'*40);architecture=$architecture;
+                        os_architecture=$architecture;process_architecture=$architecture;server=$s.SqlConfig.server;
+                        database='validation';sqlsim_retry_count=$s.SqlConfig.retry_count;sqlsim_retry_delay_seconds=$s.SqlConfig.retry_delay;
+                        trials=$trials;failed_trials=([int][bool]$s.ComparisonTrialFails);odbc_version='2018.0187.0001.01'} |
+                        ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $directory 'connection-diagnostics.json')
                     return
                 }
                 @{status='passed';live_status='passed_scale_excluded';source_commit=('a'*40);process_architecture='Arm64';authentication='sql';
@@ -175,7 +198,7 @@ Describe 'Ephemeral ARM64 SQL lifecycle' {
             NetworkLookups=0;NetworkDelayed=$false;StatusFailures=0;CompletionFailures=0
             StatusFailure='HTTP 502: Server Error';StatusReadAttempts=0
             CancelCalls=0;RunCancelled=$false
-            SqlConfig=$null;BadRetryEvidence=$false
+            SqlConfig=$null;BadRetryEvidence=$false;BadComparisonEvidence=$false;ComparisonTrialFails=$false
         }
         $script:state = $global:SqlsimArmAzureState
         $script:parameters = @{OutputDirectory=(Join-Path $TestDrive ([guid]::NewGuid().ToString('N')))}
@@ -232,6 +255,50 @@ Describe 'Ephemeral ARM64 SQL lifecycle' {
         $state.SqlConfig.retry_delay | Should -Be 5
         $state.GroupExists | Should -BeFalse
         $state.SecretExists | Should -BeFalse
+    }
+    It 'runs a same-target native comparison with two exact IP rules, metrics and complete teardown' {
+        $state.ComparisonTrialFails=$true
+        & $script:controller @script:parameters -Action Run -Target AzureSqlSqlAuth -CompareArchitectures -RetryCount 3 -RetryDelay 5
+        $state.SqlConfig.compare_architectures | Should -BeTrue
+        $state.FirewallRules.Count | Should -Be 2
+        $state.FirewallRules[0].startIpAddress | Should -Be '203.0.113.4'
+        $state.FirewallRules[1].startIpAddress | Should -Be '203.0.113.6'
+        $state.GroupExists | Should -BeFalse
+        $state.SecretExists | Should -BeFalse
+        $receipt = Get-ChildItem -LiteralPath $parameters.OutputDirectory -Recurse -Filter ephemeral-target.json |
+            Get-Content -Raw | ConvertFrom-Json
+        $receipt.status | Should -Be 'diagnostics_completed'
+        $receipt.teardown | Should -Be 'verified_deleted'
+        $receipt.diagnostic_failed_trials.Count | Should -Be 2
+        $receipt.diagnostic_failed_trials[0].failed_trials | Should -Be 1
+        @(Get-ChildItem -LiteralPath $parameters.OutputDirectory -Recurse -Filter azure-sql-metrics.json).Count | Should -Be 1
+        @(Get-ChildItem -LiteralPath $parameters.OutputDirectory -Recurse -Filter sql-parameters.json).Count | Should -Be 0
+    }
+    It 'rejects duplicate comparison trials and still deletes both runner credentials and the target' {
+        $state.BadComparisonEvidence=$true
+        { & $script:controller @script:parameters -Action Run -Target AzureSqlSqlAuth -CompareArchitectures -RetryCount 3 } |
+            Should -Throw '*mismatched native diagnostic evidence*'
+        $state.GroupExists | Should -BeFalse
+        $state.SecretExists | Should -BeFalse
+    }
+    It 'rejects comparison against an unsupported target before provisioning' {
+        { & $script:controller @script:parameters -Action Run -CompareArchitectures } |
+            Should -Throw '*dedicated AzureSqlSqlAuth*'
+        $state.Calls.Count | Should -Be 0
+    }
+    It 'refuses packet capture outside a disposable hosted runner without retaining the secret' {
+        $diagnostics = Join-Path $PSScriptRoot '..\test-sqlsim-connection-diagnostics.ps1'
+        $output = Join-Path $TestDrive 'invalid-diagnostic-host'
+        $previous = $env:RUNNER_ENVIRONMENT
+        try {
+            $env:RUNNER_ENVIRONMENT = 'self-hosted'
+            { & $diagnostics -Architecture x64 -OutputDirectory $output -Server "sqlsim-arm64-$('a'*32).database.windows.net" `
+                -Database validation -Username sqlsim -Password 'test-only-secret' } |
+                Should -Throw '*disposable GitHub-hosted*'
+            $saved = Get-Content -LiteralPath (Join-Path $output 'connection-diagnostics.json') -Raw
+            $saved | Should -Not -Match 'test-only-secret'
+            ($saved | ConvertFrom-Json).trace_status | Should -Be 'pending'
+        } finally { $env:RUNNER_ENVIRONMENT = $previous }
     }
     It 'rejects passing evidence that did not apply the requested retry settings and deletes the fixture' {
         $state.BadRetryEvidence=$true

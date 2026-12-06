@@ -1,0 +1,178 @@
+#Requires -Version 7.4
+<#
+.SYNOPSIS
+    Bounded native sqlsim connection diagnostics on disposable GitHub runners.
+.DESCRIPTION
+    Runs the same metadata query at 1, 3 and 25 connections, five times each.
+    Failed trials are retained, not retried. Only TCP control packets for the
+    dedicated Azure SQL endpoint are traced; raw ETL files are not published.
+#>
+[CmdletBinding()]
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingPlainTextForPassword','',Justification='Matches the suite launcher contract: run-only secret passed as a variable and delivered to the engine on stdin.')]
+param(
+    [Parameter(Mandatory)][ValidateSet('x64','ARM64')][string]$Architecture,
+    [Parameter(Mandatory)][string]$OutputDirectory,
+    [Parameter(Mandatory)][ValidatePattern('^sqlsim-arm64-[a-f0-9]{32}\.database\.windows\.net$')][string]$Server,
+    [Parameter(Mandatory)][ValidateSet('validation')][string]$Database,
+    [Parameter(Mandatory)][ValidateSet('sqlsim')][string]$Username,
+    [Parameter(Mandatory)][string]$Password,
+    [ValidateRange(0,255)][int]$RetryCount = 3,
+    [ValidateRange(1,60)][int]$RetryDelay = 5
+)
+
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $false
+$root = Split-Path $PSScriptRoot -Parent
+$output = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)
+New-Item -ItemType Directory -Path $output -Force | Out-Null
+$evidence = [ordered]@{
+    status='running';source_commit=(git -C $root rev-parse HEAD)
+    architecture=$Architecture;server=$Server;database=$Database
+    os_architecture=[Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
+    process_architecture=[Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString()
+    os_version=[Environment]::OSVersion.VersionString;runner_image=$env:ImageVersion
+    sqlsim_retry_count=$RetryCount;sqlsim_retry_delay_seconds=$RetryDelay
+    started_at=[DateTime]::UtcNow.ToString('o');trials=@();trace_status='pending'
+}
+$traceStarted = $false
+$etl = Join-Path $output 'tcp-control.etl'
+
+function Invoke-Probe {
+    param([string]$Name,[string[]]$EngineArguments)
+    $start = [Diagnostics.ProcessStartInfo]::new($exe)
+    $start.UseShellExecute = $false
+    $start.RedirectStandardInput = $true
+    $start.RedirectStandardOutput = $true
+    $start.RedirectStandardError = $true
+    $start.WorkingDirectory = Join-Path $root 'sqlsim'
+    foreach ($argument in $EngineArguments) { $start.ArgumentList.Add($argument) }
+    $process = [Diagnostics.Process]::new()
+    $process.StartInfo = $start
+    $began = [DateTime]::UtcNow
+    $timedOut = $false
+    $processStarted = $false
+    try {
+        if (-not $process.Start()) { throw 'sqlsim diagnostic process did not start.' }
+        $processStarted = $true
+        $stdout = $process.StandardOutput.ReadToEndAsync()
+        $stderr = $process.StandardError.ReadToEndAsync()
+        $process.StandardInput.WriteLine($Password)
+        $process.StandardInput.Close()
+        if (-not $process.WaitForExit(120000)) {
+            $timedOut = $true
+            $process.Kill($true)
+            $process.WaitForExit()
+        }
+        $text = ($stdout.GetAwaiter().GetResult() + "`n" + $stderr.GetAwaiter().GetResult()).Replace($Password,'[REDACTED]')
+        $text | Set-Content -LiteralPath (Join-Path $output "$Name.log") -Encoding utf8
+        $result = [ordered]@{
+            name=$Name;arguments=$EngineArguments;started_at=$began.ToString('o')
+            finished_at=[DateTime]::UtcNow.ToString('o');exit_code=$process.ExitCode;timed_out=$timedOut
+            execution_started=($text -match 'Starting execution')
+            communication_link_failure=($text -match '08S01|Communication link failure')
+        }
+        Write-Information "$Name : exit=$($result.exit_code), timeout=$timedOut, 08S01=$($result.communication_link_failure)" -InformationAction Continue
+        return [pscustomobject]$result
+    } finally {
+        if ($processStarted -and -not $process.HasExited) { $process.Kill($true); $process.WaitForExit() }
+        $process.Dispose()
+    }
+}
+
+function Invoke-PacketMonitor {
+    param([string[]]$PacketArguments)
+    & pktmon @PacketArguments
+    if ($LASTEXITCODE -ne 0) { throw "Packet Monitor failed: $($PacketArguments -join ' ')" }
+}
+
+try {
+    if (-not $IsWindows -or $env:GITHUB_ACTIONS -ne 'true' -or
+        $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or
+        $evidence.os_architecture -ne $Architecture -or $evidence.process_architecture -ne $Architecture) {
+        throw 'Diagnostics require a matching native, disposable GitHub-hosted Windows runner.'
+    }
+    Add-Type -AssemblyName System.Reflection.Metadata
+    $exe = Join-Path $root "sqlsim\build\$Architecture\Release\sqlsim.exe"
+    $registration = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\ODBC\ODBCINST.INI\ODBC Driver 18 for SQL Server'
+    $machine = if ($Architecture -eq 'x64') { 'Amd64' } else { 'Arm64' }
+    foreach ($path in @($exe,$registration.Driver)) {
+        $stream = [IO.File]::OpenRead($path)
+        try {
+            $reader = [System.Reflection.PortableExecutable.PEReader]::new($stream)
+            try {
+                if ($reader.PEHeaders.CoffHeader.Machine.ToString() -ne $machine) { throw "Non-native PE: $path" }
+            } finally { $reader.Dispose() }
+        } finally { $stream.Dispose() }
+    }
+    $evidence.odbc_version = (Get-Item -LiteralPath $registration.Driver).VersionInfo.FileVersion
+    $evidence.engine_sha256 = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
+    $evidence.driver_sha256 = (Get-FileHash -LiteralPath $registration.Driver -Algorithm SHA256).Hash
+    $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+    $evidence.visual_studio = & $vswhere -latest -products '*' -property installationVersion
+    if ($LASTEXITCODE -ne 0) { throw 'Visual Studio version lookup failed.' }
+    $addresses = @([Net.Dns]::GetHostAddresses($Server) | Where-Object AddressFamily -eq InterNetwork |
+        ForEach-Object { $_.ToString() })
+    if (-not $addresses.Count -or $addresses.Count -gt 10) { throw 'Unexpected Azure SQL IPv4 resolution.' }
+    $evidence.remote_ipv4 = $addresses
+    $evidence.local_ipv4 = @(Get-NetIPAddress -AddressFamily IPv4 | Select-Object -ExpandProperty IPAddress)
+    Invoke-PacketMonitor @('filter','remove')
+    foreach ($address in $addresses) {
+        foreach ($flag in 'SYN','FIN','RST') {
+            Invoke-PacketMonitor @('filter','add',"sqlsim-$address-$flag",'-i',$address,'-t','TCP',$flag,'-p','1433')
+        }
+    }
+    Invoke-PacketMonitor @('start','--capture','--comp','nics','--pkt-size','64',
+        '--file-size','32','--log-mode','circular','--file-name',$etl)
+    $traceStarted = $true
+    Invoke-PacketMonitor @('status')
+    $auth = @('-S',$Server,'-d',$Database,'-U',$Username,'-P','-')
+    if ($RetryCount -gt 0) { $auth += @('-retry',"$RetryCount",'-retrydelay',"$RetryDelay") }
+    $ready = $false
+    $deadline = [DateTime]::UtcNow.AddMinutes(5)
+    $attempt = 0
+    do {
+        $attempt++
+        $probe = Invoke-Probe "readiness-$attempt" ($auth + @('-Q','SELECT 1','-n','4','-l','10','-json'))
+        if ($probe.exit_code -eq 0 -and -not $probe.timed_out) {
+            Get-Content -LiteralPath (Join-Path $output "readiness-$attempt.log") -Raw | ConvertFrom-Json | Out-Null
+            $ready = $true
+            break
+        }
+        Start-Sleep -Seconds 10
+    } while ([DateTime]::UtcNow -lt $deadline)
+    if (-not $ready) { throw 'Four-connection readiness did not succeed before the diagnostic deadline.' }
+    $evidence.server_probe = Invoke-Probe 'server-version' ($auth + @('-Q','SELECT @@VERSION AS server_version','-json'))
+    if ($evidence.server_probe.exit_code -eq 0) {
+        Get-Content -LiteralPath (Join-Path $output 'server-version.log') -Raw | ConvertFrom-Json | Out-Null
+    }
+    $deadline = [DateTime]::UtcNow.AddMinutes(5)
+    foreach ($round in 1..5) {
+        foreach ($threads in 1,3,25) {
+            if ([DateTime]::UtcNow -ge $deadline) { throw 'Diagnostic trial deadline exceeded; incomplete comparison.' }
+            $trial = Invoke-Probe "round-$round-n$threads" ($auth +
+                @('-Q','SELECT * FROM sys.objects','-n',"$threads",'-r','10','-q'))
+            $trial | Add-Member -NotePropertyName threads -NotePropertyValue $threads
+            $evidence.trials += $trial
+            Start-Sleep -Seconds 2
+        }
+    }
+    $evidence.failed_trials = @($evidence.trials | Where-Object { $_.exit_code -ne 0 -or $_.timed_out }).Count
+    $evidence.status = 'completed'
+} catch {
+    $evidence.status = 'failed'
+    $evidence.error = $_.Exception.Message.Replace($Password,'[REDACTED]')
+    throw
+} finally {
+    try {
+        if ($traceStarted) {
+            Invoke-PacketMonitor @('stop')
+            $traceStarted = $false
+            Invoke-PacketMonitor @('etl2txt',$etl,'--out',(Join-Path $output 'tcp-control.txt'),'--brief')
+            $evidence.trace_status = 'captured'
+        }
+    } finally {
+        if (Test-Path -LiteralPath $etl) { Remove-Item -LiteralPath $etl }
+        $evidence.finished_at = [DateTime]::UtcNow.ToString('o')
+        $evidence | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $output 'connection-diagnostics.json') -Encoding utf8
+    }
+}

@@ -147,7 +147,7 @@ jobs:
 
   native-arm64-engines:
     name: Native ARM64 engines / VS 2026
-    if: ${{ github.event_name == 'workflow_dispatch' && (inputs.arm64_engines_only || inputs.arm64_live_config || inputs.arm64_sql_config) }}
+    if: ${{ github.event_name == 'workflow_dispatch' && (inputs.arm64_engines_only || inputs.arm64_live_config || inputs.arm64_sql_config) && (!inputs.arm64_sql_config || !fromJSON(inputs.arm64_sql_config).compare_architectures) }}
     runs-on: windows-11-arm
     timeout-minutes: 35
     permissions:
@@ -336,6 +336,111 @@ jobs:
           name: native-arm64-validation
           path: ${{ runner.temp }}/arm64-validation/
           if-no-files-found: error
+
+  connection-diagnostics:
+    name: Native connection diagnostics (${{ matrix.architecture }})
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.arm64_sql_config && fromJSON(inputs.arm64_sql_config).compare_architectures }}
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include:
+          - os: windows-11-arm
+            architecture: ARM64
+            odbc_link: '2378647'
+          - os: windows-2025-vs2026
+            architecture: x64
+            odbc_link: '2378279'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      ARM64_SQL_CONFIG: ${{ inputs.arm64_sql_config }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify native host and dedicated diagnostic target
+        id: diagnostic-config
+        run: |
+          $config = $env:ARM64_SQL_CONFIG | ConvertFrom-Json
+          if ($config.compare_architectures -ne $true -or $config.target -ne 'AzureSqlSqlAuth' -or
+              $config.run_id -notmatch '^[a-f0-9]{32}$' -or $config.ref -ne $env:GITHUB_REF_NAME -or
+              $config.server -ne "sqlsim-arm64-$($config.run_id).database.windows.net" -or
+              $config.database -ne 'validation' -or $config.username -ne 'sqlsim' -or
+              $config.secret_name -cne "SQLSIM_ARM64_SQL_$($config.run_id.ToUpperInvariant())") {
+            throw 'Invalid dedicated architecture comparison target.'
+          }
+          if ([Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString() -ne '${{ matrix.architecture }}' -or
+              [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString() -ne '${{ matrix.architecture }}') {
+            throw 'Native matching hardware/PowerShell required; emulation is not a comparison.'
+          }
+          "secret_name=$($config.secret_name)" | Add-Content -LiteralPath $env:GITHUB_OUTPUT
+          New-Item -ItemType Directory -Path "$env:RUNNER_TEMP\connection-diagnostics" | Out-Null
+      - name: Install matching ODBC Driver 18.7.1.1
+        run: |
+          $products = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*' |
+            Where-Object DisplayName -eq 'Microsoft ODBC Driver 18 for SQL Server'
+          foreach ($product in $products) {
+            if ($product.PSChildName -notmatch '^\{[0-9A-Fa-f-]{36}\}$') { throw 'Unexpected ODBC product key.' }
+            $remove = Start-Process msiexec.exe -Wait -PassThru -ArgumentList @('/x',$product.PSChildName,'/qn','/norestart')
+            if ($remove.ExitCode -notin 0,3010) { throw "ODBC removal failed: $($remove.ExitCode)" }
+          }
+          $installer = Join-Path $env:RUNNER_TEMP 'diagnostic-odbc.msi'
+          Invoke-WebRequest 'https://go.microsoft.com/fwlink/?linkid=${{ matrix.odbc_link }}' -OutFile $installer
+          $signature = Get-AuthenticodeSignature -LiteralPath $installer
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'Microsoft Corporation') {
+            throw 'ODBC installer signature verification failed.'
+          }
+          $install = Start-Process msiexec.exe -Wait -PassThru -ArgumentList @(
+            '/i',"`"$installer`"",'/qn','/norestart','IACCEPTMSODBCSQLLICENSETERMS=YES','ADDLOCAL=ALL')
+          if ($install.ExitCode -notin 0,3010) { throw "ODBC installation failed: $($install.ExitCode)" }
+          Remove-Item -LiteralPath $installer
+      - name: Clean source build
+        working-directory: sqlsim
+        run: |
+          ./check-prerequisites.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'Build prerequisites failed.' }
+          ./build.ps1 -Clean
+          if ($LASTEXITCODE -ne 0) { throw 'Diagnostic source build failed.' }
+      - name: Publish exact runner IPv4 for controller ingress
+        run: |
+          $ipv4 = (Invoke-RestMethod 'https://api.ipify.org').Trim()
+          if ([Net.IPAddress]::Parse($ipv4).AddressFamily -ne [Net.Sockets.AddressFamily]::InterNetwork) {
+            throw 'Runner IPv4 required.'
+          }
+          New-Item -ItemType Directory -Path "$env:RUNNER_TEMP\diagnostic-network" | Out-Null
+          @{ipv4=$ipv4;github_run=$env:GITHUB_RUN_ID;source_commit=(git rev-parse HEAD)} |
+            ConvertTo-Json | Set-Content "$env:RUNNER_TEMP\diagnostic-network\runner-network.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sqlsim-network-${{ matrix.architecture }}
+          path: ${{ runner.temp }}/diagnostic-network/
+          if-no-files-found: error
+      - name: Run bounded comparison with TCP control-packet tracing
+        env:
+          SQLSIM_SQL_PASSWORD: ${{ secrets[steps.diagnostic-config.outputs.secret_name] }}
+        run: |
+          if (-not $env:SQLSIM_SQL_PASSWORD) { throw 'Run-only SQL secret is missing.' }
+          $config = $env:ARM64_SQL_CONFIG | ConvertFrom-Json
+          if (($config.retry_count -isnot [long] -and $config.retry_count -isnot [int]) -or
+              ($config.retry_delay -isnot [long] -and $config.retry_delay -isnot [int])) { throw 'Invalid retry settings.' }
+          ./scripts/test-sqlsim-connection-diagnostics.ps1 -Architecture '${{ matrix.architecture }}' `
+            -OutputDirectory "$env:RUNNER_TEMP\connection-diagnostics" `
+            -Server $config.server -Database $config.database -Username $config.username -Password $env:SQLSIM_SQL_PASSWORD `
+            -RetryCount $config.retry_count -RetryDelay $config.retry_delay
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: sqlsim-diagnostics-${{ matrix.architecture }}
+          path: |
+            ${{ runner.temp }}/connection-diagnostics/*.json
+            ${{ runner.temp }}/connection-diagnostics/*.log
+            ${{ runner.temp }}/connection-diagnostics/*.txt
+          if-no-files-found: error
+          retention-days: 7
 
   ubuntu-26:
     name: Same Linux archive on Ubuntu 26.04

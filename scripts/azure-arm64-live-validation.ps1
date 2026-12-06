@@ -15,6 +15,9 @@
     Zero preserves driver defaults; this does not rerun tests.
 .PARAMETER RetryDelay
     Seconds between native ODBC recovery attempts, used with RetryCount.
+.PARAMETER CompareArchitectures
+    Run bounded native x64/ARM64 connection diagnostics instead of live suites,
+    against one dedicated AzureSqlSqlAuth target.
 #>
 [CmdletBinding(SupportsShouldProcess)]
 param(
@@ -26,13 +29,17 @@ param(
     [string]$ReceiptPath,
     [string]$OutputDirectory = (Join-Path $HOME 'sqlsimtools-validation-results'),
     [ValidateRange(0,255)][int]$RetryCount = 0,
-    [ValidateRange(1,60)][int]$RetryDelay = 5
+    [ValidateRange(1,60)][int]$RetryDelay = 5,
+    [switch]$CompareArchitectures
 )
 
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 $purpose = 'sqlsimtools-arm64-ephemeral'
 $repository = 'microsoft/sqlsimtools'
+if ($Action -ne 'Cleanup' -and $CompareArchitectures -and $Target -ne 'AzureSqlSqlAuth') {
+    throw 'Architecture comparison requires a dedicated AzureSqlSqlAuth target.'
+}
 if ($Action -ne 'Cleanup' -and $RetryCount -gt 0 -and $Target -eq 'AzureSql') {
     throw 'The retry experiment currently requires a SQL-auth fixture target.'
 }
@@ -139,6 +146,7 @@ function New-AzureSqlFixture {
         target='AzureSqlSqlAuth';server=$receipt.sql_address;database='validation';username='sqlsim'
         secret_name=$receipt.secret_name;run_id=$runId;ref=$Ref
         retry_count=$RetryCount;retry_delay=$RetryDelay
+        compare_architectures=[bool]$CompareArchitectures
     } | ConvertTo-Json -Compress
 }
 
@@ -208,12 +216,15 @@ function New-SqlServerFixture {
 
 function Open-RunnerIngress {
     $deadline = [DateTime]::UtcNow.AddMinutes(15)
+    $names = if ($CompareArchitectures) { @('sqlsim-network-ARM64','sqlsim-network-x64') } else { @('arm64-runner-network') }
+    $opened = @{}
     do {
         $out = Invoke-GitHubRead @('api',"repos/$repository/actions/runs/$($receipt.github_run)/artifacts")
         $artifacts = ($out -join "`n") | ConvertFrom-Json
-        if ($artifacts.artifacts.name -contains 'arm64-runner-network') {
-            $directory = Join-Path $runDirectory 'network'
-            & gh run download $receipt.github_run --repo $repository --name arm64-runner-network --dir $directory
+        foreach ($name in $names) {
+        if ($artifacts.artifacts.name -contains $name -and -not $opened.ContainsKey($name)) {
+            $directory = Join-Path $runDirectory "network-$name"
+            & gh run download $receipt.github_run --repo $repository --name $name --dir $directory
             if ($LASTEXITCODE -ne 0) { throw 'Runner network evidence download failed.' }
             $network = Get-Content -LiteralPath (Join-Path $directory 'runner-network.json') -Raw | ConvertFrom-Json
             $ip = [Net.IPAddress]::Parse($network.ipv4)
@@ -224,13 +235,17 @@ function Open-RunnerIngress {
             if ($Target -eq 'AzureSqlSqlAuth') {
                 Assert-AzureSqlAuthentication
                 $rules = @(Invoke-Azure @('sql','server','firewall-rule','list','--resource-group',$receipt.resource_group,'--server',$receipt.server))
-                if ($rules.Count) { throw 'Unexpected Azure SQL firewall rules appeared; refusing alteration.' }
-                $ruleName = "runner-$($receipt.github_run)"
+                if ($rules.Count -ne $opened.Count -or @($rules | Where-Object {
+                    -not $opened.ContainsKey($_.name) -or $_.startIpAddress -ne $opened[$_.name] -or $_.endIpAddress -ne $opened[$_.name]
+                }).Count) { throw 'Unexpected Azure SQL firewall rules appeared; refusing alteration.' }
+                $ruleName = if ($CompareArchitectures) { $name } else { "runner-$($receipt.github_run)" }
                 Invoke-Azure @('sql','server','firewall-rule','create','--resource-group',$receipt.resource_group,
                     '--server',$receipt.server,'--name',$ruleName,'--start-ip-address',$network.ipv4,'--end-ip-address',$network.ipv4) | Out-Null
+                $opened[$ruleName] = $network.ipv4
                 $rules = @(Invoke-Azure @('sql','server','firewall-rule','list','--resource-group',$receipt.resource_group,'--server',$receipt.server))
-                if ($rules.Count -ne 1 -or $rules[0].name -ne $ruleName -or
-                    $rules[0].startIpAddress -ne $network.ipv4 -or $rules[0].endIpAddress -ne $network.ipv4) {
+                if ($rules.Count -ne $opened.Count -or @($rules | Where-Object {
+                    -not $opened.ContainsKey($_.name) -or $_.startIpAddress -ne $opened[$_.name] -or $_.endIpAddress -ne $opened[$_.name]
+                }).Count) {
                     throw 'Exact single-runner Azure SQL firewall restriction was not verified.'
                 }
                 $rules | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $runDirectory 'runner-firewall.json')
@@ -244,7 +259,9 @@ function Open-RunnerIngress {
             }
             $receipt.runner_ipv4 = $network.ipv4
             Save-Receipt
-            return
+            $opened[$name] = $network.ipv4
+            if (@($names | Where-Object { -not $opened.ContainsKey($_) }).Count -eq 0) { return }
+        }
         }
         $status = Invoke-GitHubRead @('run','view',$receipt.github_run,'--repo',$repository,'--json','status','--jq','.status')
         if ($status -eq 'completed') { throw 'Runner stopped before publishing network evidence.' }
@@ -421,6 +438,7 @@ $receipt = [ordered]@{
     server = "sqlsim-arm64-$runId"; identity = "sqlsim-arm64-$runId"; database = 'validation'
     ref = $Ref; status = 'running'; teardown = 'pending'; started_at = [DateTime]::UtcNow.ToString('o')
     target = $Target
+    compare_architectures = [bool]$CompareArchitectures
 }
 if ($Target -in 'SqlServerVm','AzureSqlSqlAuth') { $receipt.secret_name = "SQLSIM_ARM64_SQL_$($runId.ToUpperInvariant())" }
 Save-Receipt
@@ -485,6 +503,47 @@ try {
     Write-Host "Live runner: https://github.com/$repository/actions/runs/$($receipt.github_run)"
     if ($Target -in 'SqlServerVm','AzureSqlSqlAuth') { Open-RunnerIngress }
     $workflow = Wait-RunnerCompletion
+    if ($CompareArchitectures) {
+        $results = @()
+        foreach ($architecture in 'ARM64','x64') {
+            $directory = Join-Path $runDirectory "runner-$architecture"
+            & gh run download $receipt.github_run --repo $repository --name "sqlsim-diagnostics-$architecture" --dir $directory
+            if ($LASTEXITCODE -ne 0) { throw "Diagnostic evidence download failed: $architecture" }
+            $result = Get-Content -LiteralPath (Join-Path $directory 'connection-diagnostics.json') -Raw | ConvertFrom-Json
+            $expectedTrials = @(foreach ($round in 1..5) { foreach ($threads in 1,3,25) { "round-$round-n$threads" } })
+            if ($result.status -ne 'completed' -or $result.trace_status -ne 'captured' -or
+                $result.source_commit -ne $receipt.source_commit -or $result.architecture -ne $architecture -or
+                $result.os_architecture -ne $architecture -or $result.process_architecture -ne $architecture -or
+                $result.server -ne $receipt.sql_address -or $result.database -ne 'validation' -or
+                $result.trials.Count -ne 15 -or @($result.trials.name | Select-Object -Unique).Count -ne 15 -or
+                @($result.trials | Where-Object { $_.name -notin $expectedTrials }).Count -or
+                $result.sqlsim_retry_count -ne $RetryCount -or
+                $result.sqlsim_retry_delay_seconds -ne $RetryDelay) {
+                throw "Incomplete or mismatched native diagnostic evidence: $architecture"
+            }
+            $results += $result
+        }
+        if (-not $results[0].odbc_version -or $results[0].odbc_version -ne $results[1].odbc_version) {
+            throw 'Native comparison used mismatched ODBC Driver versions.'
+        }
+        if ($workflow.conclusion -ne 'success') { throw 'Architecture diagnostic workflow did not complete successfully.' }
+        $receipt.diagnostic_failed_trials = @($results | ForEach-Object {
+            @{architecture=$_.architecture;failed_trials=$_.failed_trials}
+        })
+        $scope = "/subscriptions/$SubscriptionId/resourceGroups/$($receipt.resource_group)/providers/Microsoft.Sql/servers/$($receipt.server)/databases/validation"
+        $definitions = Invoke-Azure @('monitor','metrics','list-definitions','--resource',$scope)
+        $metrics = @($definitions | Where-Object { $_.name.value -in 'connection_successful','connection_failed','cpu_percent','workers_percent','sessions_percent' })
+        if (-not $metrics.Count) { throw 'Azure SQL diagnostic metric definitions were unavailable.' }
+        $azureMetrics = @(foreach ($metric in $metrics) {
+            if (-not $metric.primaryAggregationType) { throw 'Azure SQL diagnostic metric aggregation was unavailable.' }
+            Invoke-Azure @('monitor','metrics','list','--resource',$scope,'--start-time',$receipt.started_at,
+                '--end-time',[DateTime]::UtcNow.ToString('o'),'--interval','PT1M','--metrics',$metric.name.value,
+                '--aggregation',$metric.primaryAggregationType)
+        })
+        $azureMetrics | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath (Join-Path $runDirectory 'azure-sql-metrics.json')
+        $receipt.status = 'diagnostics_completed'
+        return
+    }
     & gh run download $receipt.github_run --repo $repository --name native-arm64-validation --dir (Join-Path $runDirectory 'runner')
     if ($LASTEXITCODE -ne 0) { throw 'Runner evidence download failed.' }
     $log = Invoke-GitHubRead @('run','view',$receipt.github_run,'--repo',$repository,'--log')
