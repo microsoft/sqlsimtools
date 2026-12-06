@@ -32,6 +32,10 @@
 
 .PARAMETER OutputFile
     Write all test output to the specified file (captures console output via transcript).
+.PARAMETER RetryCount
+    Optional ODBC connection recovery count (1-255); zero leaves driver defaults unchanged.
+.PARAMETER RetryDelay
+    Seconds between ODBC recovery attempts (1-60), used only with RetryCount.
 
 .EXAMPLE
     .\smoke-test.ps1
@@ -52,7 +56,9 @@ param(
     [int]$Verbose = 0,
     [string]$OutputFile = "",
     [string]$PerfTag = "",
-    [string]$SqlsimExecutable = ""
+    [string]$SqlsimExecutable = "",
+    [ValidateRange(0,255)][int]$RetryCount = 0,
+    [ValidateRange(1,60)][int]$RetryDelay = 5
 )
 
 $ErrorActionPreference = "Continue"
@@ -106,6 +112,11 @@ if ($UseToken) {
     $authMethod = "Windows"
     $authArgs = @("-E")
     $script:AuthSecret = $null
+}
+
+if ($RetryCount -gt 0) {
+    $authArgs += @("-retry", "$RetryCount", "-retrydelay", "$RetryDelay")
+    Write-Host "ODBC connection recovery: retry=$RetryCount, delay=${RetryDelay}s (tests are not rerun)"
 }
 
 # Runs sqlsim, writing the secret to stdin when the arguments ask for it with

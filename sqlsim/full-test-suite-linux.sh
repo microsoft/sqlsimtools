@@ -17,6 +17,8 @@
 #   --sqlsim PATH         sqlsim binary (default: build/linux-x64/sqlsim)
 #   --skip-scale          Skip the 1024-thread tests on constrained targets
 #   --stop-on-error       Stop at the first failing test
+#   --retry-count N       ODBC recovery count (0-255; 0 keeps driver defaults)
+#   --retry-delay N       ODBC recovery delay (1-60 seconds; default 5)
 #   --list-tests          Print the test inventory and exit
 #
 # Requires jq. Secret files are read from their first line, and a Windows CRLF
@@ -34,6 +36,8 @@ TOKEN=""
 SQLSIM=""
 SKIP_SCALE=0
 STOP_ON_ERROR=0
+RETRY_COUNT=0
+RETRY_DELAY=5
 
 # Implemented tests only. Extend as each group is ported.
 TEST_NAMES=(
@@ -255,6 +259,10 @@ usage() { sed -n '2,23p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 while [ $# -gt 0 ]; do
   case "$1" in
     --server)        SERVER="$2"; shift 2 ;;
+    --retry-count|--retry-delay)
+      if (($# < 2)); then echo "ERROR: $1 requires a value." >&2; exit 2; fi
+      if [[ "$1" == --retry-count ]]; then RETRY_COUNT="$2"; else RETRY_DELAY="$2"; fi
+      shift 2 ;;
     --database)      DATABASE="$2"; shift 2 ;;
     --username)      USERNAME="$2"; shift 2 ;;
     --password)      PASSWORD="$2"; shift 2 ;;
@@ -269,6 +277,12 @@ while [ $# -gt 0 ]; do
     *) echo "Unknown option: $1" >&2; usage >&2; exit 2 ;;
   esac
 done
+
+if [[ ! "$RETRY_COUNT" =~ ^(0|[1-9][0-9]{0,2})$ || ! "$RETRY_DELAY" =~ ^[1-9][0-9]?$ ]] ||
+   ((RETRY_COUNT > 255 || RETRY_DELAY > 60)); then
+  echo "ERROR: --retry-count must be 0-255 and --retry-delay must be 1-60." >&2
+  exit 2
+fi
 
 [ -n "$SQLSIM" ] || SQLSIM="$SCRIPT_DIR/build/linux-x64/sqlsim"
 if [ ! -x "$SQLSIM" ]; then
@@ -320,6 +334,10 @@ with_secret() {
   "$@"
 }
 
+if ((RETRY_COUNT > 0)); then
+  AUTH+=(-retry "$RETRY_COUNT" -retrydelay "$RETRY_DELAY")
+  echo "ODBC connection recovery: retry=$RETRY_COUNT, delay=${RETRY_DELAY}s (tests are not rerun)"
+fi
 BASE=(-S "$SERVER" -d "$DATABASE")
 # Certificate-rejection tests must not inherit the suite-level -C.
 AUTH_NOCERT=()

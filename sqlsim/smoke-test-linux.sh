@@ -10,6 +10,7 @@
 #   bash smoke-test-linux.sh --skip-build --server HOST[,PORT] --database DB \
 #        (--username USER --password-file FILE | --token-file FILE)
 #   bash smoke-test-linux.sh --list-tests
+#   Live recovery options: --retry-count 3 --retry-delay 5 (no test retries)
 #   macOS packages: add --skip-build --sqlsim ./arm64/sqlsim
 #
 # Live tests also accept the environment interface used by CI:
@@ -78,6 +79,8 @@ cli_database=""
 cli_username=""
 cli_password=""
 cli_token=""
+retry_count=0
+retry_delay=5
 
 while (($# > 0)); do
     case "$1" in
@@ -89,6 +92,10 @@ while (($# > 0)); do
             fi
             binary="$2"; shift 2 ;;
         --server)        cli_server="$2"; shift 2 ;;
+        --retry-count|--retry-delay)
+            if (($# < 2)); then echo "ERROR: $1 requires a value." >&2; exit 2; fi
+            if [[ "$1" == --retry-count ]]; then retry_count="$2"; else retry_delay="$2"; fi
+            shift 2 ;;
         --database)      cli_database="$2"; shift 2 ;;
         --username)      cli_username="$2"; shift 2 ;;
         --password)      cli_password="$2"; shift 2 ;;
@@ -104,6 +111,12 @@ while (($# > 0)); do
             ;;
     esac
 done
+
+if [[ ! "$retry_count" =~ ^(0|[1-9][0-9]{0,2})$ || ! "$retry_delay" =~ ^[1-9][0-9]?$ ]] ||
+   ((retry_count > 255 || retry_delay > 60)); then
+    echo "ERROR: --retry-count must be 0-255 and --retry-delay must be 1-60." >&2
+    exit 2
+fi
 
 # Command-line values win; otherwise fall back to the CI environment interface.
 SQLSIM_SERVER="${cli_server:-${SQLSIM_SERVER:-}}"
@@ -270,6 +283,11 @@ if [[ -n "${SQLSIM_SERVER:-}" ]]; then
     else
         echo "ERROR: Live tests require SQLSIM_ACCESS_TOKEN or SQLSIM_USERNAME and SQLSIM_PASSWORD." >&2
         exit 1
+    fi
+
+    if ((retry_count > 0)); then
+        auth_args+=(-retry "$retry_count" -retrydelay "$retry_delay")
+        echo "ODBC connection recovery: retry=$retry_count, delay=${retry_delay}s (tests are not rerun)"
     fi
 
     # Runs a command, writing the secret to stdin when its arguments include

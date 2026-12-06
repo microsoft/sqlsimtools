@@ -266,8 +266,14 @@ jobs:
         run: |
           if (-not $env:SQLSIM_SQL_PASSWORD) { throw 'Run-only SQL secret is missing.' }
           $config = $env:ARM64_SQL_CONFIG | ConvertFrom-Json
+          $retry = @{}
+          if ($null -ne $config.retry_count) {
+            if ($config.retry_count -isnot [long] -and $config.retry_count -isnot [int]) { throw 'Invalid retry count.' }
+            if ($config.retry_delay -isnot [long] -and $config.retry_delay -isnot [int]) { throw 'Invalid retry delay.' }
+            $retry = @{RetryCount=$config.retry_count;RetryDelay=$config.retry_delay}
+          }
           ./scripts/test-windows-arm64.ps1 -OutputDirectory "$env:RUNNER_TEMP\arm64-validation" `
-            -Live -Server $config.server -Database $config.database -Username $config.username -Password $env:SQLSIM_SQL_PASSWORD
+            -Live -Server $config.server -Database $config.database -Username $config.username -Password $env:SQLSIM_SQL_PASSWORD @retry
       - name: Validate ephemeral target configuration
         id: live-config
         if: ${{ inputs.arm64_live_config != '' }}

@@ -109,7 +109,11 @@ BeforeAll {
                 $secrets = if ($s.SecretExists) { @(@{name=$s.SecretName}) } else { @() }
                 ConvertTo-Json -InputObject $secrets -Compress
             }
-            'workflow run' { 'https://github.com/microsoft/sqlsimtools/actions/runs/123' }
+            'workflow run' {
+                $configArg = @($a | Where-Object { $_ -like 'arm64_sql_config=*' })
+                if ($configArg.Count) { $s.SqlConfig=$configArg[0].Substring('arm64_sql_config='.Length) | ConvertFrom-Json }
+                'https://github.com/microsoft/sqlsimtools/actions/runs/123'
+            }
             'run cancel' { $s.CancelCalls++; $s.RunCancelled=$true }
             'run view' {
                 if ($a -contains 'status,conclusion') {
@@ -140,7 +144,9 @@ BeforeAll {
                         ConvertTo-Json | Set-Content -LiteralPath (Join-Path $directory 'runner-network.json')
                     return
                 }
-                @{status='passed';live_status='passed_scale_excluded';source_commit=('a'*40);process_architecture='Arm64';authentication='sql'} |
+                @{status='passed';live_status='passed_scale_excluded';source_commit=('a'*40);process_architecture='Arm64';authentication='sql';
+                    sqlsim_retry_count=($(if($s.BadRetryEvidence){0}else{$s.SqlConfig.retry_count}));
+                    sqlsim_retry_delay_seconds=$s.SqlConfig.retry_delay} |
                     ConvertTo-Json | Set-Content -LiteralPath (Join-Path $directory 'arm64-validation.json')
             }
             default { throw "Unexpected GitHub command: $($a -join ' ')" }
@@ -169,6 +175,7 @@ Describe 'Ephemeral ARM64 SQL lifecycle' {
             NetworkLookups=0;NetworkDelayed=$false;StatusFailures=0;CompletionFailures=0
             StatusFailure='HTTP 502: Server Error';StatusReadAttempts=0
             CancelCalls=0;RunCancelled=$false
+            SqlConfig=$null;BadRetryEvidence=$false
         }
         $script:state = $global:SqlsimArmAzureState
         $script:parameters = @{OutputDirectory=(Join-Path $TestDrive ([guid]::NewGuid().ToString('N')))}
@@ -218,6 +225,20 @@ Describe 'Ephemeral ARM64 SQL lifecycle' {
         $state.FirewallRules[0].endIpAddress | Should -Be '203.0.113.4'
         @($state.Calls | Where-Object { $_[0] -in 'identity','network','vm','role' -or $_ -contains '--admin-password' }).Count | Should -Be 0
         @(Get-ChildItem -LiteralPath $parameters.OutputDirectory -Recurse -Filter sql-parameters.json).Count | Should -Be 0
+    }
+    It 'forwards explicit native connection retry settings and verifies runner evidence' {
+        & $script:controller @script:parameters -Action Run -Target AzureSqlSqlAuth -RetryCount 3 -RetryDelay 5
+        $state.SqlConfig.retry_count | Should -Be 3
+        $state.SqlConfig.retry_delay | Should -Be 5
+        $state.GroupExists | Should -BeFalse
+        $state.SecretExists | Should -BeFalse
+    }
+    It 'rejects passing evidence that did not apply the requested retry settings and deletes the fixture' {
+        $state.BadRetryEvidence=$true
+        { & $script:controller @script:parameters -Action Run -Target AzureSqlSqlAuth -RetryCount 3 -RetryDelay 5 } |
+            Should -Throw '*did not confirm*retry settings*'
+        $state.GroupExists | Should -BeFalse
+        $state.SecretExists | Should -BeFalse
     }
     It 'retries a transient status lookup before runner network evidence without cancelling the run' {
         $state.NetworkDelayed=$true

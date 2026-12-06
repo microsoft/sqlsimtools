@@ -275,6 +275,10 @@ Performance probes also select the configured database, rather than relying on
 the login's default database. Failed invocations and invalid performance JSON
 are reported explicitly; the scaling thresholds are unchanged.
 Other failed smoke checks retain their complete command output as well.
+Windows smoke/full accept opt-in `-RetryCount 3 -RetryDelay 5`; Bash counterparts
+accept `--retry-count 3 --retry-delay 5`. These set sqlsim's ODBC connection
+recovery flags on live probes, not test-level retries. Zero leaves driver
+defaults unchanged; explicit retry tests retain their own settings.
 
 **JSON Output Validation**: All tests that use `-json` validate the output is proper JSON using PowerShell's `ConvertFrom-Json`.
 

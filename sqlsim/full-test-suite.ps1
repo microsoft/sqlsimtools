@@ -54,6 +54,11 @@
 .PARAMETER LoginTimeout
     Login timeout in seconds for the 1024 thread scale tests (default: 60).
     Use a higher value when testing against Azure SQL or slower environments.
+.PARAMETER RetryCount
+    Optional ODBC connection recovery count (1-255); zero leaves driver defaults unchanged.
+    Forwarded to the nested smoke suite without rerunning failed tests.
+.PARAMETER RetryDelay
+    Seconds between ODBC recovery attempts (1-60), used only with RetryCount.
 #>
 
 param(
@@ -70,7 +75,9 @@ param(
     [switch]$TestReadReplica,
     [int]$LoginTimeout = 60,
     [string]$PerfTag = "",
-    [string]$SqlsimExecutable = ""
+    [string]$SqlsimExecutable = "",
+    [ValidateRange(0,255)][int]$RetryCount = 0,
+    [ValidateRange(1,60)][int]$RetryDelay = 5
 )
 
 $ErrorActionPreference = "Stop"
@@ -373,6 +380,11 @@ $runSqlsim = {
     else { & $script:EnginePath @engineArgs }
 }
 
+if ($RetryCount -gt 0) {
+    $script:BaseAuthArgs += @("-retry", "$RetryCount", "-retrydelay", "$RetryDelay")
+    Write-Host "ODBC connection recovery: retry=$RetryCount, delay=${RetryDelay}s (tests are not rerun)"
+}
+
 # ============================================================
 # PHASE 1: Run smoke tests first
 # ============================================================
@@ -387,6 +399,8 @@ $smokeParams = @{
     Database  = $Database
     Verbose   = $Verbose
     SqlsimExecutable = $exe
+    RetryCount = $RetryCount
+    RetryDelay = $RetryDelay
 }
 if ($UseToken) { $smokeParams.UseToken = $UseToken }
 if ($Username) { $smokeParams.Username = $Username }

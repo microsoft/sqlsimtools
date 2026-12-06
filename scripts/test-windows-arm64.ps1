@@ -7,6 +7,10 @@
 .PARAMETER Live
     Run live suites against an explicitly selected dedicated SQL target.
     Pass credentials as PowerShell variables, not child-process arguments.
+.PARAMETER RetryCount
+    Optional native sqlsim ODBC recovery count; zero preserves driver defaults.
+.PARAMETER RetryDelay
+    Delay in seconds between native ODBC recovery attempts.
 #>
 [CmdletBinding()]
 param(
@@ -16,7 +20,9 @@ param(
     [string]$Database = "",
     [string]$UseToken = "",
     [string]$Username = "",
-    [string]$Password = ""
+    [string]$Password = "",
+    [ValidateRange(0,255)][int]$RetryCount = 0,
+    [ValidateRange(1,60)][int]$RetryDelay = 5
 )
 
 $ErrorActionPreference = 'Stop'
@@ -32,6 +38,8 @@ $evidence = [ordered]@{
     checks = @()
     live_status = if ($Live) { 'pending' } else { 'not_requested' }
     authentication = if (-not $Live) { 'not_requested' } elseif ($UseToken) { 'access_token' } else { 'sql' }
+    sqlsim_retry_count = $RetryCount
+    sqlsim_retry_delay_seconds = $RetryDelay
     started_at = [DateTime]::UtcNow.ToString('o')
 }
 
@@ -110,6 +118,7 @@ print(json.dumps({"platform": sysconfig.get_platform(), "mssql_python": driver.v
     if ($Live) {
         $engineAuth = if ($UseToken) { @('-T','-') } else { @('-U',$Username,'-P','-') }
         $secret = if ($UseToken) { $UseToken } else { $Password }
+        if ($RetryCount -gt 0) { $engineAuth += @('-retry',"$RetryCount",'-retrydelay',"$RetryDelay") }
         if (-not $UseToken -and $Server -notmatch 'database\.windows\.net|database\.fabric\.microsoft\.com') {
             $engineAuth += '-C'
         }
@@ -130,7 +139,7 @@ print(json.dumps({"platform": sysconfig.get_platform(), "mssql_python": driver.v
         $auth = if ($UseToken) { @{ UseToken = $UseToken } } else { @{ Username = $Username; Password = $Password } }
         & (Join-Path $root 'sqlsim\full-test-suite.ps1') -SkipBuild -SkipScale -StopOnError `
             -Server $Server -Database $Database -SqlsimExecutable $exe @auth `
-            -OutputFile (Join-Path $output 'sqlsim-full.log')
+            -OutputFile (Join-Path $output 'sqlsim-full.log') -RetryCount $RetryCount -RetryDelay $RetryDelay
         if ($LASTEXITCODE -ne 0) { throw 'Native ARM64 SQL full suite failed.' }
         Push-Location (Join-Path $root 'sqlpysim')
         try {

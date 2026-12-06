@@ -124,7 +124,7 @@ exit 1
                 '-SqlsimExecutable', '.\selected engine [ARM64].ps1')
             if ($suite -eq 'test-replay.ps1') { $arguments += '-SkipOnline' }
             else { $arguments += @('-SkipBuild','-Server','selected-server','-Database','selected-database',
-                '-Username','selected-user','-Password','selected-test-password') }
+                '-Username','selected-user','-Password','selected-test-password','-RetryCount','3','-RetryDelay','5') }
             if ($suite -eq 'full-test-suite.ps1') { $arguments += '-StopOnError' }
             foreach ($argument in $arguments) { $start.ArgumentList.Add($argument) }
             $process = [Diagnostics.Process]::Start($start)
@@ -138,6 +138,17 @@ exit 1
                 }
                 if ($suite -eq 'full-test-suite.ps1' -and $log -notmatch 'Smoke tests: FAILED') {
                     throw 'The full suite did not exercise its nested smoke suite.'
+                }
+                if ($suite -ne 'test-replay.ps1') {
+                    $retryRecords = @(Get-Content -LiteralPath $argumentsReceipt | ForEach-Object { ,($_ | ConvertFrom-Json) })
+                    $liveQueries = @($retryRecords | Where-Object { $_ -contains 'SELECT * FROM sys.objects' })
+                    if (-not $liveQueries.Count) { throw 'No live retry probes executed.' }
+                    foreach ($query in $liveQueries) {
+                        if ($query -notcontains '-retry' -or $query[[array]::IndexOf($query,'-retry')+1] -ne '3' -or
+                            $query -notcontains '-retrydelay' -or $query[[array]::IndexOf($query,'-retrydelay')+1] -ne '5') {
+                            throw 'Explicit retry settings did not reach smoke/nested-smoke live invocations.'
+                        }
+                    }
                 }
                 if ($suite -eq 'smoke-test.ps1') {
                     $records = @(Get-Content -LiteralPath $argumentsReceipt | ForEach-Object { ,($_ | ConvertFrom-Json) })

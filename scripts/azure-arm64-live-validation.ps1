@@ -10,6 +10,11 @@
     AzureSqlSqlAuth uses a fresh Azure SQL target with run-only SQL credentials.
     Neither mode changes tenant security policies. Resources are billable.
     Cleanup recovers a previous interrupted run using its receipt.
+.PARAMETER RetryCount
+    Opt-in native sqlsim ODBC recovery count for SQL-auth fixtures.
+    Zero preserves driver defaults; this does not rerun tests.
+.PARAMETER RetryDelay
+    Seconds between native ODBC recovery attempts, used with RetryCount.
 #>
 [CmdletBinding(SupportsShouldProcess)]
 param(
@@ -19,13 +24,18 @@ param(
     [ValidatePattern('^[a-z0-9-]+$')][string]$Location = 'eastus2',
     [ValidatePattern('^[a-zA-Z0-9][a-zA-Z0-9._/-]*$')][string]$Ref = '1.1.0',
     [string]$ReceiptPath,
-    [string]$OutputDirectory = (Join-Path $HOME 'sqlsimtools-validation-results')
+    [string]$OutputDirectory = (Join-Path $HOME 'sqlsimtools-validation-results'),
+    [ValidateRange(0,255)][int]$RetryCount = 0,
+    [ValidateRange(1,60)][int]$RetryDelay = 5
 )
 
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 $purpose = 'sqlsimtools-arm64-ephemeral'
 $repository = 'microsoft/sqlsimtools'
+if ($Action -ne 'Cleanup' -and $RetryCount -gt 0 -and $Target -eq 'AzureSql') {
+    throw 'The retry experiment currently requires a SQL-auth fixture target.'
+}
 
 function Invoke-Azure {
     param([string[]]$Arguments)
@@ -128,6 +138,7 @@ function New-AzureSqlFixture {
     @{
         target='AzureSqlSqlAuth';server=$receipt.sql_address;database='validation';username='sqlsim'
         secret_name=$receipt.secret_name;run_id=$runId;ref=$Ref
+        retry_count=$RetryCount;retry_delay=$RetryDelay
     } | ConvertTo-Json -Compress
 }
 
@@ -191,6 +202,7 @@ function New-SqlServerFixture {
     @{
         server=$receipt.sql_address; database='validation'; username='sa'; secret_name=$receipt.secret_name
         run_id=$runId; ref=$Ref
+        retry_count=$RetryCount;retry_delay=$RetryDelay
     } | ConvertTo-Json -Compress
 }
 
@@ -479,6 +491,9 @@ try {
     [IO.File]::WriteAllLines((Join-Path $runDirectory 'runner\runner.log'), [string[]]$log)
     if ($workflow.conclusion -ne 'success') { throw 'Native ARM64 live validation did not pass; inspect the retained runner log.' }
     $result = Get-Content -LiteralPath (Join-Path $runDirectory 'runner\arm64-validation.json') -Raw | ConvertFrom-Json
+    if ($RetryCount -gt 0 -and ($result.sqlsim_retry_count -ne $RetryCount -or $result.sqlsim_retry_delay_seconds -ne $RetryDelay)) {
+        throw 'Runner evidence did not confirm the requested sqlsim connection retry settings.'
+    }
     if ($result.status -ne 'passed' -or $result.live_status -ne 'passed_scale_excluded' -or
         $result.source_commit -ne $receipt.source_commit -or $result.process_architecture -ne 'Arm64' -or
         ($Target -in 'SqlServerVm','AzureSqlSqlAuth' -and $result.authentication -ne 'sql')) {

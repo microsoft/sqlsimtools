@@ -22,6 +22,12 @@ Run them from the repository root:
 
 ## Native Windows ARM64 validation
 
+For an explicit ODBC connection-recovery experiment, pass `-RetryCount 3
+-RetryDelay 5` to `azure-arm64-live-validation.ps1 -Action Run -Target
+AzureSqlSqlAuth`. Defaults remain unchanged (no explicit retry override).
+The settings reach native sqlsim readiness/full/nested-smoke calls and are
+recorded in runner JSON. They do not rerun failed tests or configure sqlpysim.
+
 Live bootstrap requires four simultaneous successful SQL connections within
 the existing five-minute readiness deadline, so a freshly provisioned target is
 ready for concurrency before the suites start. Readiness retries are logged;
