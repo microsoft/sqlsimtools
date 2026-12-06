@@ -793,6 +793,36 @@ gh workflow run live-validation.yml --repo microsoft/sqlsimtools `
   Entra/OIDC approval, real-Mac feedback, support documentation, version
   stamping and RC validation remain separate.
 
+### Explicit Windows ARM64 ODBC recovery experiment (2026-12-06)
+
+- `1e7242a` adds opt-in `-RetryCount 3 -RetryDelay 5` to the ephemeral
+  SQL-auth controller, native ARM64 runner and Windows smoke/full suites.
+  Bash counterparts use `--retry-count 3 --retry-delay 5`. Defaults, test
+  counts and performance thresholds are unchanged; failed tests are not rerun.
+  Controller forwarding/evidence/cleanup checks pass **31/31**, file-path
+  and nested-smoke forwarding checks **14/14**, and local full/nested smoke
+  with explicit recovery passes **257/257**, with scale excluded.
+- [Actual recovery run](https://github.com/microsoft/sqlsimtools/actions/runs/47707120701)
+  tested source `1e7242ac6b5d3433ed1fc52562d2355f5298dbac`.
+  Runner JSON and native readiness JSON confirm retry count **3** and delay
+  **5 seconds**; both full and nested smoke print the settings. Clean native
+  architecture/driver and offline regression checks passed.
+- Native smoke: **43 passed / three failed / two capability skips**.
+  The failures were multi-threaded output, workload with query statistics,
+  and P2 (n=1 197.675 s; n=4 invocation failed). Remote TCP resets
+  (**08S01**) persisted, including connection failures despite the explicit
+  ODBC settings. This experiment does not prove recovery of initial login
+  failures or replay of failed commands; it does not resolve the live gate.
+  Native full stopped after smoke and Python live suites did not run.
+- The preceding unchanged retry
+  [47703330985](https://github.com/microsoft/sqlsimtools/actions/runs/47703330985)
+  had 41 passed / five failed / two skips; different fixtures/runs mean this
+  comparison alone does not establish a recovery improvement.
+- Complete dedicated target/resources, run SQL secret and private parameter
+  file were independently verified absent after the recovery run. No permanent
+  credentials or runner remain. Further work needs focused driver/connection/
+  transport evidence; Entra and macOS gates remain separate.
+
 Build it one platform at a time. Each step is done when it passes against
 `1.1.0` and the skill can start it by name.
 

@@ -189,6 +189,24 @@ Do not commit to `main`.
   Details:
   [RELEASE-PLAN-1.1.0.md](RELEASE-PLAN-1.1.0.md#windows-arm64-disposable-azure-sql-sql-auth-validation-2026-12-05).
 
+## Explicit Windows ARM64 connection recovery (2026-12-06)
+
+- User requested an explicit `-retry 3 -retrydelay 5` experiment.
+  `1e7242a` adds opt-in suite/controller forwarding and records actual settings
+  in native ARM64 JSON; defaults and thresholds remain unchanged.
+  Controller checks 31/31, offline forwarding/file paths 14/14, and local
+  full/nested smoke with retries 257/257 (scale excluded) passed.
+- [Recovery run 47707120701](https://github.com/microsoft/sqlsimtools/actions/runs/47707120701)
+  on `1e7242a` confirms retry count 3 / delay 5 in runner and readiness JSON.
+  Native offline checks passed, but smoke finished **43 passed / three failed /
+  two skips**, with persistent 08S01 TCP resets. Multi-threaded output,
+  workload with query statistics and P2 failed; native full stopped and Python
+  live suites did not run. Explicit ODBC recovery did not resolve the live gate.
+- Dedicated group/resources, run SQL secret and private credential file were
+  independently verified deleted. No further rerun was launched.
+  Next step is focused initial-connection/driver/transport diagnosis, not
+  assuming that ODBC recovery retries every login or failed query.
+
 ## Larger native replay enhancement for upcoming 1.1.0 (2026-12-05)
 
 The user accepted #51 for 1.1.0 as an enhancement to documented v1.0.0 limits.
