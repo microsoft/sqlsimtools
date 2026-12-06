@@ -1,6 +1,6 @@
 # Session handoff: 1.1.0 and sqlsim Studio
 
-Updated: 2026-12-05 UTC. Continue on branch `1.1.0` in
+Updated: 2026-12-06 UTC. Continue on branch `1.1.0` in
 `microsoft/sqlsimtools`; its upstream is `origin/1.1.0`.
 This is a portable conversation handoff, not a full chat transcript.
 Private session files, credentials, connection history, browser bootstrap
@@ -206,6 +206,52 @@ Do not commit to `main`.
   independently verified deleted. No further rerun was launched.
   Next step is focused initial-connection/driver/transport diagnosis, not
   assuming that ODBC recovery retries every login or failed query.
+
+## Focused native x64/ARM64 connection comparison (2026-12-06)
+
+- User authorized the same-target comparison with tracing. `4ccc337` adds
+  opt-in `-CompareArchitectures` to the existing disposable Azure SQL SQL-auth
+  lifecycle. Native Windows ARM64 and x64 runners execute sequentially,
+  with identical source, VS 2026 version 18.12.12412.261, ODBC 18.7.1.1 and
+  `-retry 3 -retrydelay 5`. Neither runner uses architecture emulation.
+  Controller/safety regressions passed 35/35; syntax, lint and workflow checks
+  passed (the validator's stale pre-existing Ubuntu 26.04 label warning was
+  excluded). Existing live acceptance suites and thresholds are unchanged.
+- [Comparison run 47714509217](https://github.com/microsoft/sqlsimtools/actions/runs/47714509217)
+  completed all five rounds of `SELECT * FROM sys.objects`, with 10 iterations
+  per connection, against one fresh `validation` database:
+
+  | Connections | ARM64 failed trials / 5 | x64 failed trials / 5 |
+  | --- | --- | --- |
+  | 1 | 0 | 0 |
+  | 3 | 4 | 2 |
+  | 25 | 2 | 1 |
+
+- All nine failing trials reported **one failed connection, zero failed query
+  executions, and 08S01**. Successful connections executed their iterations.
+  A "Starting execution" message does not prove every worker connected: the
+  previous answer attributing a reset to post-login execution from that message
+  alone was too strong. This comparison reproduces the issue on native x64,
+  so it is not exclusive to ARM64. Different runner OS/network paths and
+  sequential timing remain confounders; it does not identify the cause.
+- TCP SYN/FIN/RST tracing completed on both hosts. The retained abbreviated
+  NIC traces contained no RST-filter events, so they did **not** identify a
+  reset sender. Do not equate the ODBC error text with proof of an on-wire RST
+  or blame Azure SQL's engine. Wider stack/gateway diagnostics may be needed.
+  Collected one-minute Azure SQL metrics showed low CPU/worker averages and
+  no recorded failed-connection metric; delayed/missing samples and averaging
+  prevent using that as proof against transient service/network problems.
+- Both JSON result sets, complete per-trial output, control-packet text and
+  Azure metrics are retained privately. Raw ETL and ODBC API/credential traces
+  were not published. The receipt is `diagnostics_completed`, **not** a
+  passed live release gate. Dedicated group/resources, run-only SQL secret and
+  private parameter file were independently verified absent.
+- The preceding unchanged full-suite repeat
+  [47709865797](https://github.com/microsoft/sqlsimtools/actions/runs/47709865797)
+  on `0a1af6c` had 43 passed / three failed / two skips, with P2 passing 3.98x.
+  Its complete teardown was independently verified. Native ARM64 full/Python
+  live validation, Entra approval, real-Mac feedback, support docs, version
+  stamping and RC remain open. No release/tag/PR/merge was created.
 
 ## Larger native replay enhancement for upcoming 1.1.0 (2026-12-05)
 

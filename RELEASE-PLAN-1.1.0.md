@@ -823,6 +823,42 @@ gh workflow run live-validation.yml --repo microsoft/sqlsimtools `
   credentials or runner remain. Further work needs focused driver/connection/
   transport evidence; Entra and macOS gates remain separate.
 
+### Same-target native x64/ARM64 connection diagnostics (2026-12-06)
+
+- Source `4ccc337` adds `-CompareArchitectures` to the disposable
+  `AzureSqlSqlAuth` controller. Native `windows-11-arm` and
+  `windows-2025-vs2026` execute sequentially against the same new database.
+  Both used VS 18.12.12412.261, ODBC 18.7.1.1, and retry 3 / delay 5.
+  This is a bounded diagnostic experiment, not a replacement live suite.
+  Controller/safety checks passed 35/35; PowerShell syntax/lint and changed
+  workflow validation passed, excluding only the validator's stale catalog
+  warning for the existing Ubuntu 26.04 job.
+- [Run 47714509217](https://github.com/microsoft/sqlsimtools/actions/runs/47714509217)
+  completed 15 trials per architecture: five rounds each at 1, 3 and 25
+  connections, 10 iterations of `SELECT * FROM sys.objects` per connection.
+  ARM64 failures: 0/5, 4/5 and 2/5 respectively (**6/15**).
+  Native x64 failures: 0/5, 2/5 and 1/5 (**3/15**).
+  No trial timed out. Every failed trial reported one failed connection,
+  zero failed query executions and 08S01; connected workers completed their
+  iterations. A global "Starting execution" message is not proof that every
+  worker successfully logged in.
+- The issue is reproducible on native x64 and therefore not ARM64-exclusive.
+  This does not distinguish sqlsim/shared driver behavior from the target or
+  network path. Neither NIC control-packet trace contained a RST-filter event;
+  tracing did not establish the reset sender or prove an on-wire RST.
+  Collected one-minute CPU/worker averages were low, but metric delay/missing
+  samples and averaging do not exclude transient service/network problems.
+- Complete trial output, structured evidence, abbreviated TCP control-packet
+  text and Azure metrics are retained privately. No raw ETL or ODBC
+  credential/API traces were uploaded. Both exact runner IPv4 firewall rules
+  were removed with the owned fixture. Resource-group/resource absence,
+  run-only GitHub secret absence and private parameter-file absence were
+  independently verified.
+- Receipt status `diagnostics_completed` means the comparison/tracing finished,
+  not that all trials or the live release gate passed. Native ARM64 full and
+  Python live suites remain unvalidated; Entra/OIDC and macOS gates remain
+  separate. No additional full-suite rerun or release was started.
+
 Build it one platform at a time. Each step is done when it passes against
 `1.1.0` and the skill can start it by name.
 
