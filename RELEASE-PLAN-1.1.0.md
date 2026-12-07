@@ -1168,8 +1168,14 @@ live-only skips). This is not a stamped 1.1.0 RC or a new live SQL validation.
   from the relevant getting-started documentation.
 
 The [tutorial index](tutorials/README.md) is linked from getting-started
-documentation. All 13 PowerShell blocks passed offline syntax checks; live
-walkthroughs against the final stamped candidate remain pending.
+documentation. The guides now include progressive workload/measurement labs,
+diagnostics, cancellation, and seven real Studio screenshots with annotated
+configuration, replay, and historical comparison examples. All 29 PowerShell
+blocks passed offline syntax checks; 51 local links/anchors and all seven PNGs
+were checked. Offline conversion preserved two groups, three connections, and
+52 planned executions; the historical comparison report generated successfully.
+Screenshot capture verified UI counts without running SQL. Live walkthroughs
+against the final stamped candidate remain pending.
 
 ## Futures
 
