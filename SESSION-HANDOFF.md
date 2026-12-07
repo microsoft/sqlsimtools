@@ -302,6 +302,9 @@ Do not commit to `main`.
 - Maintainer decision: use **local Entra validation for 1.1.0 release sign-off**.
   GitHub runner Entra/OIDC repair is recorded in [BACKLOG.md](BACKLOG.md#testing-and-validation)
   and is not a release blocker. This does not mark unexecuted tests passed.
+- Subsequent maintainer decision: defer native local connection investigation
+  beyond 1.1.0 in [#52](https://github.com/microsoft/sqlsimtools/issues/52).
+  It is not a release blocker; native local full-suite coverage stays incomplete.
 - Local Windows x64 sqlsim (ODBC 18.7.1.1) and sqlpysim (Python 3.13.17,
   published `mssql-python==1.19.0`) each passed one `SELECT 1` against an existing
   Azure SQL testing database, zero errors. Both used the signed-in user's SQL
@@ -313,7 +316,7 @@ Do not commit to `main`.
   **sqlpysim smoke 52 passed / zero failed / one skip; full 91 passed /
   zero failed / two skips**. Skips retain raw-secret-transport and
   local-default integrated-authentication limits.
-- **Native full remains blocked:** final smoke **44 passed / two failed /
+- **Native local full suite incomplete; investigation deferred:** final smoke **44 passed / two failed /
   two capability skips**. The P2 single-thread connection succeeded, then
   encountered **2,344 `08S01` communication-link errors**; the duration case
   also exited 1. The full harness stopped before its remaining cases. Earlier
@@ -338,8 +341,7 @@ Do not commit to `main`.
   Final evidence: session `files/local-entra-suites-explicit-tcp-20261207/`
   (`local-entra-validation.json`, transcript and focused result JSON).
   Overall receipt is **failed**, teardown **verified_deleted**.
-- Next: resolve the native local transport blocker, then final stamped-candidate
-  authentication checks, remaining support/driver/release documentation,
+- Next: remaining agreed final-candidate checks, support/driver/release documentation,
   real-Mac feedback, version stamping and RC/archive validation. Current evidence
   is Windows x64 user-token auth, not ARM64 Entra or hosted OIDC. Tested source
   was `b7ea818` plus then-uncommitted test corrections; binaries still report `1.0.0`.

@@ -44,9 +44,11 @@ still open.
   tagging. No stable performance overhead estimate is established for #33.
 - On 2026-12-07 the maintainer chose local Entra validation for release sign-off.
   GitHub Entra/OIDC automation is deferred to the backlog, not a 1.1.0 blocker.
-  Local Windows x64 sqlpysim Entra smoke/full suites pass. Native full validation
-  remains blocked by communication-link failures; focused native token and
-  active-cancellation probes pass. Final candidate checks remain separate. See the
+  Local Windows x64 sqlpysim Entra smoke/full suites pass. Native local full
+  coverage remains incomplete; the connection investigation is deferred beyond
+  1.1.0 in [#52](https://github.com/microsoft/sqlsimtools/issues/52), not a release
+  blocker. Focused native token and active-cancellation probes pass.
+  Final candidate checks remain separate. See the
   [local validation decision](#local-entra-release-validation-decision-2026-12-07).
 - The Homebrew preview uses source `460fdb3`, before the #33 and #34 fixes.
   Do not treat that preview as validation of the latest branch.
@@ -65,6 +67,7 @@ still open.
 | Include | [Tutorials](#tutorials) | Add step-by-step tutorials for getting started and running workloads with sqlsim, sqlpysim, and Studio. |
 | Include | [Shared examples](#shared-examples) | Centralize SQL scripts, JSON workloads, and replay examples; keep tool-specific PowerShell runners in their respective tool folders. Tutorials link to the shared examples. |
 | Futures | [Simulation workloads](#futures) | Track TPC-inspired simulation benchmarks, bulk load simulation, and vector search simulation as future work, not 1.1.0 features or release blockers. |
+| Deferred | [#52: Local native Azure SQL connection loss](https://github.com/microsoft/sqlsimtools/issues/52) | Investigate long-lived local Windows x64 Entra connection failures after 1.1.0. Not a release blocker; preserve incomplete native full-suite coverage rather than marking it passed. |
 | Include | [On-demand live validation](#on-demand-live-validation) | Add a manually started GitHub Actions workflow and a repository skill so live suites no longer depend on the maintainer's machines. Build it one platform at a time, starting with Ubuntu x64 against SQL Server 2025. |
 | Already on main | [Changes since v1.0.0](https://github.com/microsoft/sqlsimtools/compare/v1.0.0...main) | Account for packaging and CI changes when testing. The [macOS tester kits](https://github.com/microsoft/sqlsimtools/pull/44) and [Ubuntu / Windows ARM64 Studio kits](https://github.com/microsoft/sqlsimtools/pull/45) remain Private Preview. Their availability is not a public platform launch. |
 | Release gate | [macOS Homebrew tester feedback](https://github.com/microsoft/sqlsimtools/releases/tag/homebrew-macos-preview-20261203.1) | Receive and review real-Mac feedback on the updated three-tool Homebrew preview before launching 1.1.0. Resolve reported installation/launch blockers and retest fixes; green CI alone does not satisfy this gate. |
@@ -323,8 +326,9 @@ Re-run driver compatibility suites before accepting this candidate.
 - [ ] Remaining release-candidate Azure/authentication checks, using local Entra
   validation for sign-off. GitHub Entra/OIDC automation (`AADSTS53003`) is
   deferred to the backlog, not a 1.1.0 blocker. Local Windows x64 sqlpysim
-  smoke/full suites pass; native full validation remains blocked by transport
-  errors as recorded below.
+  smoke/full suites pass; native local full coverage remains incomplete.
+  Its transport investigation is deferred beyond 1.1.0 in
+  [#52](https://github.com/microsoft/sqlsimtools/issues/52), not a release blocker.
 
 ### Updated macOS Homebrew candidate, 2026-12-03
 
@@ -888,6 +892,10 @@ gh workflow run live-validation.yml --repo microsoft/sqlsimtools `
   investigate GitHub-hosted Entra/OIDC separately in the
   [backlog](BACKLOG.md#testing-and-validation). Repairing that automation is not
   a release prerequisite, and this decision does not change tenant policies.
+- Subsequent maintainer decision: **defer the native local connection
+  investigation beyond 1.1.0** in
+  [#52](https://github.com/microsoft/sqlsimtools/issues/52). This is not a release
+  blocker; native local full-suite coverage remains incomplete, not passed.
 - Both engines passed the focused local Windows x64 token query recorded in
   driver validation above. Python used an isolated 1.19.0 environment, removed
   afterward; the system Python/driver and repository code were unchanged.
@@ -900,7 +908,7 @@ gh workflow run live-validation.yml --repo microsoft/sqlsimtools `
 - **sqlpysim passed:** smoke **52 passed / zero failed / one raw-connection-string
   secret-transport skip**; full **91 passed / zero failed / two skips**
   (local-default integrated authentication and raw connection strings).
-- **Native full is not signed off:** final smoke **44 passed / two failed /
+- **Native local full suite incomplete (investigation deferred):** final smoke **44 passed / two failed /
   two capability skips**. P2's single-thread run connected successfully, then
   reported **2,344 `08S01` communication-link errors**; the duration case also
   exited 1. `-StopOnError` prevented the remaining full suite from running.
@@ -927,8 +935,9 @@ gh workflow run live-validation.yml --repo microsoft/sqlsimtools `
   session evidence, including `local-entra-suites-explicit-tcp-20261207`.
 - Coverage is local **Windows x64 user-token** authentication, not hosted OIDC
   or ARM64 Entra. Source was `b7ea818` plus the then-uncommitted test correction;
-  binaries still report `1.0.0`. Native transport investigation and the final
-  stamped-candidate authentication checks remain open; no release was created.
+  binaries still report `1.0.0`. Native transport investigation remains open
+  as deferred #52, not a 1.1.0 prerequisite. Remaining agreed final-candidate
+  checks remain separate; no release was created.
 - The hosted failure occurred during Azure login, before SQL access.
   A read-only Graph lookup returned `Authentication_RequestFromUnsupportedUserRole`;
   the exact blocking policy is unverified. Standard workload-identity

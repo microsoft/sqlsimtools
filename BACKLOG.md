@@ -23,6 +23,15 @@ Azure SQL Managed Instance, and SQL database in Microsoft Fabric.
 
 ### Testing and validation
 
+- **Investigate local native Azure SQL connection loss (deferred beyond 1.1.0).**
+  [#52](https://github.com/microsoft/sqlsimtools/issues/52) tracks the local
+  Windows x64 Entra run that authenticated successfully but later encountered
+  `08S01` communication-link failures. Compare a bounded long-lived sqlsim
+  connection with an independent ODBC client on the same target/auth/network
+  path and correlate diagnostics before assigning a root cause.
+  **Not a 1.1.0 blocker**, per the 2026-12-07 maintainer decision. Native local
+  full-suite coverage remains incomplete, not passed; the earlier ARM64
+  Redirect/SQL-auth success and local Python Entra passes remain separate.
 - **Diagnose GitHub-hosted runner Entra/OIDC login (deferred, 2026-12-07).**
   [Run 47549616002](https://github.com/microsoft/sqlsimtools/actions/runs/47549616002)
   obtained a GitHub OIDC token but Azure login returned `AADSTS53003` before
@@ -36,8 +45,8 @@ Azure SQL Managed Instance, and SQL database in Microsoft Fabric.
   credentials are verified removed. **Not a 1.1.0 release blocker:** the
   maintainer chose local Entra validation for release sign-off for now.
   Local Windows x64 token queries pass in both engines. sqlpysim local Entra
-  smoke/full suites now pass; native full validation remains blocked by local
-  communication-link failures. This does not establish hosted OIDC or ARM64
+  smoke/full suites now pass; native full coverage is incomplete, with local
+  connection investigation deferred in #52. This does not establish hosted OIDC or ARM64
   Entra coverage.
   See the [release validation decision](RELEASE-PLAN-1.1.0.md#local-entra-release-validation-decision-2026-12-07).
 - **Get real-Mac Homebrew feedback before launching 1.1.0.**
