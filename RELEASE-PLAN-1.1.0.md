@@ -39,9 +39,15 @@ still open.
   now pass with scale exclusions; see the full Redirect gate below.
   Remaining Azure/authentication modes are separate gates.
 - Remaining work includes the support-policy documentation updates below,
-  real-Mac Homebrew feedback, remaining Azure/authentication coverage,
+  real-Mac Homebrew feedback, remaining local Azure/authentication validation,
   final version stamping, and an RC dry run with archive inspection before
   tagging. No stable performance overhead estimate is established for #33.
+- On 2026-12-07 the maintainer chose local Entra validation for release sign-off.
+  GitHub Entra/OIDC automation is deferred to the backlog, not a 1.1.0 blocker.
+  Local Windows x64 sqlpysim Entra smoke/full suites pass. Native full validation
+  remains blocked by communication-link failures; focused native token and
+  active-cancellation probes pass. Final candidate checks remain separate. See the
+  [local validation decision](#local-entra-release-validation-decision-2026-12-07).
 - The Homebrew preview uses source `460fdb3`, before the #33 and #34 fixes.
   Do not treat that preview as validation of the latest branch.
 - No release has been published and no release tag has been created for
@@ -56,6 +62,9 @@ still open.
 | Include | [#40: Studio NuGet advisories](https://github.com/microsoft/sqlsimtools/issues/40) | Upgrade `Microsoft.Data.SqlClient` from 7.1.0 to 7.1.2 (or a later reviewed stable patch). Verify that the shipped Studio build resolves a version of `System.Security.Cryptography.Pkcs` patched for both advisories. Update the driver compatibility doc and Studio notices. |
 | Include | [#42: ODBC and Python drivers](https://github.com/microsoft/sqlsimtools/issues/42) | Review stable updates within the supported driver families. Adopt those that pass the release checks below; keep the last validated version and record the reason if a candidate regresses. |
 | Include | [SQL Server support policy](#sql-server-support-policy) | Fully test and validate on SQL Server 2025. Earlier versions are expected to work but are not fully tested; users report problems as issues. Update the general support statements to match. |
+| Include | [Tutorials](#tutorials) | Add step-by-step tutorials for getting started and running workloads with sqlsim, sqlpysim, and Studio. |
+| Include | [Shared examples](#shared-examples) | Centralize SQL scripts, JSON workloads, and replay examples; keep tool-specific PowerShell runners in their respective tool folders. Tutorials link to the shared examples. |
+| Futures | [Simulation workloads](#futures) | Track TPC-inspired simulation benchmarks, bulk load simulation, and vector search simulation as future work, not 1.1.0 features or release blockers. |
 | Include | [On-demand live validation](#on-demand-live-validation) | Add a manually started GitHub Actions workflow and a repository skill so live suites no longer depend on the maintainer's machines. Build it one platform at a time, starting with Ubuntu x64 against SQL Server 2025. |
 | Already on main | [Changes since v1.0.0](https://github.com/microsoft/sqlsimtools/compare/v1.0.0...main) | Account for packaging and CI changes when testing. The [macOS tester kits](https://github.com/microsoft/sqlsimtools/pull/44) and [Ubuntu / Windows ARM64 Studio kits](https://github.com/microsoft/sqlsimtools/pull/45) remain Private Preview. Their availability is not a public platform launch. |
 | Release gate | [macOS Homebrew tester feedback](https://github.com/microsoft/sqlsimtools/releases/tag/homebrew-macos-preview-20261203.1) | Receive and review real-Mac feedback on the updated three-tool Homebrew preview before launching 1.1.0. Resolve reported installation/launch blockers and retest fixes; green CI alone does not satisfy this gate. |
@@ -311,8 +320,11 @@ Re-run driver compatibility suites before accepting this candidate.
   [runner evidence](#windows-arm64-engine-execution-gate-2026-12-05).
 - [x] Windows ARM64 Azure SQL SQL-auth live suites with existing scale exclusions;
   see [full Redirect evidence](#full-windows-arm64-redirect-gate-2026-12-07-utc).
-- [ ] Remaining Ubuntu/Azure authentication coverage. Entra/OIDC remains blocked
-  by tenant Conditional Access (`AADSTS53003`).
+- [ ] Remaining release-candidate Azure/authentication checks, using local Entra
+  validation for sign-off. GitHub Entra/OIDC automation (`AADSTS53003`) is
+  deferred to the backlog, not a 1.1.0 blocker. Local Windows x64 sqlpysim
+  smoke/full suites pass; native full validation remains blocked by transport
+  errors as recorded below.
 
 ### Updated macOS Homebrew candidate, 2026-12-03
 
@@ -414,6 +426,12 @@ already enabled.
   smoke 52 passed / one secret-transport skip; full 91 passed / two
   local-auth/secret-transport skips; zero failures. Published driver 1.19.0,
   [run 47891678198](https://github.com/microsoft/sqlsimtools/actions/runs/47891678198).
+- [x] Local Windows x64 Azure SQL access-token probe, 2026-12-07: sqlsim with
+  ODBC 18.7.1.1 and sqlpysim with published `mssql-python==1.19.0` each executed
+  one `SELECT 1` with zero errors. Tokens came from the existing Azure CLI
+  user sign-in, passed on stdin; mandatory encryption and certificate
+  validation were enabled. No password, firewall change or Azure resource
+  creation was needed. This is focused token coverage, not full-suite sign-off.
 - [ ] Release matrix against SQL Server 2025 and Azure SQL Database, including
   the supported access-token, Microsoft Entra, and SQL authentication modes.
   The Windows x64 integrated-authentication runs above already used
@@ -864,6 +882,61 @@ gh workflow run live-validation.yml --repo microsoft/sqlsimtools `
   Python live suites remain unvalidated; Entra/OIDC and macOS gates remain
   separate. No additional full-suite rerun or release was started.
 
+### Local Entra release validation decision (2026-12-07)
+
+- Maintainer decision: **use local Entra validation for 1.1.0 sign-off**;
+  investigate GitHub-hosted Entra/OIDC separately in the
+  [backlog](BACKLOG.md#testing-and-validation). Repairing that automation is not
+  a release prerequisite, and this decision does not change tenant policies.
+- Both engines passed the focused local Windows x64 token query recorded in
+  driver validation above. Python used an isolated 1.19.0 environment, removed
+  afterward; the system Python/driver and repository code were unchanged.
+- Subsequent authorized suites used disposable **GP_Gen5_2 / provisioned
+  2-vCore / 32-GiB** databases, not the existing application/testing database.
+  Local Windows x64, signed-in user access tokens over stdin, ODBC **18.7.1.1**
+  and isolated Python **3.13.17 / mssql-python 1.19.0**. Final attempt used an
+  explicit TCP endpoint; the shared server retained its original **Default**
+  connection policy, not a verified Redirect setting.
+- **sqlpysim passed:** smoke **52 passed / zero failed / one raw-connection-string
+  secret-transport skip**; full **91 passed / zero failed / two skips**
+  (local-default integrated authentication and raw connection strings).
+- **Native full is not signed off:** final smoke **44 passed / two failed /
+  two capability skips**. P2's single-thread run connected successfully, then
+  reported **2,344 `08S01` communication-link errors**; the duration case also
+  exited 1. `-StopOnError` prevented the remaining full suite from running.
+  Earlier attempts passed native smoke **46/0/two skips**, including P2 at
+  **3.76x** and **4.20x**, but stopped later; those are not full-suite passes.
+  No 1,024-thread scale tests were run on the shared local client.
+- Both final focused active-cancellation probes passed with **two active
+  cancellations**, zero errors and a five-second deadline (native **5.254 s**,
+  below the nine-second total bound). A prior one-second test stopped during
+  Entra login without active queries. The four PowerShell/Bash counterparts now
+  allow Azure five seconds for startup, retain one second elsewhere, require
+  two cancellations and preserve the less-than-four-second cleanup allowance.
+  **59/59 focused Pester checks**, suite parity and both Bash syntax checks pass.
+- Earlier failures are retained, not reclassified as successes: split-egress
+  firewall denials, an initial-login timeout, communication-link loss and the
+  corrected cancellation-test assumption. Two isolated Redirect fixtures also
+  failed network readiness. The exact local network failure origin is unproven;
+  no tenant-policy denial was observed in these local SQL tests.
+- All **four owned databases** on the shared server and **two isolated resource
+  groups** were independently verified absent after testing. Shared server
+  firewall rules and Default routing were independently verified unchanged.
+  Added exact-IP rules were database-scoped or on owned disposable servers only;
+  no shared ingress was broadened. Run receipts and transcripts remain in
+  session evidence, including `local-entra-suites-explicit-tcp-20261207`.
+- Coverage is local **Windows x64 user-token** authentication, not hosted OIDC
+  or ARM64 Entra. Source was `b7ea818` plus the then-uncommitted test correction;
+  binaries still report `1.0.0`. Native transport investigation and the final
+  stamped-candidate authentication checks remain open; no release was created.
+- The hosted failure occurred during Azure login, before SQL access.
+  A read-only Graph lookup returned `Authentication_RequestFromUnsupportedUserRole`;
+  the exact blocking policy is unverified. Standard workload-identity
+  Conditional Access does not cover managed identities, per
+  [Microsoft guidance](https://learn.microsoft.com/entra/identity/conditional-access/workload-identity).
+  An authorized tenant reader must inspect the original sign-in rather than
+  infer a fix from `AADSTS53003` alone.
+
 ### Full Windows ARM64 Redirect gate (2026-12-07 UTC)
 
 - **Passed:** [run 47891678198](https://github.com/microsoft/sqlsimtools/actions/runs/47891678198),
@@ -1052,6 +1125,45 @@ These checks stay manual: interactive Microsoft Entra (`-A`), Kerberos `-E` on
 Linux, and the human acceptance checklist in
 `sqlsimstudio/MANUAL-TEST.md`, which records screenshots and other evidence
 against AdventureWorksLT.
+
+## Shared examples
+
+- [ ] Establish a canonical top-level `examples/` location for reusable inputs:
+  - `examples/sql/`: SQL scripts.
+  - `examples/workload/`: JSON workload definitions.
+  - `examples/replay/`: replay captures and related input files.
+- [ ] Keep PowerShell examples for invoking each engine in its respective
+  folder: [sqlsim/examples/powershell/](sqlsim/examples/powershell/) and
+  [sqlpysim/examples/powershell/](sqlpysim/examples/powershell/).
+  These runners should reference the shared inputs rather than duplicate them.
+- [ ] Update affected documentation, scripts, workload-relative paths, tests,
+  and release packaging when relocating inputs. Keep each released tool
+  self-contained with the applicable examples, and identify engine-specific
+  inputs such as native-only replay examples.
+
+## Tutorials
+
+- [ ] Create step-by-step tutorials for sqlsim, sqlpysim, and Studio, covering
+  setup, authentication, running a first workload, and interpreting results.
+- [ ] Link to the shared SQL, JSON workload, and replay examples rather than
+  maintain separate tutorial copies; link to tool-specific PowerShell runners
+  where applicable.
+- [ ] Verify tutorial steps against the final 1.1.0 candidate and link them
+  from the relevant getting-started documentation.
+
+## Futures
+
+These are future directions, not committed 1.1.0 features or release blockers:
+
+- **TPC simulation benchmarks:** TPC-inspired transactional and analytical
+  workloads using original schemas and scenarios, reporting their own measured
+  results without claiming official TPC compliance or certified scores.
+- **Bulk load simulation:** simulate bulk data-loading workloads and measure
+  throughput and resource usage.
+- **Vector search simulation:** simulate vector search workloads and measure
+  query latency and throughput under concurrency.
+
+Related workload ideas remain tracked in [BACKLOG.md](BACKLOG.md).
 
 ## From plan to release
 

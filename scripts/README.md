@@ -123,6 +123,11 @@ The Python full suite likewise confines default-localhost probes to an actual
 local integrated-auth target; configured remote runs never probe a runner-local
 SQL instance. Windows-auth and raw integrated connection-string checks use the
 configured server and database rather than hardcoded local defaults.
+Both engines' PowerShell/Bash full-suite active-cancellation checks allow a
+five-second whole-run deadline on Azure, versus one second on other targets,
+because login consumes that deadline too. They still require two active-query
+cancellations and less than four seconds of cleanup beyond the configured
+deadline; a deadline reached during login is not accepted as active cancellation.
 
 The [registered preview workflow](../.github/workflows/studio-private-preview.yml)
 has an engine-only mode. It uses actual `windows-11-arm` hardware, VS 2026,

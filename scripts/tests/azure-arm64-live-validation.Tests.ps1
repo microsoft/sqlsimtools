@@ -693,6 +693,79 @@ Describe 'Python smoke target routing' {
     }
 }
 
+Describe 'Full-suite runtime cancellation budgets' {
+    BeforeAll {
+        function Invoke-Sqlsim {
+            $script:runtimeObservedLimit = [int]$args[([array]::IndexOf($args, '-maxruntime') + 1)]
+            $result = @{
+                success = $true
+                stop_reason = 'maxruntime'
+                cancelled_executions = $script:runtimeCancelled
+                configuration = @{ max_runtime_seconds = $script:runtimeObservedLimit }
+                metrics = @{ total_runtime_seconds = $script:runtimeObservedLimit + $script:runtimeCleanup }
+            }
+            $result | ConvertTo-Json -Depth 4 | Set-Content (Join-Path $script:testDir 'maxruntime-results.json')
+            $global:LASTEXITCODE = 0
+            @{type='started';max_runtime_seconds=$script:runtimeObservedLimit} | ConvertTo-Json -Compress
+            @{type='completed';stop_reason='maxruntime';cancelled_executions=$script:runtimeCancelled} | ConvertTo-Json -Compress
+        }
+        function Invoke-SqlPySim {
+            $script:runtimeObservedLimit = [int]$args[([array]::IndexOf($args, '-maxruntime') + 1)]
+            $global:LASTEXITCODE = 0
+            @{
+                success = $true
+                stop_reason = 'maxruntime'
+                cancelled_executions = $script:runtimeCancelled
+                metrics = @{ total_runtime_seconds = $script:runtimeObservedLimit + $script:runtimeCleanup }
+            } | ConvertTo-Json -Depth 3
+        }
+        function Invoke-RuntimeCase {
+            param([string]$Tool, [bool]$Azure)
+            $IsAzure = $Azure
+            $script:testDir = $TestDrive
+            $path = Join-Path $PSScriptRoot "..\..\$Tool\full-test-suite.ps1"
+            $ast = [Management.Automation.Language.Parser]::ParseFile($path,[ref]$null,[ref]$null)
+            $statement = @($ast.EndBlock.Statements | Where-Object {
+                $_.Extent.Text.StartsWith('Test-Command -Name "Maximum Runtime Cancellation"')
+            })
+            if ($statement.Count -ne 1) { throw 'Expected one runtime cancellation test.' }
+            function Test-Command {
+                param($Name,$Description,[scriptblock]$Command,$ExpectedOutput)
+                & $Command
+            }
+            . ([scriptblock]::Create($statement[0].Extent.Text))
+        }
+    }
+    BeforeEach {
+        $script:runtimeCancelled = 2
+        $script:runtimeCleanup = 0.25
+    }
+    It 'allows login headroom without changing the cleanup allowance for <Tool>, Azure=<Azure>' -TestCases @(
+        @{Tool='sqlsim';Azure=$true;Limit=5}
+        @{Tool='sqlsim';Azure=$false;Limit=1}
+        @{Tool='sqlpysim';Azure=$true;Limit=5}
+        @{Tool='sqlpysim';Azure=$false;Limit=1}
+    ) {
+        param($Tool,$Azure,$Limit)
+        Invoke-RuntimeCase -Tool $Tool -Azure $Azure | Should -Be 'Maximum runtime verified'
+        $script:runtimeObservedLimit | Should -Be $Limit
+    }
+    It 'still rejects a deadline reached before active work for <Tool>' -TestCases @(
+        @{Tool='sqlsim'},@{Tool='sqlpysim'}
+    ) {
+        param($Tool)
+        $script:runtimeCancelled = 0
+        { Invoke-RuntimeCase -Tool $Tool -Azure $true } | Should -Throw '*did not cancel both queries*'
+    }
+    It 'still rejects four seconds of cleanup overrun for <Tool>' -TestCases @(
+        @{Tool='sqlsim'},@{Tool='sqlpysim'}
+    ) {
+        param($Tool)
+        $script:runtimeCleanup = 4
+        { Invoke-RuntimeCase -Tool $Tool -Azure $true } | Should -Throw '*did not cancel both queries*'
+    }
+}
+
 AfterAll {
     Remove-Item Function:\az,Function:\gh,Function:\ssh-keygen -ErrorAction SilentlyContinue
     Remove-Variable SqlsimArmAzureState -Scope Global -ErrorAction SilentlyContinue

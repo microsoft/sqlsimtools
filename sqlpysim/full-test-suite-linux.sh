@@ -341,9 +341,12 @@ test_condition "Connection Pooling Is Off By Default" \
 
 section "ERROR HANDLING TESTS"
 
-runtime_out="$(with_secret "$PYTHON" "$SQLPYSIM" "${BASE_AUTH[@]}" -Q "WAITFOR DELAY '00:00:10'; SELECT 1" -n 2 -maxruntime 1 -json -q)"
+# The deadline includes login; Azure needs time to reach active-query cancellation.
+runtime_limit=1
+[ "$IS_AZURE" -eq 1 ] && runtime_limit=5
+runtime_out="$(with_secret "$PYTHON" "$SQLPYSIM" "${BASE_AUTH[@]}" -Q "WAITFOR DELAY '00:00:10'; SELECT 1" -n 2 -maxruntime "$runtime_limit" -json -q)"
 runtime_exit=$?
-if [ "$runtime_exit" -eq 0 ] && "$PYTHON" -c 'import json,sys; r=json.load(sys.stdin); sys.exit(0 if r["success"] and r["stop_reason"] == "maxruntime" and r["cancelled_executions"] == 2 and r["metrics"]["total_runtime_seconds"] < 5 else 1)' <<<"$runtime_out"; then
+if [ "$runtime_exit" -eq 0 ] && "$PYTHON" -c 'import json,sys; r=json.load(sys.stdin); limit=int(sys.argv[1]); sys.exit(0 if r["success"] and r["stop_reason"] == "maxruntime" and r["cancelled_executions"] == 2 and r["metrics"]["total_runtime_seconds"] < limit+4 else 1)' "$runtime_limit" <<<"$runtime_out"; then
   test_condition "Maximum Runtime Cancellation" "Cancel active work at the whole-run deadline and retain final JSON" 0
 else
   test_condition "Maximum Runtime Cancellation" "Cancel active work at the whole-run deadline and retain final JSON" 1

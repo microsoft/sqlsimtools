@@ -733,13 +733,16 @@ test_cmd "Severity 16 Error + Second Batch" "Severity 16 error should not preven
 test_cmd "WAITFOR Timeout + Second Batch" "Query timeout in first batch should not prevent second batch" 1 "AfterTimeout" -- \
   "${BASE[@]}" "${AUTH[@]}" -t 1 -Q "$(printf "WAITFOR DELAY '00:00:05'\nGO\nSELECT 'AfterTimeout' AS Status")"
 runtime_file="$TEST_DIR/maxruntime-results.json"
-runtime_out="$(with_secret "$SQLSIM" "${BASE[@]}" "${AUTH[@]}" -Q "WAITFOR DELAY '00:00:10'; SELECT 1" -n 2 -maxruntime 1 -stream-json -json -o "$runtime_file" -q)"
+# The deadline includes login; Azure needs time to reach active-query cancellation.
+runtime_limit=1
+[ "$IS_AZURE" -eq 1 ] && runtime_limit=5
+runtime_out="$(with_secret "$SQLSIM" "${BASE[@]}" "${AUTH[@]}" -Q "WAITFOR DELAY '00:00:10'; SELECT 1" -n 2 -maxruntime "$runtime_limit" -stream-json -json -o "$runtime_file" -q)"
 runtime_exit=$?
 echo "${YELLOW}TEST: Maximum Runtime Cancellation${RESET}"
 echo "${GRAY}  Description: Cancel active work at the whole-run deadline and retain final JSON${RESET}"
 if [ "$runtime_exit" -eq 0 ] \
-  && jq -e '.success and .stop_reason == "maxruntime" and .cancelled_executions == 2 and .metrics.total_runtime_seconds < 5 and .configuration.max_runtime_seconds == 1' "$runtime_file" >/dev/null \
-  && jq -s -e '.[0].type == "started" and .[0].max_runtime_seconds == 1 and .[-1].stop_reason == "maxruntime" and .[-1].cancelled_executions == 2' <<<"$runtime_out" >/dev/null; then
+  && jq -e --argjson limit "$runtime_limit" '.success and .stop_reason == "maxruntime" and .cancelled_executions == 2 and .metrics.total_runtime_seconds < ($limit + 4) and .configuration.max_runtime_seconds == $limit' "$runtime_file" >/dev/null \
+  && jq -s -e --argjson limit "$runtime_limit" '.[0].type == "started" and .[0].max_runtime_seconds == $limit and .[-1].stop_reason == "maxruntime" and .[-1].cancelled_executions == 2' <<<"$runtime_out" >/dev/null; then
   _pass
 else
   _fail "Maximum runtime did not cancel both queries within the expected window"

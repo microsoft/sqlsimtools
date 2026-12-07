@@ -23,6 +23,23 @@ Azure SQL Managed Instance, and SQL database in Microsoft Fabric.
 
 ### Testing and validation
 
+- **Diagnose GitHub-hosted runner Entra/OIDC login (deferred, 2026-12-07).**
+  [Run 47549616002](https://github.com/microsoft/sqlsimtools/actions/runs/47549616002)
+  obtained a GitHub OIDC token but Azure login returned `AADSTS53003` before
+  SQL access. Inspect the correlated Entra sign-in's failure details and
+  Conditional Access evaluation with an authorized tenant reader; the current
+  account cannot read these logs. The caller was a user-assigned managed
+  identity, so do not assume a standard workload-identity Conditional Access
+  policy applies or weaken policies without evidence and approval.
+  Acceptance: an approved GitHub federated identity obtains an Azure SQL token,
+  both engines pass live authentication checks, and temporary resources and
+  credentials are verified removed. **Not a 1.1.0 release blocker:** the
+  maintainer chose local Entra validation for release sign-off for now.
+  Local Windows x64 token queries pass in both engines. sqlpysim local Entra
+  smoke/full suites now pass; native full validation remains blocked by local
+  communication-link failures. This does not establish hosted OIDC or ARM64
+  Entra coverage.
+  See the [release validation decision](RELEASE-PLAN-1.1.0.md#local-entra-release-validation-decision-2026-12-07).
 - **Get real-Mac Homebrew feedback before launching 1.1.0.**
   Receive and review the tester's feedback in
   [#25](https://github.com/microsoft/sqlsimtools/issues/25) on installation and

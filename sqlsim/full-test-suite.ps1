@@ -1407,13 +1407,15 @@ Test-Command -Name "WAITFOR Timeout + Second Batch" -Description "Query timeout 
 Test-Command -Name "Maximum Runtime Cancellation" -Description "Cancel active work at the whole-run deadline and retain final JSON" `
     -Command {
         $runtimeFile = Join-Path $script:testDir "maxruntime-results.json"
-        $events = Invoke-Sqlsim -Q "WAITFOR DELAY '00:00:10'; SELECT 1" -n 2 -maxruntime 1 -stream-json -json -o $runtimeFile -q | ConvertFrom-Json
+        # The deadline includes login; Azure needs time to reach active-query cancellation.
+        $runtimeLimit = if ($IsAzure) { 5 } else { 1 }
+        $events = Invoke-Sqlsim -Q "WAITFOR DELAY '00:00:10'; SELECT 1" -n 2 -maxruntime $runtimeLimit -stream-json -json -o $runtimeFile -q | ConvertFrom-Json
         $exitCode = $LASTEXITCODE
         $result = Get-Content -LiteralPath $runtimeFile -Raw | ConvertFrom-Json
         if ($exitCode -ne 0 -or -not $result.success -or $result.stop_reason -ne 'maxruntime' -or
-            $result.cancelled_executions -ne 2 -or $result.metrics.total_runtime_seconds -ge 5 -or
-            $result.configuration.max_runtime_seconds -ne 1 -or $events[0].type -ne 'started' -or
-            $events[0].max_runtime_seconds -ne 1 -or $events[-1].stop_reason -ne 'maxruntime' -or
+            $result.cancelled_executions -ne 2 -or $result.metrics.total_runtime_seconds -ge ($runtimeLimit + 4) -or
+            $result.configuration.max_runtime_seconds -ne $runtimeLimit -or $events[0].type -ne 'started' -or
+            $events[0].max_runtime_seconds -ne $runtimeLimit -or $events[-1].stop_reason -ne 'maxruntime' -or
             $events[-1].cancelled_executions -ne 2) {
             throw 'Maximum runtime did not cancel both queries within the expected window'
         }

@@ -297,6 +297,60 @@ Do not commit to `main`.
   Full native/Python live suites remain a separate release gate; this was a
   focused diagnostic success, not full release validation.
 
+## Local Entra sign-off path; hosted OIDC deferred (2026-12-07)
+
+- Maintainer decision: use **local Entra validation for 1.1.0 release sign-off**.
+  GitHub runner Entra/OIDC repair is recorded in [BACKLOG.md](BACKLOG.md#testing-and-validation)
+  and is not a release blocker. This does not mark unexecuted tests passed.
+- Local Windows x64 sqlsim (ODBC 18.7.1.1) and sqlpysim (Python 3.13.17,
+  published `mssql-python==1.19.0`) each passed one `SELECT 1` against an existing
+  Azure SQL testing database, zero errors. Both used the signed-in user's SQL
+  access token over stdin, mandatory encryption and certificate validation.
+  No passwords, firewall changes or new Azure resources. The isolated Python
+  environment was removed; repository code and system Python were unchanged.
+- Authorized follow-up suites used disposable provisioned **GP_Gen5_2 /
+  2-vCore / 32-GiB** databases. Final explicit-TCP run:
+  **sqlpysim smoke 52 passed / zero failed / one skip; full 91 passed /
+  zero failed / two skips**. Skips retain raw-secret-transport and
+  local-default integrated-authentication limits.
+- **Native full remains blocked:** final smoke **44 passed / two failed /
+  two capability skips**. The P2 single-thread connection succeeded, then
+  encountered **2,344 `08S01` communication-link errors**; the duration case
+  also exited 1. The full harness stopped before its remaining cases. Earlier
+  smoke passes (46/0/two skips; P2 **3.76x** and **4.20x**) do not establish
+  full native Entra coverage. No 1,024-thread cases ran on this shared client.
+- Both final five-second active-cancellation probes passed with two cancelled
+  executions and zero errors; native runtime **5.254 s**. A prior full-suite
+  test incorrectly assumed a one-second deadline left time after Entra login
+  for queries to start. All four PowerShell/Bash suite counterparts now use
+  five seconds on Azure, one elsewhere, still require two active cancellations,
+  and retain less than four seconds of cleanup headroom. **59/59 Pester checks**,
+  suite parity and both Bash syntax checks passed.
+- All six attempts retain their failed/successful stage evidence. Earlier
+  failures included split-egress firewall denials, a prepared-query initial
+  login timeout and communication-link loss; both isolated Redirect fixtures
+  failed network readiness. Explicit TCP did not eliminate the failures.
+  No exact network reset origin or local Entra policy denial was established.
+- Cleanup independently verified: all **four owned shared-server databases**
+  and **two owned isolated resource groups** are absent. Shared server firewall
+  and **Default** routing remain unchanged; shared ingress was not broadened.
+  Any added exact-IP rule was database-scoped or on an owned disposable server.
+  Final evidence: session `files/local-entra-suites-explicit-tcp-20261207/`
+  (`local-entra-validation.json`, transcript and focused result JSON).
+  Overall receipt is **failed**, teardown **verified_deleted**.
+- Next: resolve the native local transport blocker, then final stamped-candidate
+  authentication checks, remaining support/driver/release documentation,
+  real-Mac feedback, version stamping and RC/archive validation. Current evidence
+  is Windows x64 user-token auth, not ARM64 Entra or hosted OIDC. Tested source
+  was `b7ea818` plus then-uncommitted test corrections; binaries still report `1.0.0`.
+  These test runs did not create a release or tag.
+- The original hosted Azure login returned `AADSTS53003`; the current account
+  cannot read its Entra sign-in (`Authentication_RequestFromUnsupportedUserRole`).
+  Exact policy attribution remains unverified, particularly because standard
+  workload-identity Conditional Access does not cover the managed identity
+  used here. Inspect the actual sign-in with an authorized tenant reader;
+  do not infer a policy change or bypass.
+
 ## Full Windows ARM64 Redirect validation (2026-12-07 UTC)
 
 - [Run 47891678198](https://github.com/microsoft/sqlsimtools/actions/runs/47891678198)
