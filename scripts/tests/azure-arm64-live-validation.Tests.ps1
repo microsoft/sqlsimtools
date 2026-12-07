@@ -172,11 +172,24 @@ BeforeAll {
                     } })
                     if ($s.BadComparisonEvidence) { $trials[14].name=$trials[0].name }
                     if ($s.ComparisonTrialFails) { $trials[14].exit_code=1 }
+                    $controls = @(foreach ($round in 1..5) {
+                        @{name="control-round-$round-n25";threads=25;failed_workers=0;workers=@(
+                            foreach ($worker in 1..25) { @{worker=$worker;connected=$true;completed_executions=10;phase='completed';errors=@();client_net_address='203.0.113.4'} }
+                        )}
+                    })
+                    if ($s.BadControlEvidence) { $controls[4].workers=$controls[4].workers[0..23] }
+                    if ($s.ControlWorkerFails) {
+                        $controls[0].failed_workers=1
+                        $controls[0].workers[0].connected=$false
+                        $controls[0].workers[0].completed_executions=0
+                        $controls[0].workers[0].phase='connect'
+                        $controls[0].workers[0].errors=@(@{sql_state='08S01';native_error=10054;message='Test reset'})
+                    }
                     @{status='completed';trace_status='captured';source_commit=('a'*40);architecture=$architecture;
                         os_architecture=$architecture;process_architecture=$architecture;server=$s.SqlConfig.server;
                         database='validation';sqlsim_retry_count=$s.SqlConfig.retry_count;sqlsim_retry_delay_seconds=$s.SqlConfig.retry_delay;
-                        trials=$trials;failed_trials=([int][bool]$s.ComparisonTrialFails);odbc_version='2018.0187.0001.01'} |
-                        ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $directory 'connection-diagnostics.json')
+                        trials=$trials;control_trials=$controls;failed_trials=([int][bool]$s.ComparisonTrialFails);odbc_version='2018.0187.0001.01'} |
+                        ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $directory 'connection-diagnostics.json')
                     return
                 }
                 @{status='passed';live_status='passed_scale_excluded';source_commit=('a'*40);process_architecture='Arm64';authentication='sql';
@@ -211,6 +224,7 @@ Describe 'Ephemeral ARM64 SQL lifecycle' {
             StatusFailure='HTTP 502: Server Error';StatusReadAttempts=0
             CancelCalls=0;RunCancelled=$false
             SqlConfig=$null;BadRetryEvidence=$false;BadComparisonEvidence=$false;ComparisonTrialFails=$false
+            BadControlEvidence=$false;ControlWorkerFails=$false
             BadProvisionedSku=$false;SkuStatus='Available';ProvisionedSkuName='GP_Gen5_2'
             NetworkDownloadAttempts=0;NetworkDownloadFailures=0
             NetworkDownloadError='HTTP 404: Not Found (https://api.github.com/repos/microsoft/sqlsimtools/actions/artifacts/456/zip)'
@@ -331,6 +345,23 @@ Describe 'Ephemeral ARM64 SQL lifecycle' {
     It 'rejects duplicate comparison trials and still deletes both runner credentials and the target' {
         $state.BadComparisonEvidence=$true
         { & $script:controller @script:parameters -Action Run -Target AzureSqlSqlAuth -CompareArchitectures -RetryCount 3 } |
+            Should -Throw '*mismatched native diagnostic evidence*'
+        $state.GroupExists | Should -BeFalse
+        $state.SecretExists | Should -BeFalse
+    }
+    It 'retains failed independent control workers as completed diagnostics, not a passing live gate' {
+        $state.ControlWorkerFails=$true
+        & $script:controller @script:parameters -Action Run -Target AzureSqlSqlAuth -CompareArchitectures
+        $receipt=Get-ChildItem -LiteralPath $parameters.OutputDirectory -Recurse -Filter ephemeral-target.json |
+            Get-Content -Raw | ConvertFrom-Json
+        $receipt.status | Should -Be 'diagnostics_completed'
+        $receipt.diagnostic_failed_trials[0].control_failed_workers | Should -Be 1
+        $state.GroupExists | Should -BeFalse
+        $state.SecretExists | Should -BeFalse
+    }
+    It 'rejects incomplete independent controls and still deletes the target and credentials' {
+        $state.BadControlEvidence=$true
+        { & $script:controller @script:parameters -Action Run -Target AzureSqlSqlAuth -CompareArchitectures } |
             Should -Throw '*mismatched native diagnostic evidence*'
         $state.GroupExists | Should -BeFalse
         $state.SecretExists | Should -BeFalse

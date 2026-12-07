@@ -4,8 +4,9 @@
     Bounded native sqlsim connection diagnostics on disposable GitHub runners.
 .DESCRIPTION
     Runs the same metadata query at 1, 3 and 25 connections, five times each.
-    Failed trials are retained, not retried. Only TCP control packets for the
-    dedicated Azure SQL endpoint are traced; raw ETL files are not published.
+    Failed trials are retained, not retried. Independent ODBC controls record
+    SQL-observed client IPs. TCP control packets on port 1433 are traced across
+    the disposable runner's network stack; raw ETL files are not published.
 #>
 [CmdletBinding()]
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingPlainTextForPassword','',Justification='Matches the suite launcher contract: run-only secret passed as a variable and delivered to the engine on stdin.')]
@@ -32,7 +33,7 @@ $evidence = [ordered]@{
     process_architecture=[Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString()
     os_version=[Environment]::OSVersion.VersionString;runner_image=$env:ImageVersion
     sqlsim_retry_count=$RetryCount;sqlsim_retry_delay_seconds=$RetryDelay
-    started_at=[DateTime]::UtcNow.ToString('o');trials=@();trace_status='pending'
+    started_at=[DateTime]::UtcNow.ToString('o');trials=@();control_trials=@();trace_status='pending'
 }
 $traceStarted = $false
 $etl = Join-Path $output 'tcp-control.etl'
@@ -85,6 +86,80 @@ function Invoke-PacketMonitor {
     if ($LASTEXITCODE -ne 0) { throw "Packet Monitor failed: $($PacketArguments -join ' ')" }
 }
 
+function Invoke-OdbcControl {
+    param([string]$Name,[int]$Threads)
+    $builder = [System.Data.Odbc.OdbcConnectionStringBuilder]::new()
+    $builder.Driver = 'ODBC Driver 18 for SQL Server'
+    $builder['Server'] = $Server
+    $builder['Database'] = $Database
+    $builder['UID'] = $Username
+    $builder['PWD'] = $Password
+    $builder['TrustServerCertificate'] = 'Yes'
+    $builder['Connection Timeout'] = 15
+    if ($RetryCount -gt 0) {
+        $builder['ConnectRetryCount'] = $RetryCount
+        $builder['ConnectRetryInterval'] = $RetryDelay
+    }
+    $connectionString = $builder.ConnectionString
+    $began = [DateTime]::UtcNow
+    $gate = [Threading.CountdownEvent]::new($Threads)
+    try {
+    $workers = @(1..$Threads | ForEach-Object -Parallel {
+        $ErrorActionPreference = 'Stop'
+        $worker = [ordered]@{
+            worker=$_;connected=$false;completed_executions=0;client_net_address=$null
+            phase='connect';errors=@();started_at=[DateTime]::UtcNow.ToString('o')
+        }
+        $workerBuilder = [System.Data.Odbc.OdbcConnectionStringBuilder]::new($using:connectionString)
+        # A distinct pool key ensures each control worker makes a fresh connection.
+        $workerBuilder['APP'] = "sqlsim-control-$using:Name-$_"
+        $connection = [System.Data.Odbc.OdbcConnection]::new($workerBuilder.ConnectionString)
+        try {
+            $startGate = $using:gate
+            [void]$startGate.Signal()
+            if (-not $startGate.Wait(30000)) { throw 'Independent ODBC startup barrier timed out.' }
+            $connection.Open()
+            $worker.connected = $true
+            $worker.phase = 'client-address'
+            $command = $connection.CreateCommand()
+            try {
+                $command.CommandTimeout = 30
+                $command.CommandText = "SELECT CONNECTIONPROPERTY('client_net_address')"
+                $address = $command.ExecuteScalar()
+                if ($address -isnot [DBNull]) { $worker.client_net_address = [string]$address }
+                $worker.phase = 'query'
+                $command.CommandText = 'SELECT * FROM sys.objects'
+                foreach ($iteration in 1..10) {
+                    $reader = $command.ExecuteReader()
+                    try {
+                        do { while ($reader.Read()) { } } while ($reader.NextResult())
+                    } finally { $reader.Dispose() }
+                    $worker.completed_executions++
+                }
+                $worker.phase = 'completed'
+            } finally { $command.Dispose() }
+        } catch [System.Data.Odbc.OdbcException] {
+            $worker.errors = @($_.Exception.Errors | ForEach-Object {
+                @{sql_state=$_.SQLState;native_error=$_.NativeError;message=$_.Message.Replace($using:Password,'[REDACTED]')}
+            })
+        } finally {
+            $connection.Dispose()
+            $worker.finished_at = [DateTime]::UtcNow.ToString('o')
+        }
+        [pscustomobject]$worker
+    } -ThrottleLimit $Threads -TimeoutSeconds 120)
+    } finally { $gate.Dispose() }
+    $result = [pscustomobject]@{
+        name=$Name;threads=$Threads;started_at=$began.ToString('o');finished_at=[DateTime]::UtcNow.ToString('o')
+        workers=@($workers | Sort-Object worker)
+        failed_workers=@($workers | Where-Object { -not $_.connected -or $_.completed_executions -ne 10 -or $_.errors.Count }).Count
+    }
+    $result | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $output "$Name.json") -Encoding utf8
+    if ($workers.Count -ne $Threads) { throw "Independent ODBC control did not return every worker: $Name" }
+    Write-Information "$Name : $($result.failed_workers)/$Threads workers failed" -InformationAction Continue
+    return $result
+}
+
 try {
     if (-not $IsWindows -or $env:GITHUB_ACTIONS -ne 'true' -or
         $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or
@@ -116,12 +191,10 @@ try {
     $evidence.remote_ipv4 = $addresses
     $evidence.local_ipv4 = @(Get-NetIPAddress -AddressFamily IPv4 | Select-Object -ExpandProperty IPAddress)
     Invoke-PacketMonitor @('filter','remove')
-    foreach ($address in $addresses) {
-        foreach ($flag in 'SYN','FIN','RST') {
-            Invoke-PacketMonitor @('filter','add',"sqlsim-$address-$flag",'-i',$address,'-t','TCP',$flag,'-p','1433')
-        }
+    foreach ($flag in 'SYN','FIN','RST') {
+        Invoke-PacketMonitor @('filter','add',"sqlsim-$flag",'-t','TCP',$flag,'-p','1433')
     }
-    Invoke-PacketMonitor @('start','--capture','--comp','nics','--pkt-size','64',
+    Invoke-PacketMonitor @('start','--capture','--comp','all','--pkt-size','64',
         '--file-size','32','--log-mode','circular','--file-name',$etl)
     $traceStarted = $true
     Invoke-PacketMonitor @('status')
@@ -145,7 +218,7 @@ try {
     if ($evidence.server_probe.exit_code -eq 0) {
         Get-Content -LiteralPath (Join-Path $output 'server-version.log') -Raw | ConvertFrom-Json | Out-Null
     }
-    $deadline = [DateTime]::UtcNow.AddMinutes(5)
+    $deadline = [DateTime]::UtcNow.AddMinutes(10)
     foreach ($round in 1..5) {
         foreach ($threads in 1,3,25) {
             if ([DateTime]::UtcNow -ge $deadline) { throw 'Diagnostic trial deadline exceeded; incomplete comparison.' }
@@ -155,6 +228,7 @@ try {
             $evidence.trials += $trial
             Start-Sleep -Seconds 2
         }
+        $evidence.control_trials += Invoke-OdbcControl "control-round-$round-n25" 25
     }
     $evidence.failed_trials = @($evidence.trials | Where-Object { $_.exit_code -ne 0 -or $_.timed_out }).Count
     $evidence.status = 'completed'

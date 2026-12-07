@@ -51,21 +51,33 @@ Two native hosted runners execute sequentially against the same new database,
 using matching ODBC Driver 18.7.1.1, VS 2026 and published source. Each runs five rounds
 of `SELECT * FROM sys.objects` at 1, 3 and 25 connections, 10 iterations per
 connection. Every failed trial is retained; only readiness is retried. Per-process
-timeouts and five-minute readiness/trial deadlines bound execution.
+timeouts, a five-minute readiness deadline and a ten-minute trial deadline bound execution.
 Evidence records hardware/process/PE/driver architecture, OS/image/compiler
 versions, hashes, per-trial exit codes, timestamps, and complete engine output.
+After each round, an independent .NET ODBC client opens 25 fresh connections
+using the same Driver 18, credentials, retry and default certificate settings.
+Each worker records SQL's `CONNECTIONPROPERTY('client_net_address')` and drains
+the same metadata query ten times. Unique application/pool keys avoid reusing
+connections. Five control trials retain per-worker phase, SQLSTATE/native error,
+execution counts and server-observed client IPs, including failures without retries.
+This tests shared driver/network behavior independently of sqlsim's connection
+code; .NET scheduling and the additional address query are explicit differences.
 Different runner OS/compiler/network paths remain confounders: a difference
 correlates with the host/architecture, not proof of an ARM64 engine defect.
 
-Packet Monitor captures only TCP SYN/FIN/RST packets for the dedicated IPv4
-endpoint on port 1433, truncated to 64 bytes in a 32-MiB circular buffer.
+On disposable runners only, Packet Monitor captures TCP SYN/FIN/RST packets
+on port 1433 across all stack components, truncated to 64 bytes in a 32-MiB
+circular buffer. Unlike the earlier NIC-only/DNS-filtered capture, this includes
+stack-local events and alternate SQL destinations; repeated stack events are
+not independent resets. It still cannot attribute every driver error to a sender.
 Only abbreviated text (no hex payload or raw ETL) is uploaded, with seven-day
 retention. ODBC API tracing is deliberately excluded because it can expose
 credentials. The controller retains both result sets and Azure SQL connection/
 CPU/worker/session metrics, then verifies deletion of the entire owned fixture,
 run-only secret and private files. It opens only the two evidenced runner IPv4s;
 it does not enable broad Azure-service access. `diagnostics_completed` means
-all 30 trials and tracing completed, **not** that the live release gate passed.
+all 30 sqlsim trials, ten independent control trials and tracing completed,
+**not** that the live release gate passed.
 
 Live bootstrap requires four simultaneous successful SQL connections within
 the existing five-minute readiness deadline, so a freshly provisioned target is

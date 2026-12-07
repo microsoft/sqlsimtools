@@ -534,12 +534,20 @@ try {
             if ($LASTEXITCODE -ne 0) { throw "Diagnostic evidence download failed: $architecture" }
             $result = Get-Content -LiteralPath (Join-Path $directory 'connection-diagnostics.json') -Raw | ConvertFrom-Json
             $expectedTrials = @(foreach ($round in 1..5) { foreach ($threads in 1,3,25) { "round-$round-n$threads" } })
+            $expectedControls = @(foreach ($round in 1..5) { "control-round-$round-n25" })
             if ($result.status -ne 'completed' -or $result.trace_status -ne 'captured' -or
                 $result.source_commit -ne $receipt.source_commit -or $result.architecture -ne $architecture -or
                 $result.os_architecture -ne $architecture -or $result.process_architecture -ne $architecture -or
                 $result.server -ne $receipt.sql_address -or $result.database -ne 'validation' -or
                 $result.trials.Count -ne 15 -or @($result.trials.name | Select-Object -Unique).Count -ne 15 -or
                 @($result.trials | Where-Object { $_.name -notin $expectedTrials }).Count -or
+                $result.control_trials.Count -ne 5 -or
+                @($result.control_trials.name | Select-Object -Unique).Count -ne 5 -or
+                @($result.control_trials | Where-Object {
+                    $_.name -notin $expectedControls -or $_.threads -ne 25 -or $_.workers.Count -ne 25 -or
+                    @($_.workers.worker | Sort-Object -Unique).Count -ne 25 -or
+                    @($_.workers | Where-Object { $_.worker -notin 1..25 -or $_.phase -notin 'connect','client-address','query','completed' }).Count
+                }).Count -or
                 $result.sqlsim_retry_count -ne $RetryCount -or
                 $result.sqlsim_retry_delay_seconds -ne $RetryDelay) {
                 throw "Incomplete or mismatched native diagnostic evidence: $architecture"
@@ -551,7 +559,8 @@ try {
         }
         if ($workflow.conclusion -ne 'success') { throw 'Architecture diagnostic workflow did not complete successfully.' }
         $receipt.diagnostic_failed_trials = @($results | ForEach-Object {
-            @{architecture=$_.architecture;failed_trials=$_.failed_trials}
+            @{architecture=$_.architecture;failed_trials=$_.failed_trials
+                control_failed_workers=($_.control_trials | Measure-Object -Property failed_workers -Sum).Sum}
         })
         $scope = "/subscriptions/$SubscriptionId/resourceGroups/$($receipt.resource_group)/providers/Microsoft.Sql/servers/$($receipt.server)/databases/validation"
         $definitions = Invoke-Azure @('monitor','metrics','list-definitions','--resource',$scope)

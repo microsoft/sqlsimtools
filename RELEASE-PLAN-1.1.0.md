@@ -861,6 +861,19 @@ gh workflow run live-validation.yml --repo microsoft/sqlsimtools `
 
 ### Provisioned General Purpose follow-up (2026-12-07 UTC)
 
+- **Local client follow-up:** native x64 source `4cc083b` (native code unchanged
+  from the runner comparison), existing ODBC **18.7.1.1**, fresh verified
+  **GP_Gen5_2 / 2 vCores / 32 GiB**, same SQL-auth/Proxy/query/retry settings.
+  All **15/15** trials passed: five rounds at 1, 3 and 25 connections with
+  10 iterations, **145 successful connections / 1,450 successful queries**,
+  no failed connections, query failures or timeouts in the measured trials.
+  Initial readiness was firewall-blocked by SQL egress differing from web
+  egress; two exact SQL-reported IPs were allowed before successful readiness.
+  Blocked probes included `08S01` and are retained separately, not counted as
+  trials. No broad Azure-services rule, local driver changes or packet tracing
+  were used. All temporary resources/private parameters were independently
+  verified deleted. This did not reproduce the controlled runner symptom
+  locally, but does not establish its cause or pass the outstanding full gate.
 - User requested General Purpose provisioned compute, not serverless.
   `-ComputeModel Provisioned` selects **GP_Gen5_2**, 2 fixed vCores, 32 GiB
   and LRS backup, without auto-pause/minimum capacity. The controller verifies

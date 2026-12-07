@@ -253,6 +253,31 @@ Do not commit to `main`.
   live validation, Entra approval, real-Mac feedback, support docs, version
   stamping and RC remain open. No release/tag/PR/merge was created.
 
+## Local x64 provisioned Azure SQL comparison (2026-12-07 UTC)
+
+- At the user's request, built both architectures locally with the tool-owned
+  build script and executed native x64 on this computer, not a GitHub runner.
+  Source `4cc083b` has unchanged native code from the provisioned runner test.
+- Fresh General Purpose provisioned `GP_Gen5_2`, 2 vCores, 32 GiB,
+  SQL authentication and Proxy routing matched the runner target configuration.
+  The existing local ODBC driver was **18.7.1.1**, matching the runners;
+  no drivers or local packet-capture settings were changed.
+- Same five rounds at 1, 3 and 25 connections, 10 iterations each, using
+  `SELECT * FROM sys.objects` and `-retry 3 -retrydelay 5`:
+  **15/15 trials passed**, **145 successful connections** and
+  **1,450 successful query executions**, with zero failures or timeouts.
+- Initial readiness was blocked because SQL egress used two different public
+  IPs from web egress. Only those exact SQL-reported IPs were additionally
+  allowed on the owned target. Readiness subsequently passed. Initial blocked
+  probes included `08S01`; they are not counted as successful trial evidence.
+  The broad "Allow Azure services" rule was not needed or enabled.
+- All temporary target resources and the private parameter file were
+  independently verified absent after completion. No GitHub jobs or secrets
+  were created. Detailed logs/JSON remain private in the session workspace.
+- The controlled trial symptom did not reproduce locally after ingress was
+  configured. This distinguishes the tested client paths but does not establish
+  a GitHub infrastructure fault or resolve the full native/Python release gate.
+
 ## Provisioned General Purpose Azure SQL comparison (2026-12-07 UTC)
 
 - User requested provisioned compute instead of serverless. The controller now
