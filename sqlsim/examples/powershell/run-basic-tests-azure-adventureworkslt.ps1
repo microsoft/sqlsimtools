@@ -18,7 +18,7 @@ if (-not $exe) {
     exit 1
 }
 
-$sqlDir = Join-Path $PSScriptRoot "..\sql"
+$sqlDir = Join-Path $PSScriptRoot "..\..\..\examples\sql"
 
 $token = (az account get-access-token --resource https://database.windows.net --query accessToken -o tsv)
 

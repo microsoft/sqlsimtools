@@ -197,6 +197,8 @@ sqlsimtools/
 ├── LICENSE, SECURITY.md, SUPPORT.md, CODE_OF_CONDUCT.md, CONTRIBUTING.md
 ├── sqlsimtools.code-workspace       # multi-root VS Code workspace
 ├── assets/                          # logos, images, and the Studio demo GIF
+├── examples/                        # shared SQL scripts, JSON workloads, and replay inputs
+├── tutorials/                       # step-by-step guides using the shared inputs
 ├── .github/
 │   ├── copilot-instructions.md      # repo-wide Copilot guidance for contributors
 │   ├── agents/                      # sqlsimtools Workload Builder agent
@@ -215,9 +217,11 @@ sqlsimtools/
 └── sqlsimstudio/                    # .NET — local browser studio
 ```
 
-Each tool folder has its own `README.md`, user manual, examples, and build and
-test scripts; `sqlsim/` and `sqlpysim/` also have the `AGENTS.md` that ships in
-their release packages.
+Each tool folder has its own `README.md`, user manual, and build and test
+scripts; `sqlsim/` and `sqlpysim/` also have the `AGENTS.md` that ships in
+their release packages. Reusable inputs live in the [shared examples](examples/README.md).
+Engine-specific PowerShell runners remain in their tool's `examples/powershell/`
+folder. Start with the [tutorials](tutorials/README.md) for a guided walkthrough.
 
 ## Contributing
 

@@ -175,7 +175,9 @@ The extracted folder contains:
 
 ```text
 README.md
-sqlsimstudio\        sqlsimstudio.exe, manual, CONFIGURATION.md, examples\
+examples\            shared SQL scripts, JSON workloads, and replay inputs
+tutorials\           linked step-by-step guides
+sqlsimstudio\        sqlsimstudio.exe, manual, CONFIGURATION.md
 sqlsim\              the complete sqlsim x64 package (x64\sqlsim.exe, manual, examples, reports, replay)
 sqlpysim\            the complete sqlpysim package (sqlpysim.py, requirements.txt, manual, examples)
 .github\             agent skills for each tool and the Workload Builder agent

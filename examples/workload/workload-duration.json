@@ -10,7 +10,7 @@
     // than as how long each took to finish a fixed amount.
     //
     // Run with:
-    //   python sqlpysim.py -S localhost -d tempdb -E -workload examples/workload/workload-duration.json
+    //   python sqlpysim.py -S localhost -d tempdb -E -workload ../examples/workload/workload-duration.json
     "duration_seconds": 10,
     "workloads": [
         {

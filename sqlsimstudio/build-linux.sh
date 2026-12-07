@@ -46,7 +46,9 @@ else
     echo "WARNING: pandoc was not found; sqlsimstudio.html was not generated." >&2
 fi
 cp "$script_dir/CONFIGURATION.md" "$output/CONFIGURATION.md"
-cp -R "$script_dir/examples" "$output/examples"
+cp -R "$script_dir/../examples" "$output/examples"
+cp -R "$script_dir/../tutorials" "$output/tutorials"
+cp "$script_dir/examples/convert-workload-for-studio.ps1" "$output/examples/"
 cp "$script_dir/../.github/skills/sqlsimstudio/SKILL.md" "$output/.github/skills/sqlsimstudio/SKILL.md"
 cp "$script_dir/../LICENSE" "$output/LICENSE"
 

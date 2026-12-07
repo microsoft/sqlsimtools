@@ -374,7 +374,7 @@ The example validation tests cover:
 - **Help text examples** (from `sqlsim -?`) - Connection tests, queries, load test patterns
 - **Documentation examples** (from sqlsim.md) - All code examples in the user manual
 - **Example scripts** (from examples/powershell/ folder) - localhost-simple-test.ps1, json-output-examples.ps1 patterns
-- **SQL files** (from examples/sql/ folder) - 01-simple-queries.sql through 09-reporting-queries-adventureworkslt.sql
+- **SQL files** (from ../examples/sql/ folder) - 01-simple-queries.sql through 09-reporting-queries-adventureworkslt.sql
 
 ### Replay Tests
 

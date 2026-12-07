@@ -551,7 +551,7 @@ Remove-Item $emptyFile -ErrorAction SilentlyContinue
 
 # Test: -Q and -i together (error - mutually exclusive)
 Test-Command -Name "Query and File Conflict" -Description "Reject -Q and -i together" `
-    -Command { Invoke-Sqlsim -Q "SELECT 1" -i examples\sql\01-simple-queries.sql -q } `
+    -Command { Invoke-Sqlsim -Q "SELECT 1" -i ..\examples\sql\01-simple-queries.sql -q } `
     -ExpectedError "Cannot use -Q with -i" `
     -ShouldFail $true
 
@@ -2224,8 +2224,8 @@ Test-Command -Name "Script Example: json-output-examples Pattern 4" -Description
     -ExpectedOutput '"connection_test_only": true'
 
 # Test: 01-simple-queries.sql (works on any database)
-Test-Command -Name "SQL Example: 01-simple-queries.sql" -Description "Verify catalog view queries work (examples/sql/01-simple-queries.sql)" `
-    -Command { Invoke-Sqlsim -i "examples\sql\01-simple-queries.sql" -q } `
+Test-Command -Name "SQL Example: 01-simple-queries.sql" -Description "Verify catalog view queries work (../examples/sql/01-simple-queries.sql)" `
+    -Command { Invoke-Sqlsim -i "..\examples\sql\01-simple-queries.sql" -q } `
     -ExpectedOutput "Total Runtime:"
 
 Write-Host "========================================" -ForegroundColor Cyan
@@ -2235,15 +2235,15 @@ Write-Host "========================================`n" -ForegroundColor Cyan
 # --- Basic workload tests ---
 
 Test-Command -Name "Workload: Basic Execution" -Description "Execute workload file with multiple groups" `
-    -Command { Invoke-Sqlsim -workload examples\workload\workload-test.json -q } `
+    -Command { Invoke-Sqlsim -workload ..\examples\workload\workload-test.json -q } `
     -ExpectedOutput "Workload groups: 2"
 
 Test-Command -Name "Workload: Config Display" -Description "Workload shows group details in config" `
-    -Command { Invoke-Sqlsim -workload examples\workload\workload-test.json -q } `
+    -Command { Invoke-Sqlsim -workload ..\examples\workload\workload-test.json -q } `
     -ExpectedOutput "Group 1:.*thread.*iteration.*batch"
 
 Test-Command -Name "Workload: Completion" -Description "Workload completes with runtime" `
-    -Command { Invoke-Sqlsim -workload examples\workload\workload-test.json -q } `
+    -Command { Invoke-Sqlsim -workload ..\examples\workload\workload-test.json -q } `
     -ExpectedOutput "Total Runtime:"
 
 # --- Querystats value validation ---
@@ -2306,37 +2306,37 @@ Test-Command -Name "Querystats: Value Validation" -Description "Verify querystat
 # --- Workload with querystats ---
 
 Test-Command -Name "Workload: Querystats" -Description "Workload with -querystats shows per-query stats" `
-    -Command { Invoke-Sqlsim -workload examples\workload\workload-test.json -q -querystats } `
+    -Command { Invoke-Sqlsim -workload ..\examples\workload\workload-test.json -q -querystats } `
     -ExpectedOutput "Query Stats.*SET STATISTICS"
 
 Test-Command -Name "Workload: Querystats Totals" -Description "Workload querystats shows totals with execution count" `
-    -Command { Invoke-Sqlsim -workload examples\workload\workload-test.json -q -querystats } `
+    -Command { Invoke-Sqlsim -workload ..\examples\workload\workload-test.json -q -querystats } `
     -ExpectedOutput "Totals:[\s\S]*Executions:\s+52"
 
 # --- Workload JSON output ---
 
 Test-Command -Name "Workload: JSON Output" -Description "Workload with -json produces valid JSON with workload fields" `
-    -Command { Invoke-Sqlsim -workload examples\workload\workload-test.json -q -json } `
+    -Command { Invoke-Sqlsim -workload ..\examples\workload\workload-test.json -q -json } `
     -ExpectedOutput '"workload_file"[\s\S]*"workload_groups":\s*2[\s\S]*"batches":\s*\['
 
 Test-Command -Name "Workload: JSON Querystats" -Description "Workload with -json -querystats includes query_stats section" `
-    -Command { Invoke-Sqlsim -workload examples\workload\workload-test.json -q -json -querystats } `
+    -Command { Invoke-Sqlsim -workload ..\examples\workload\workload-test.json -q -json -querystats } `
     -ExpectedOutput '"query_stats"[\s\S]*"totals"[\s\S]*"executions":\s*52'
 
 # --- Workload parameter conflict tests ---
 
 Test-Command -Name "Workload Conflict: -Q with -workload" -Description "Reject -Q when -workload is specified" `
-    -Command { Invoke-Sqlsim -workload examples\workload\workload-test.json -Q "SELECT 1" 2>&1 } `
+    -Command { Invoke-Sqlsim -workload ..\examples\workload\workload-test.json -Q "SELECT 1" 2>&1 } `
     -ShouldFail $true `
     -ExpectedError "Cannot use -workload with -Q or -i"
 
 Test-Command -Name "Workload Conflict: -i with -workload" -Description "Reject -i when -workload is specified" `
-    -Command { Invoke-Sqlsim -workload examples\workload\workload-test.json -i examples\sql\01-simple-queries.sql 2>&1 } `
+    -Command { Invoke-Sqlsim -workload ..\examples\workload\workload-test.json -i ..\examples\sql\01-simple-queries.sql 2>&1 } `
     -ShouldFail $true `
     -ExpectedError "Cannot use -workload with -Q or -i"
 
 Test-Command -Name "Workload Conflict: -replay with -workload" -Description "Reject -replay when -workload is specified" `
-    -Command { & $runSqlsim -E -workload examples\workload\workload-test.json -replay fast -replayfile testing\clean-replay.xml 2>&1 } `
+    -Command { & $runSqlsim -E -workload ..\examples\workload\workload-test.json -replay fast -replayfile testing\clean-replay.xml 2>&1 } `
     -ShouldFail $true `
     -ExpectedError "Cannot use.*(workload|replay)"
 
@@ -2346,11 +2346,11 @@ Test-Command -Name "Workload: Missing File" -Description "Reject workload with n
     -ExpectedError "Cannot open workload file"
 
 Test-Command -Name "Workload: -n Ignored Warning" -Description "Warning when -n used with -workload" `
-    -Command { Invoke-Sqlsim -workload examples\workload\workload-test.json -q -n 4 } `
+    -Command { Invoke-Sqlsim -workload ..\examples\workload\workload-test.json -q -n 4 } `
     -ExpectedOutput "warning: -n 4 ignored with -workload"
 
 Test-Command -Name "Workload: -r Ignored Warning" -Description "Warning when -r used with -workload" `
-    -Command { Invoke-Sqlsim -workload examples\workload\workload-test.json -q -r 10 } `
+    -Command { Invoke-Sqlsim -workload ..\examples\workload\workload-test.json -q -r 10 } `
     -ExpectedOutput "warning: -r 10 ignored with -workload"
 
 Write-Host "========================================" -ForegroundColor Cyan

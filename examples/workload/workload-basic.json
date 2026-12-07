@@ -11,7 +11,7 @@
     // working directory, not to this file.
     //
     // Run with:
-    //   python sqlpysim.py -S localhost -d tempdb -E -workload examples/workload/workload-basic.json
+    //   python sqlpysim.py -S localhost -d tempdb -E -workload ../examples/workload/workload-basic.json
     "workloads": [
         {
             "queries": ["SELECT 1 AS ReadGroup"],

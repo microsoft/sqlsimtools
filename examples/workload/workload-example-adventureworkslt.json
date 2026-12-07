@@ -1,16 +1,16 @@
 {
     // Mixed workload: simulates concurrent OLTP and reporting activity
-    // Use with: sqlsim -S localhost -E -workload examples\workload\workload-example-adventureworkslt.json
+    // From sqlsim/: sqlsim -S localhost -E -d AdventureWorksLT -workload ..\examples\workload\workload-example-adventureworkslt.json
     "workloads": [
         {
             // OLTP-style: lightweight queries on 4 threads, 100 iterations each
-            "file": "examples\\sql\\01-simple-queries.sql",
+            "file": "../examples/sql/01-simple-queries.sql",
             "threads": 4,
             "iterations": 100
         },
         {
             // Reporting: heavier queries on 2 threads, 10 iterations each
-            "file": "examples\\sql\\05-aggregation-queries-adventureworkslt.sql",
+            "file": "../examples/sql/05-aggregation-queries-adventureworkslt.sql",
             "threads": 2,
             "iterations": 10
         },

@@ -8,6 +8,8 @@ on:
     paths:
       - '.github/workflows/sqlsim-macos-arm64-private-preview.yml'
       - 'sqlsim/**'
+      - 'examples/**'
+      - 'tutorials/**'
       - 'sqlpysim/**'
       - 'sqlsimstudio/**'
       - 'release/**'
@@ -21,6 +23,8 @@ on:
     paths:
       - '.github/workflows/sqlsim-macos-arm64-private-preview.yml'
       - 'sqlsim/**'
+      - 'examples/**'
+      - 'tutorials/**'
       - 'sqlpysim/**'
       - 'sqlsimstudio/**'
       - 'release/**'

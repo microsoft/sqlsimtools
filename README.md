@@ -20,6 +20,10 @@
   &nbsp; | &nbsp;
   <a href="USING-WITH-AGENTS.md">Use with agents</a>
   &nbsp; | &nbsp;
+  <a href="tutorials/README.md">Tutorials</a>
+  &nbsp; | &nbsp;
+  <a href="examples/README.md">Examples</a>
+  &nbsp; | &nbsp;
   <a href="https://github.com/microsoft/sqlsimtools/releases">Releases</a>
 </p>
 
@@ -83,7 +87,7 @@ the [Releases](https://github.com/microsoft/sqlsimtools/releases) page.
 **3. Run your first workload — choose one of these four paths.**
 
 *sqlsim Studio:* extract the sqlsimtools ZIP and start Studio. It opens in your
-browser; examples are in `sqlsimstudio\examples\`.
+browser; shared inputs are in [examples/](examples/README.md).
 
 ```powershell
 .\sqlsimstudio\sqlsimstudio.exe

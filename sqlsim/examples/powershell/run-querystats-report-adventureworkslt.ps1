@@ -83,7 +83,7 @@ $exe = (Resolve-Path $exe).Path
 
 # --- Find SQL file and chart script ---
 
-$sqlFile = Join-Path $PSScriptRoot "..\sql\08-mixed-workload-adventureworkslt.sql"
+$sqlFile = Join-Path $PSScriptRoot "..\..\..\examples\sql\08-mixed-workload-adventureworkslt.sql"
 $chartScript = Join-Path $PSScriptRoot "..\reports\querystats-chart.ps1"
 
 if (-not (Test-Path $sqlFile)) {

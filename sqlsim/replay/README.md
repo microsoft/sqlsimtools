@@ -6,9 +6,9 @@ sqlsim can replay SQL Server Extended Events (XEvent) traces to simulate real-wo
 
 ```powershell
 # 1. Capture a workload
-sqlsim -S localhost -E -app sqlsim_admin -i replay\setup-test-capture.sql -q
+sqlsim -S localhost -E -app sqlsim_admin -i ..\examples\replay\setup-test-capture.sql -q
 sqlsim -S localhost -E -d master -Q "SELECT @@VERSION" -n 3 -q
-sqlsim -S localhost -E -app sqlsim_admin -i replay\stop-test-capture.sql -q
+sqlsim -S localhost -E -app sqlsim_admin -i ..\examples\replay\stop-test-capture.sql -q
 
 # 2. Convert .xel to replay XML
 .\replay\convert-xel.ps1 -XelFile "C:\temp\sqlsim_test_capture*.xel" -OutputFile trace.xml
@@ -33,7 +33,7 @@ sqlsim -S localhost -E -replay fast -replayfile trace.xml
 Start an XEvent session that captures only sqlsim traffic:
 
 ```powershell
-sqlsim -S localhost -E -app sqlsim_admin -i replay\setup-test-capture.sql -q
+sqlsim -S localhost -E -app sqlsim_admin -i ..\examples\replay\setup-test-capture.sql -q
 ```
 
 **Key detail:** The `-app sqlsim_admin` flag tags this connection so the XEvent session
@@ -55,7 +55,7 @@ sqlsim -S localhost -E -Q "SELECT 1`nGO`nSELECT name FROM sys.databases`nGO`nSEL
 Stop the capture:
 
 ```powershell
-sqlsim -S localhost -E -app sqlsim_admin -i replay\stop-test-capture.sql -q
+sqlsim -S localhost -E -app sqlsim_admin -i ..\examples\replay\stop-test-capture.sql -q
 ```
 
 ### Step 2: Convert .xel to Replay XML
@@ -107,14 +107,14 @@ To compare the captured and replayed query text and event counts:
 
 ```powershell
 # Start a capture during replay
-sqlsim -S localhost -E -app sqlsim_admin -i replay\capture-during-replay.sql -q
+sqlsim -S localhost -E -app sqlsim_admin -i ..\examples\replay\capture-during-replay.sql -q
 
 # Replay
 sqlsim -S localhost -E -replay fast -replayfile trace.xml -q
 
 # Stop capture
 Start-Sleep 2
-sqlsim -S localhost -E -app sqlsim_admin -i replay\stop-replay-capture.sql -q
+sqlsim -S localhost -E -app sqlsim_admin -i ..\examples\replay\stop-replay-capture.sql -q
 
 # Compare
 .\replay\compare-traces.ps1 `
@@ -270,19 +270,19 @@ $token = (az account get-access-token --resource https://database.windows.net --
 
 # 1. Start capture (writes to blob storage)
 $token | sqlsim -S myserver.database.windows.net -d mydb -T - -app sqlsim_admin `
-    -i replay\azure-setup-capture.sql
+    -i ..\examples\replay\azure-setup-capture.sql
 
 # 2. Run workload
 $token | sqlsim -S myserver.database.windows.net -d mydb -T - `
-    -i replay\azure-workload-batches.sql -q
+    -i ..\examples\replay\azure-workload-batches.sql -q
 $token | sqlsim -S myserver.database.windows.net -d mydb -T - `
-    -i replay\azure-workload-rpc.sql -q
+    -i ..\examples\replay\azure-workload-rpc.sql -q
 $token | sqlsim -S myserver.database.windows.net -d mydb -T - `
-    -i replay\azure-workload-sp-executesql.sql -q
+    -i ..\examples\replay\azure-workload-sp-executesql.sql -q
 
 # 3. Stop capture
 $token | sqlsim -S myserver.database.windows.net -d mydb -T - -app sqlsim_admin `
-    -i replay\azure-stop-capture.sql -q
+    -i ..\examples\replay\azure-stop-capture.sql -q
 
 # 4. Download .xel from blob storage
 az storage blob list --container-name xevents --account-name <storage> --auth-mode key `

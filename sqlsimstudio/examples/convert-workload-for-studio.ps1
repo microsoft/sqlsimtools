@@ -30,6 +30,11 @@
     file imported unchanged runs every thread exactly once and finishes in
     seconds. Supply this to convert a duration into comparable work.
 
+.PARAMETER WorkingDirectory
+    Resolve relative SQL file references against this directory, for example
+    the sqlsim directory used to run a CLI workload. Defaults to the workload
+    file's directory for compatibility with existing conversions.
+
 .EXAMPLE
     .\convert-workload-for-studio.ps1 -Path .\hyperscale-workload.json
 
@@ -40,13 +45,22 @@
 param(
     [Parameter(Mandatory)][string]$Path,
     [string]$OutputPath,
-    [int]$Iterations
+    [int]$Iterations,
+    [string]$WorkingDirectory
 )
 
 $ErrorActionPreference = 'Stop'
 
 if (-not (Test-Path -LiteralPath $Path)) { throw "Workload file not found: $Path" }
 $source = Get-Item -LiteralPath $Path
+$scriptRoot = if ($WorkingDirectory) {
+    (Get-Item -LiteralPath $WorkingDirectory -ErrorAction Stop).FullName
+} else {
+    $source.DirectoryName
+}
+if (-not (Test-Path -LiteralPath $scriptRoot -PathType Container)) {
+    throw "WorkingDirectory is not a directory: $scriptRoot"
+}
 if (-not $OutputPath) {
     $OutputPath = Join-Path $source.DirectoryName ($source.BaseName + '-studio' + $source.Extension)
 }
@@ -81,11 +95,10 @@ foreach ($group in $groups) {
     } else {
         if (-not $group.file) { throw "$label has neither 'file' nor 'queries'." }
 
-        # Resolve relative to the workload file, which is how sqlsim reads it.
         $scriptPath = if ([System.IO.Path]::IsPathRooted($group.file)) {
             $group.file
         } else {
-            Join-Path $source.DirectoryName $group.file
+            Join-Path $scriptRoot $group.file
         }
         if (-not (Test-Path -LiteralPath $scriptPath)) {
             throw "$label references '$($group.file)', which was not found at $scriptPath"

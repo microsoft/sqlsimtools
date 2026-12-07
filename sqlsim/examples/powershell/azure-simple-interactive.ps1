@@ -19,7 +19,7 @@ if (-not $exe) {
     exit 1
 }
 
-$sqlDir = Join-Path $PSScriptRoot "..\sql"
+$sqlDir = Join-Path $PSScriptRoot "..\..\..\examples\sql"
 
 # Simple query with interactive auth
 # -S = Azure SQL Server name

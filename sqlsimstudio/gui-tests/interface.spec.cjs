@@ -822,11 +822,11 @@ test('clears an error when the user leaves the view that raised it', async ({ pa
 
 test('loads the shipped Replay examples in preflight', async ({ page }) => {
   await openStudio(page);
-  const examples = path.join(__dirname, '..', 'examples');
+  const examples = path.join(__dirname, '..', '..', 'examples', 'replay');
   await page.locator('[data-mode="replay"]').click();
   for (const file of [
-    path.join(examples, 'any-database', 'replay', 'catalog-replay.xml'),
-    path.join(examples, 'adventureworkslt', 'replay', 'portable-replay.xml')
+    path.join(examples, 'catalog-replay.xml'),
+    path.join(examples, 'portable-replay.xml')
   ]) {
     await page.locator('#replay-file-input').setInputFiles(file);
     await expect(page.locator('#replay-file-title')).toHaveText(path.basename(file));

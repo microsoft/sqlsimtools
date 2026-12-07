@@ -216,10 +216,11 @@ jobs:
           test -f "$verify/CONFIGURATION.md"
           test -f "$verify/examples/README.md"
           test -f "$verify/examples/convert-workload-for-studio.ps1"
-          test -f "$verify/examples/any-database/workload/demo-workload.json"
-          test -f "$verify/examples/any-database/sql/light-query.sql"
-          test -f "$verify/examples/any-database/replay/catalog-replay.xml"
-          test -f "$verify/examples/adventureworkslt/replay/portable-replay.xml"
+          test -f "$verify/examples/workload/any-database/demo-workload.json"
+          test -f "$verify/examples/sql/any-database/light-query.sql"
+          test -f "$verify/examples/replay/catalog-replay.xml"
+          test -f "$verify/examples/replay/portable-replay.xml"
+          test -f "$verify/tutorials/README.md"
           test -f "$verify/.github/skills/sqlsimstudio/SKILL.md"
           test -f "$verify/LICENSE"
           test -f "$verify/THIRD-PARTY-NOTICES.md"
@@ -354,13 +355,14 @@ jobs:
             'sqlsimstudio/sqlsimstudio-cleanup.ps1',
             'sqlsimstudio/LICENSE',
             'sqlsimstudio/THIRD-PARTY-NOTICES.md',
-            'sqlsimstudio/examples/README.md',
-            'sqlsimstudio/examples/convert-workload-for-studio.ps1',
-            'sqlsimstudio/examples/any-database/workload/demo-workload.json',
-            'sqlsimstudio/examples/any-database/replay/catalog-replay.xml',
-            'sqlsimstudio/examples/adventureworkslt/README.md',
-            'sqlsimstudio/examples/adventureworkslt/replay/portable-replay.xml',
-            'sqlsimstudio/examples/sql/live-progress-monitor-lt.sql',
+            'examples/README.md',
+            'examples/convert-workload-for-studio.ps1',
+            'tutorials/README.md',
+            'examples/workload/any-database/demo-workload.json',
+            'examples/replay/catalog-replay.xml',
+            'examples/sql/adventureworkslt/README.md',
+            'examples/replay/portable-replay.xml',
+            'examples/sql/live-progress-monitor-lt.sql',
             'sqlsim/x64/sqlsim.exe',
             'sqlsim/examples/results/index-baseline.json',
             'sqlsim/replay/convert-xel.ps1',

@@ -37,11 +37,11 @@ Write-Host "========================================`n" -ForegroundColor Cyan
 # -E = Windows Authentication
 # -C = Trust server certificate
 # -i = Input SQL file to execute
-Invoke-Example 'Test 1: Localhost default (no -S parameter)' @('-d', 'AdventureWorksLT', '-E', '-C', '-i', (Join-Path $PSScriptRoot '..\sql\01-simple-queries.sql'))
+Invoke-Example 'Test 1: Localhost default (no -S parameter)' @('-d', 'AdventureWorksLT', '-E', '-C', '-i', (Join-Path $PSScriptRoot '..\..\..\examples\sql\01-simple-queries.sql'))
 
 # Remaining tests: Explicit -S localhost
-Invoke-Example 'Test 2: Customer queries' @('-S', 'localhost', '-d', 'AdventureWorksLT', '-E', '-C', '-i', (Join-Path $PSScriptRoot '..\sql\02-customer-queries-adventureworkslt.sql'))
-Invoke-Example 'Test 3: Product queries' @('-S', 'localhost', '-d', 'AdventureWorksLT', '-E', '-C', '-i', (Join-Path $PSScriptRoot '..\sql\03-product-queries-adventureworkslt.sql'))
-Invoke-Example 'Test 4: Sales queries' @('-S', 'localhost', '-d', 'AdventureWorksLT', '-E', '-C', '-i', (Join-Path $PSScriptRoot '..\sql\04-sales-queries-adventureworkslt.sql'))
+Invoke-Example 'Test 2: Customer queries' @('-S', 'localhost', '-d', 'AdventureWorksLT', '-E', '-C', '-i', (Join-Path $PSScriptRoot '..\..\..\examples\sql\02-customer-queries-adventureworkslt.sql'))
+Invoke-Example 'Test 3: Product queries' @('-S', 'localhost', '-d', 'AdventureWorksLT', '-E', '-C', '-i', (Join-Path $PSScriptRoot '..\..\..\examples\sql\03-product-queries-adventureworkslt.sql'))
+Invoke-Example 'Test 4: Sales queries' @('-S', 'localhost', '-d', 'AdventureWorksLT', '-E', '-C', '-i', (Join-Path $PSScriptRoot '..\..\..\examples\sql\04-sales-queries-adventureworkslt.sql'))
 
 Complete-Examples 'Basic tests'

@@ -29,7 +29,7 @@ if (-not $exe) {
     exit 1
 }
 
-$sqlDir = Join-Path $PSScriptRoot "..\sql"
+$sqlDir = Join-Path $PSScriptRoot "..\..\..\examples\sql"
 
 Write-Host "Using SQL Authentication:" -ForegroundColor Cyan
 Write-Host "  Server: $ServerName" -ForegroundColor Gray

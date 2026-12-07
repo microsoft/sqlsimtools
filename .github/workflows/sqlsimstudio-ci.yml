@@ -20,12 +20,16 @@ on:
     branches: [main]
     paths:
       - 'sqlsimstudio/**'
+      - 'examples/**'
+      - 'tutorials/**'
       - '.github/skills/sqlsimstudio/**'
       - '.github/workflows/sqlsimstudio-ci.yml'
   push:
     branches: [main]
     paths:
       - 'sqlsimstudio/**'
+      - 'examples/**'
+      - 'tutorials/**'
       - '.github/skills/sqlsimstudio/**'
       - '.github/workflows/sqlsimstudio-ci.yml'
   workflow_dispatch:

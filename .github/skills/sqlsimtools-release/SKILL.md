@@ -51,6 +51,8 @@ consumer project root and must not nest their payload any deeper.
 <tool>/THIRD-PARTY-NOTICES.md
 <tool>/<tool>.md
 <tool>/examples/
+examples/{sql,workload,replay}/
+tutorials/
 ```
 
 Plus the payload: `sqlsim/x64/sqlsim.exe` and `sqlsim/ARM64/sqlsim.exe` on
@@ -72,7 +74,8 @@ sqlsimstudio/sqlsimstudio.md
 sqlsimstudio/sqlsimstudio.html
 sqlsimstudio/CONFIGURATION.md
 sqlsimstudio/sqlsimstudio-cleanup.ps1
-sqlsimstudio/examples/
+examples/...            shared inputs, plus the Studio workload converter
+tutorials/...
 sqlsimstudio/LICENSE
 sqlsimstudio/THIRD-PARTY-NOTICES.md
 ```
@@ -93,6 +96,7 @@ sqlpysim/requirements.txt
 sqlsimstudio.md
 CONFIGURATION.md
 examples/
+tutorials/
 LICENSE
 THIRD-PARTY-NOTICES.md
 ```

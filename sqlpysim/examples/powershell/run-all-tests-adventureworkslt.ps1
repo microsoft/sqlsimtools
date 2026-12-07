@@ -46,13 +46,13 @@ $tests = @(
     "05-aggregation-queries-adventureworkslt.sql",
     "06-complex-joins-adventureworkslt.sql",
     "07-insert-test-adventureworkslt.sql",
-    "08-mixed-workload-adventureworkslt.sql",
+    "08-mixed-workload-light-adventureworkslt.sql",
     "09-reporting-queries-adventureworkslt.sql"
 )
 
 $testNum = 1
 foreach ($test in $tests) {
-    Invoke-Example "Test $testNum`: $test" @('-S', 'localhost', '-d', 'AdventureWorksLT', '-E', '-C', '-i', (Join-Path $PSScriptRoot "..\sql\$test"))
+    Invoke-Example "Test $testNum`: $test" @('-S', 'localhost', '-d', 'AdventureWorksLT', '-E', '-C', '-i', (Join-Path $PSScriptRoot "..\..\..\examples\sql\$test"))
     $testNum++
 }
 

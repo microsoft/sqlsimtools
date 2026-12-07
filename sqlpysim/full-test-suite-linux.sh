@@ -588,7 +588,7 @@ rm -rf "$WORKLOAD_DIR"
 
 section "EXAMPLE FILE TESTS"
 
-EXAMPLE="$SCRIPT_DIR/examples/sql/01-simple-queries.sql"
+EXAMPLE="$SCRIPT_DIR/../examples/sql/01-simple-queries.sql"
 if [ -f "$EXAMPLE" ]; then
   test_cmd "Example: 01-simple-queries.sql" "Execute catalog view queries (works on any database)" 0 "Total Runtime:" -- \
     "${BASE_AUTH[@]}" -i "$EXAMPLE" -q

@@ -49,11 +49,11 @@
 
 .EXAMPLE
     # Run sqlsim and generate report
-    .\execution-report.ps1 -SqlFile examples\sql\01-simple-queries.sql -Threads 4 -Iterations 100
+    .\execution-report.ps1 -SqlFile ..\examples\sql\01-simple-queries.sql -Threads 4 -Iterations 100
 
 .EXAMPLE
     # Report from workload file
-    .\execution-report.ps1 -WorkloadFile examples\workload\workload-test.json
+    .\execution-report.ps1 -WorkloadFile ..\examples\workload\workload-test.json
 
 .EXAMPLE
     # Save to specific location without opening
@@ -148,8 +148,8 @@ if ($JsonFile) {
     Write-Host ""
     Write-Host "Examples:" -ForegroundColor Gray
     Write-Host "  .\execution-report.ps1 -JsonFile results.json" -ForegroundColor Gray
-    Write-Host "  .\execution-report.ps1 -SqlFile examples\sql\01-simple-queries.sql -Threads 4 -Iterations 100" -ForegroundColor Gray
-    Write-Host "  .\execution-report.ps1 -WorkloadFile examples\workload\workload-test.json" -ForegroundColor Gray
+    Write-Host "  .\execution-report.ps1 -SqlFile ..\examples\sql\01-simple-queries.sql -Threads 4 -Iterations 100" -ForegroundColor Gray
+    Write-Host "  .\execution-report.ps1 -WorkloadFile ..\examples\workload\workload-test.json" -ForegroundColor Gray
     Write-Host "  .\execution-report.ps1 -Query `"SELECT * FROM sys.databases`" -Threads 5 -Iterations 10" -ForegroundColor Gray
     exit 1
 }

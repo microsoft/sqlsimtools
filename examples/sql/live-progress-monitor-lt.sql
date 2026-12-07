@@ -2,7 +2,7 @@
 -- Requires AdventureWorksLT at compatibility level 160 or higher
 
 -- AdventureWorksLT is a small sample: its largest table holds 847 rows, and
--- every query in sqlsim\examples\sql completes in under half a second. None of
+-- every query in the original shared examples\sql set completes in under half a second. None of
 -- them keep a connection busy long enough for the live monitor to report
 -- anything but a completed execution. This query manufactures the missing
 -- work so the monitor can be exercised without the full AdventureWorks

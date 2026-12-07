@@ -102,7 +102,7 @@ Run-SqlSim @("-app", "sqlsim_admin", "-d", "tempdb", "-Q",
     "IF OBJECT_ID('dbo.sqlsim_test_proc','P') IS NOT NULL DROP PROCEDURE dbo.sqlsim_test_proc`nGO`nCREATE PROCEDURE dbo.sqlsim_test_proc @id INT, @name NVARCHAR(100) AS BEGIN SELECT @id AS id, @name AS name END", "-q") | Out-Null
 
 Write-Host "  Starting XEvent capture session..." -ForegroundColor Gray
-Run-SqlSim @("-app", "sqlsim_admin", "-i", "replay\setup-test-capture.sql", "-q") | Out-Null
+Run-SqlSim @("-app", "sqlsim_admin", "-i", "..\examples\replay\setup-test-capture.sql", "-q") | Out-Null
 
 # Workload: SQL batches (generates sql_batch_completed)
 Write-Host "  Running SQL batch workload (3 threads, 3 queries)..." -ForegroundColor Gray
@@ -120,7 +120,7 @@ Write-Host "  Waiting for event flush..." -ForegroundColor Gray
 Start-Sleep -Seconds 2
 
 Write-Host "  Stopping XEvent capture..." -ForegroundColor Gray
-Run-SqlSim @("-app", "sqlsim_admin", "-i", "replay\stop-test-capture.sql", "-q") | Out-Null
+Run-SqlSim @("-app", "sqlsim_admin", "-i", "..\examples\replay\stop-test-capture.sql", "-q") | Out-Null
 
 # Verify .xel files exist
 $xelFiles = Get-ChildItem "$XelDir\sqlsim_test_capture*.xel" -ErrorAction SilentlyContinue
@@ -208,7 +208,7 @@ Write-Host "--- Phase 5: Replay fidelity verification ---" -ForegroundColor Yell
 
 # Start replay capture
 Write-Host "  Starting replay capture session..." -ForegroundColor Gray
-Run-SqlSim @("-app", "sqlsim_admin", "-i", "replay\capture-during-replay.sql", "-q") | Out-Null
+Run-SqlSim @("-app", "sqlsim_admin", "-i", "..\examples\replay\capture-during-replay.sql", "-q") | Out-Null
 
 # Replay
 Write-Host "  Replaying trace (captured by XEvent)..." -ForegroundColor Gray
@@ -217,7 +217,7 @@ Run-SqlSim @("-replay", "fast", "-replayfile", $traceXml, "-q") | Out-Null
 # Wait + stop
 Write-Host "  Waiting for event flush..." -ForegroundColor Gray
 Start-Sleep -Seconds 2
-Run-SqlSim @("-app", "sqlsim_admin", "-i", "replay\stop-replay-capture.sql", "-q") | Out-Null
+Run-SqlSim @("-app", "sqlsim_admin", "-i", "..\examples\replay\stop-replay-capture.sql", "-q") | Out-Null
 
 # Compare
 Write-Host "  Comparing traces..." -ForegroundColor Gray

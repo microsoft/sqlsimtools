@@ -92,6 +92,16 @@ fi
 while IFS= read -r -d '' example; do
     add_file "$example" "sqlsim/examples/${example#"$script_dir/examples/"}"
 done < <(find "$script_dir/examples" -type f -print0 | sort -z)
+for directory in examples tutorials; do
+    shared_dir="$script_dir/../$directory"
+    if [[ ! -d "$shared_dir" ]]; then
+        echo "ERROR: Shared directory not found: $shared_dir" >&2
+        exit 1
+    fi
+    while IFS= read -r -d '' shared_file; do
+        add_file "$shared_file" "$directory/${shared_file#"$shared_dir/"}"
+    done < <(find "$shared_dir" -type f -print0 | sort -z)
+done
 while IFS= read -r -d '' replay_file; do
     add_file "$replay_file" "sqlsim/replay/${replay_file#"$script_dir/replay/"}"
 done < <(find "$script_dir/replay" -type f -print0 | sort -z)

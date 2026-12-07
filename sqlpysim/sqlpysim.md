@@ -919,9 +919,11 @@ python sqlpysim.py -S ag-listener -d mydb -E -C -R readonly -M -Q "SELECT COUNT(
 
 ### Example Files
 
-The `examples/` directory mirrors sqlsim's layout. Each folder has its own README.
+Shared SQL and workload inputs live at the project root in
+[`../examples/`](../examples/README.md); PowerShell runners remain in this tool's
+`examples/powershell/`. Start with the [tutorials](../tutorials/README.md).
 
-**SQL Files (`examples/sql/`):**
+**SQL Files (`../examples/sql/`):**
 
 | File | Description |
 |------|-------------|
@@ -932,7 +934,7 @@ The `examples/` directory mirrors sqlsim's layout. Each folder has its own READM
 | `05-aggregation-queries-adventureworkslt.sql` | Aggregation and `GROUP BY` queries; requires AdventureWorksLT |
 | `06-complex-joins-adventureworkslt.sql` | Multi-table joins; requires AdventureWorksLT |
 | `07-insert-test-adventureworkslt.sql` | Temporary-data `INSERT` operations; requires AdventureWorksLT |
-| `08-mixed-workload-adventureworkslt.sql` | Mixed OLTP-style reads; requires AdventureWorksLT |
+| `08-mixed-workload-light-adventureworkslt.sql` | Mixed OLTP-style reads; requires AdventureWorksLT |
 | `09-reporting-queries-adventureworkslt.sql` | Analytical reporting queries; requires AdventureWorksLT |
 | `setup-managed-identity-access.sql` | Grants a managed identity access to Azure SQL Database |
 
@@ -945,7 +947,7 @@ The `examples/` directory mirrors sqlsim's layout. Each folder has its own READM
 | `run-basic-tests-adventureworkslt.ps1` | Runs examples 01-04 on localhost with Windows authentication |
 | `run-basic-tests-verbose-adventureworkslt.ps1` | Runs examples 01-04 with verbose output |
 | `run-all-tests-adventureworkslt.ps1` | Runs examples 01-09 on localhost |
-| `run-load-test-adventureworkslt.ps1` | Runs `08-mixed-workload-adventureworkslt.sql` at 1, 5, 10, 25, and 50 threads |
+| `run-load-test-adventureworkslt.ps1` | Runs `08-mixed-workload-light-adventureworkslt.sql` at 1, 5, 10, 25, and 50 threads |
 | `azure-simple-interactive.ps1` | Azure SQL example with interactive Microsoft Entra authentication |
 | `run-basic-tests-azure-adventureworkslt.ps1` | Runs examples 01-04 on Azure SQL with an access token |
 | `run-all-tests-azure-adventureworkslt.ps1` | Runs examples 01-09 on Azure SQL with an access token |
@@ -954,7 +956,7 @@ The `examples/` directory mirrors sqlsim's layout. Each folder has its own READM
 | `test-managed-identity.ps1` | Managed identity authentication test for an Azure host |
 | `basic-perf-benchmark.ps1` | Performance benchmarking |
 
-**Workload Files (`examples/workload/`):**
+**Workload Files (`../examples/workload/`):**
 
 | File | Description |
 |------|-------------|
@@ -967,7 +969,7 @@ The `examples/github-actions-ci/` guide shows how to use sqlpysim as a workload 
 
 ```powershell
 # Run a simple example
-python sqlpysim.py -S localhost -E -C -i examples/sql/01-simple-queries.sql
+python sqlpysim.py -S localhost -E -C -i ../examples/sql/01-simple-queries.sql
 
 # Run the PowerShell example scripts
 .\examples\powershell\localhost-simple-test.ps1
@@ -1859,16 +1861,16 @@ WORKDIR /app
 RUN pip install --no-cache-dir mssql-python
 
 # Copy sqlpysim
-COPY sqlpysim.py .
-COPY examples/ ./examples/
+COPY sqlpysim/sqlpysim.py .
+COPY examples/ /examples/
 
 ENTRYPOINT ["python", "sqlpysim.py"]
 ```
 
 **Build and run:**
 ```bash
-# Build the image
-docker build -t sqlpysim .
+# Build from the repository root, using the Dockerfile saved in sqlpysim/
+docker build -f sqlpysim/Dockerfile -t sqlpysim .
 
 # Run sqlpysim in container. -i forwards stdin, so -P - and -T - read the
 # secret from the pipe and it never appears in `docker run` arguments.
@@ -1905,7 +1907,7 @@ quick-test:
 
 # Run example files
 test:
-  printf '%s\n' "$$SQL_PASSWORD" | $(SQLPYSIM) -S $(SERVER) -U sa -P - -C -i examples/sql/01-simple-queries.sql
+  printf '%s\n' "$$SQL_PASSWORD" | $(SQLPYSIM) -S $(SERVER) -U sa -P - -C -i ../examples/sql/01-simple-queries.sql
 
 # Load test (100 users, 50 iterations)
 load-test:

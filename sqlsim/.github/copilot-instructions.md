@@ -100,7 +100,7 @@ alone do not prevent lost notifications.
 .\build\x64\Release\sqlsim.exe -S localhost -E -Q "SELECT 1" -json
 
 # Input file
-.\build\x64\Release\sqlsim.exe -S localhost -E -i examples\sql\01-simple-queries.sql
+.\build\x64\Release\sqlsim.exe -S localhost -E -i ..\examples\sql\01-simple-queries.sql
 
 # Quiet mode (suppress results)
 .\build\x64\Release\sqlsim.exe -S localhost -E -Q "SELECT 1" -q
@@ -171,7 +171,7 @@ If Copilot skips this step, stop it immediately and ask: "What does your copilot
    - Source files (src/*.cpp, include/*.h)
    - Tests (smoke-test.ps1, full-test-suite.ps1)
    - Documentation (sqlsim.md, BUILD.md, README.md, SETUP.md)
-   - Examples (examples/sql/*.sql, examples/powershell/*.ps1)
+   - Examples (../examples/sql/*.sql, examples/powershell/*.ps1)
    
    **List all files that will need changes BEFORE proceeding.**
 
@@ -187,7 +187,7 @@ If Copilot skips this step, stop it immediately and ask: "What does your copilot
    - Source code (src/*.cpp, include/*.h)
    - Tests (smoke-test.ps1, full-test-suite.ps1)
    - Documentation (sqlsim.md, BUILD.md, README.md, SETUP.md)
-   - Examples (examples/sql/*.sql, examples/powershell/*.ps1)
+   - Examples (../examples/sql/*.sql, examples/powershell/*.ps1)
    
    **Do NOT wait for user to ask "what about docs?" - include them proactively.**
 

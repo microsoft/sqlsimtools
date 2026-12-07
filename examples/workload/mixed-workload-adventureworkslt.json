@@ -1,7 +1,7 @@
 {
     // Mixed read workload for AdventureWorksLT - converted from 08-mixed-workload-adventureworkslt.sql
     // Each query has varied threads/iterations to simulate realistic mixed concurrency
-    // Use with: sqlsim -S localhost -E -d AdventureWorksLT -workload examples\workload\mixed-workload-adventureworkslt.json
+    // From sqlsim/: sqlsim -S localhost -E -d AdventureWorksLT -workload ..\examples\workload\mixed-workload-adventureworkslt.json
     "workloads": [
         {
             // Q1: Full customer scan with string computation - heavy OLTP

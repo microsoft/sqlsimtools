@@ -1,6 +1,6 @@
 # PowerShell Example Scripts
 
-Scripts that run the [SQL examples](../sql/README.md) with common
+Scripts that run the [SQL examples](../../../examples/sql/README.md) with common
 authentication and load patterns. They run `..\..\sqlpysim.py` with the
 `python` on your `PATH`, so activate the environment where you installed the
 requirements first. They locate the SQL files from their own folder, so you can
@@ -18,7 +18,7 @@ before running against anything other than `localhost`.
 | `run-basic-tests-adventureworkslt.ps1` | Runs SQL examples 01-04 with Windows authentication | AdventureWorksLT |
 | `run-basic-tests-verbose-adventureworkslt.ps1` | The same with `-v` output | AdventureWorksLT |
 | `run-all-tests-adventureworkslt.ps1` | Runs SQL examples 01-09 | AdventureWorksLT |
-| `run-load-test-adventureworkslt.ps1` | Runs `08-mixed-workload-adventureworkslt.sql` at 1, 5, 10, 25, and 50 threads | AdventureWorksLT |
+| `run-load-test-adventureworkslt.ps1` | Runs `08-mixed-workload-light-adventureworkslt.sql` at 1, 5, 10, 25, and 50 threads | AdventureWorksLT |
 
 ## Azure SQL
 

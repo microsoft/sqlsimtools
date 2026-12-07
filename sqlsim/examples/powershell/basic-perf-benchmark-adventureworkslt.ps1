@@ -127,17 +127,17 @@ function Invoke-Sqlsim {
 # Workload definitions
 $workloads = @{
     "Simple" = @{
-        File = (Join-Path $PSScriptRoot "..\sql\01-simple-queries.sql")
+        File = (Join-Path $PSScriptRoot "..\..\..\examples\sql\01-simple-queries.sql")
         Description = "Simple SELECT queries (low resource usage)"
         Iterations = 100
     }
     "Mixed" = @{
-        File = (Join-Path $PSScriptRoot "..\sql\08-mixed-workload-adventureworkslt.sql")
+        File = (Join-Path $PSScriptRoot "..\..\..\examples\sql\08-mixed-workload-adventureworkslt.sql")
         Description = "Mixed OLTP workload (realistic simulation)"
         Iterations = 50
     }
     "Complex" = @{
-        File = (Join-Path $PSScriptRoot "..\sql\09-reporting-queries-adventureworkslt.sql")
+        File = (Join-Path $PSScriptRoot "..\..\..\examples\sql\09-reporting-queries-adventureworkslt.sql")
         Description = "Complex reporting queries (high resource usage)"
         Iterations = 20
     }

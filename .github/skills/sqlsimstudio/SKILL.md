@@ -44,11 +44,12 @@ sqlsimstudio/sqlsimstudio.md
 sqlsimstudio/sqlsimstudio.html
 sqlsimstudio/CONFIGURATION.md
 sqlsimstudio/sqlsimstudio-cleanup.ps1
-sqlsimstudio/examples/README.md
-sqlsimstudio/examples/any-database/
-sqlsimstudio/examples/adventureworkslt/
-sqlsimstudio/examples/sql/
-sqlsimstudio/examples/convert-workload-for-studio.ps1
+examples/README.md
+examples/sql/
+examples/workload/
+examples/replay/
+examples/convert-workload-for-studio.ps1
+tutorials/README.md
 sqlsim/x64/sqlsim.exe
 sqlsim/examples/results/index-baseline.json
 sqlsim/examples/reports/
@@ -59,13 +60,14 @@ sqlpysim/requirements.txt
 ```
 
 Studio runs `sqlsim/x64/sqlsim.exe` and `sqlpysim/sqlpysim.py` from the
-sqlsimtools folder. `sqlsimstudio/examples/any-database/` holds query, workload,
-and Replay samples that run against any database;
-`sqlsimstudio/examples/adventureworkslt/` holds light, medium, and heavy tiers
-and a Replay capture for AdventureWorksLT. For Compare without a database,
+sqlsimtools folder. Shared `examples/sql/any-database/` and
+`examples/workload/any-database/` hold catalog inputs; the corresponding
+`adventureworkslt/` subfolders hold light, medium, and heavy sample-data tiers.
+Portable captures are in `examples/replay/`. For Compare without a database,
 import `sqlsim/examples/results/index-baseline.json` and `index-candidate.json`.
-Use `sqlsimstudio/examples/convert-workload-for-studio.ps1` before
-**Import JSON** when a sqlsim workload references SQL files with `file`.
+Use `examples/convert-workload-for-studio.ps1` before **Import JSON** when a
+sqlsim workload references SQL files with `file`; set `-WorkingDirectory` to the
+CLI working directory when its relative paths are not workload-relative.
 
 Launch from the extracted sqlsimtools folder:
 

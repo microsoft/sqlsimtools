@@ -9,7 +9,7 @@ against SQL Server and Azure SQL Database. Studio's automated suites
 deliberately target `tempdb` with catalog queries so they run anywhere; this
 checklist deliberately uses realistic schema and volume instead. The tiered
 inputs it references live in
-[`examples/adventureworkslt`](examples/adventureworkslt).
+[`../examples/sql/adventureworkslt`](../examples/sql/adventureworkslt/README.md).
 
 ## Test Record
 
@@ -201,7 +201,7 @@ section.
 Configure sqlsim, the authentication for this pass, your server,
 `AdventureWorksLT`, one connection, one iteration, no statistics, and **Final
 results only**. Run the contents of
-[`examples/adventureworkslt/sql/medium-query.sql`](examples/adventureworkslt/sql/medium-query.sql)
+[`examples/adventureworkslt/sql/medium-query.sql`](../examples/sql/adventureworkslt/medium-query.sql)
 twice without changing any setting.
 
 That file does one to three seconds of real server work per execution, which is
@@ -277,7 +277,7 @@ themselves must match.
 
 For Live progress, set four connections, three iterations, and Studio server
 statistics **Runtime messages**, then run the contents of
-[`examples/adventureworkslt/sql/medium-query.sql`](examples/adventureworkslt/sql/medium-query.sql).
+[`examples/adventureworkslt/sql/medium-query.sql`](../examples/sql/adventureworkslt/medium-query.sql).
 
 That file does real server work for one to three seconds per execution, so a
 single execution spans several one-second progress ticks. A sleeping query such
@@ -296,7 +296,7 @@ row whose values update during the run.
 Then configure Final results only, raise the **Query timeout** above its 30
 second default, set eight connections and two iterations, and start the
 contents of
-[`examples/adventureworkslt/sql/heavy-query.sql`](examples/adventureworkslt/sql/heavy-query.sql).
+[`examples/adventureworkslt/sql/heavy-query.sql`](../examples/sql/adventureworkslt/heavy-query.sql).
 
 Click **Stop run** while active. The terminal state must be **Run stopped**, not
 **Run failed**.
@@ -332,18 +332,18 @@ must appear with real values there too.
 ## 8. SQL File Mode
 
 Uses the tiered scripts in
-[`examples/adventureworkslt/sql`](examples/adventureworkslt/sql). They run real
+[`../examples/sql/adventureworkslt`](../examples/sql/adventureworkslt/). They run real
 work against the sample schema, so this section proves Studio executes a
 script rather than only that it can count `GO` separators.
 
 1. Select **SQL file** mode and choose
-   [`light-script.sql`](examples/adventureworkslt/sql/light-script.sql).
+   [`light-script.sql`](../examples/sql/adventureworkslt/light-script.sql).
 2. Before running, confirm Studio reports **4 batches** and that Total
    executions tracks connections x iterations x batches.
 3. Set one connection, one iteration, **Final results only**, and run. Verify
    Results reports 4 batches with no errors.
 4. Now choose
-   [`medium-script.sql`](examples/adventureworkslt/sql/medium-script.sql),
+   [`medium-script.sql`](../examples/sql/adventureworkslt/medium-script.sql),
    confirm Studio reports **3 batches**, set **4 connections** and **5
    iterations**, and run. Verify 60 batches complete with no errors.
 
@@ -364,8 +364,8 @@ a definition. They are different code paths, so both are tested.
 
 ### Built by hand
 
-1. Add [`light-script.sql`](examples/adventureworkslt/sql/light-script.sql) and
-   [`medium-script.sql`](examples/adventureworkslt/sql/medium-script.sql) as two
+1. Add [`light-script.sql`](../examples/sql/adventureworkslt/light-script.sql) and
+   [`medium-script.sql`](../examples/sql/adventureworkslt/medium-script.sql) as two
    groups.
 2. Set the first to two connections / one iteration.
 3. Set the second to one connection / two iterations / 1 ms think time.
@@ -376,10 +376,10 @@ a definition. They are different code paths, so both are tested.
 ### Imported
 
 7. Choose **Import JSON** and select
-   [`light-workload.json`](examples/adventureworkslt/workload/light-workload.json).
+   [`light-workload.json`](../examples/workload/adventureworkslt/light-workload.json).
    Verify Studio reports **3 groups imported**, shows **7 total connections**,
    and runs successfully.
-8. Import `..\sqlsim\examples\workload\workload-test.json`, which is written
+8. Import `..\examples\workload\workload-test.json`, which is written
    for the sqlsim command line rather than Studio. Verify Studio says it
    **skipped 1 file-based group** and imports only the group with inline
    queries.
@@ -428,7 +428,7 @@ The source-only comparison fixture contains read-only catalog queries and
 records no database name, so it runs in the database selected in Studio and
 does not issue `USE`. It is test data and is not embedded in the packaged
 application. For an AdventureWorksLT-specific pass, use
-[`examples/adventureworkslt/replay/portable-replay.xml`](examples/adventureworkslt/replay/portable-replay.xml);
+[`examples/adventureworkslt/replay/portable-replay.xml`](../examples/replay/portable-replay.xml);
 preflight should report nine events across three captured SPIDs. That file contains
 genuine captured duration, CPU, read, write, row-count, and outcome fields, so
 its comparison must show original values and deltas rather than **Not

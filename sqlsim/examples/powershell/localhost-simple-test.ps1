@@ -19,7 +19,7 @@ if (-not $exe) {
     exit 1
 }
 
-$sqlDir = Join-Path $PSScriptRoot "..\sql"
+$sqlDir = Join-Path $PSScriptRoot "..\..\..\examples\sql"
 
 Write-Host "`n========================================" -ForegroundColor Cyan
 Write-Host "LOCALHOST DEFAULT BEHAVIOR EXAMPLES" -ForegroundColor Cyan

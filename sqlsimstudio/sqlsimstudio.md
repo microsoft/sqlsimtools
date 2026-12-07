@@ -539,8 +539,8 @@ files: convert the capture with sqlsim's `replay\convert-xel.ps1` first. The
 resulting `.xml` file must be 100 MB or smaller.
 
 To try Replay without capturing anything, load
-`examples/any-database/replay/catalog-replay.xml`, which runs against any
-database, or `examples/adventureworkslt/replay/portable-replay.xml` against
+`examples/replay/catalog-replay.xml`, which runs against any
+database, or `examples/replay/portable-replay.xml` against
 AdventureWorksLT. Both are genuine captures of three concurrent sessions.
 
 | Mode | Behavior | Connections |

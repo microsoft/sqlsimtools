@@ -502,7 +502,7 @@ Statements to update for 1.1.0:
 | `sqlsim/sqlsim.md` | Lists supported versions from SQL Server 2005 through 2025 | Replace the list with the policy statement. This manual ships in release archives. |
 | `DRIVER-COMPATIBILITY.md` | The release matrix names SQL Server 2022 | Name SQL Server 2025. |
 | `.github/copilot-instructions.md` | All tools target SQL Server 2019, 2022, and 2025 | Use the policy statement. |
-| `sqlsimstudio/examples/adventureworkslt/README.md` | Requires SQL Server 2019 or later | Name SQL Server 2025 as validated; earlier versions are expected to work. |
+| `examples/sql/adventureworkslt/README.md` | Requires SQL Server 2019 or later | Name SQL Server 2025 as validated; earlier versions are expected to work. |
 | `sqlpysim/sqlpysim.md`, `sqlpysim/examples/github-actions-ci/README.md` | Container examples use `mssql/server:2022-latest` | Use `mssql/server:2025-latest`. |
 
 ## On-demand live validation
@@ -1137,28 +1137,39 @@ against AdventureWorksLT.
 
 ## Shared examples
 
-- [ ] Establish a canonical top-level `examples/` location for reusable inputs:
+- [x] Establish a canonical top-level `examples/` location for reusable inputs:
   - `examples/sql/`: SQL scripts.
   - `examples/workload/`: JSON workload definitions.
   - `examples/replay/`: replay captures and related input files.
-- [ ] Keep PowerShell examples for invoking each engine in its respective
+- [x] Keep PowerShell examples for invoking each engine in its respective
   folder: [sqlsim/examples/powershell/](sqlsim/examples/powershell/) and
   [sqlpysim/examples/powershell/](sqlpysim/examples/powershell/).
   These runners should reference the shared inputs rather than duplicate them.
-- [ ] Update affected documentation, scripts, workload-relative paths, tests,
+- [x] Update affected documentation, scripts, workload-relative paths, tests,
   and release packaging when relocating inputs. Keep each released tool
   self-contained with the applicable examples, and identify engine-specific
   inputs such as native-only replay examples.
 
+Implemented in the [shared catalog](examples/README.md). Local offline
+validation passed: both native architecture builds, five shared-input/converter
+tests, Windows overlay tests (14), Linux overlay tests (5), and Replay browser
+preflight (1). A locally assembled and extracted Windows bundle passed package
+layout validation, Studio startup, and all 90 offline Studio checks (eight
+live-only skips). This is not a stamped 1.1.0 RC or a new live SQL validation.
+
 ## Tutorials
 
-- [ ] Create step-by-step tutorials for sqlsim, sqlpysim, and Studio, covering
+- [x] Create step-by-step tutorials for sqlsim, sqlpysim, and Studio, covering
   setup, authentication, running a first workload, and interpreting results.
-- [ ] Link to the shared SQL, JSON workload, and replay examples rather than
+- [x] Link to the shared SQL, JSON workload, and replay examples rather than
   maintain separate tutorial copies; link to tool-specific PowerShell runners
   where applicable.
 - [ ] Verify tutorial steps against the final 1.1.0 candidate and link them
   from the relevant getting-started documentation.
+
+The [tutorial index](tutorials/README.md) is linked from getting-started
+documentation. All 13 PowerShell blocks passed offline syntax checks; live
+walkthroughs against the final stamped candidate remain pending.
 
 ## Futures
 

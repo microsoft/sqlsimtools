@@ -17,7 +17,7 @@ if (-not $exe) {
     exit 1
 }
 
-$sqlDir = Join-Path $PSScriptRoot "..\sql"
+$sqlDir = Join-Path $PSScriptRoot "..\..\..\examples\sql"
 
 # First test: Demonstrate localhost default behavior (no -S required)
 Write-Host "Test 1: Localhost default (no -S parameter)" -ForegroundColor Cyan

@@ -26,10 +26,10 @@ Run from the `sqlsim` folder:
 .\examples\reports\comparison-report.ps1 -BaselineFile examples\results\index-baseline.json -CandidateFile examples\results\index-candidate.json
 
 # Run a workload and chart its query statistics
-.\examples\reports\querystats-chart.ps1 -SqlFile examples\sql\01-simple-queries.sql -Threads 2 -Iterations 3
+.\examples\reports\querystats-chart.ps1 -SqlFile ..\examples\sql\01-simple-queries.sql -Threads 2 -Iterations 3
 
 # Live dashboard while a workload runs
-.\examples\reports\live-querystats-dashboard.ps1 -SqlFile examples\sql\08-mixed-workload-adventureworkslt.sql -DatabaseName AdventureWorksLT -Threads 8 -Iterations 200
+.\examples\reports\live-querystats-dashboard.ps1 -SqlFile ..\examples\sql\08-mixed-workload-adventureworkslt.sql -DatabaseName AdventureWorksLT -Threads 8 -Iterations 200
 ```
 
 When a script runs sqlsim for you, it connects with Windows authentication to

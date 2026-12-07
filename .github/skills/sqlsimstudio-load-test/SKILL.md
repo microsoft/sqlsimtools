@@ -20,10 +20,12 @@ the `sqlsimstudio-manual-test` skill instead.
 
 Read before starting:
 
-- [`sqlsimstudio/examples/adventureworkslt/README.md`](../../../sqlsimstudio/examples/adventureworkslt/README.md):
+- [`examples/sql/adventureworkslt/README.md`](../../../examples/sql/adventureworkslt/README.md):
   tiers, files, load values, and measured durations.
 - The asset files themselves under
-  [`sqlsimstudio/examples/adventureworkslt/`](../../../sqlsimstudio/examples/adventureworkslt/).
+  [`examples/sql/adventureworkslt/`](../../../examples/sql/adventureworkslt/),
+  [`examples/workload/adventureworkslt/`](../../../examples/workload/adventureworkslt/),
+  and [`examples/replay/`](../../../examples/replay/).
 
 The README tables are authoritative for `-n` and `-r`. If an asset file's header
 disagrees with the README, stop and report the drift rather than guessing.
@@ -117,7 +119,7 @@ Configure tab:
 
 1. Server `localhost`, Database `AdventureWorksLT`, Windows integrated.
 2. Workload type **Query**. Paste the contents of
-   `sqlsimstudio/examples/adventureworkslt/sql/medium-query.sql`.
+   `examples/sql/adventureworkslt/medium-query.sql`.
 3. Connections (-n) **4**, Iterations per connection (-r) **3**.
 4. Client telemetry **Live progress**.
 5. Studio server statistics **Runtime messages**.

@@ -359,6 +359,8 @@ try {
         Add-OverlayFile -Plan $plan -Source $htmlPath -RelativePath 'sqlsim/sqlsim.html'
     }
     Add-OverlayDirectory -Plan $plan -Source $examplesPath -RelativePath 'sqlsim/examples'
+    Add-OverlayDirectory -Plan $plan -Source (Join-Path $repositoryRoot 'examples') -RelativePath 'examples'
+    Add-OverlayDirectory -Plan $plan -Source (Join-Path $repositoryRoot 'tutorials') -RelativePath 'tutorials'
     # Replay XML must be created from XEvent files with these documented tools.
     Add-OverlayDirectory -Plan $plan -Source (Join-Path $scriptDir 'replay') -RelativePath 'sqlsim/replay'
 

@@ -59,9 +59,9 @@ Paste the file contents into the query box. Set **Connections (`-n`)** and
 
 | Tier | File | `-n` | `-r` |
 | --- | --- | --- | --- |
-| Light | [`sql/light-query.sql`](sql/light-query.sql) | 4 | 50 |
-| Medium | [`sql/medium-query.sql`](sql/medium-query.sql) | 4 | 3 |
-| Heavy | [`sql/heavy-query.sql`](sql/heavy-query.sql) | 8 | 2 |
+| Light | [`sql/light-query.sql`](light-query.sql) | 4 | 50 |
+| Medium | [`sql/medium-query.sql`](medium-query.sql) | 4 | 3 |
+| Heavy | [`sql/heavy-query.sql`](heavy-query.sql) | 8 | 2 |
 
 ## SQL file mode
 
@@ -70,9 +70,9 @@ run; the expected value is in the table.
 
 | Tier | File | `-n` | `-r` | Batches |
 | --- | --- | --- | --- | --- |
-| Light | [`sql/light-script.sql`](sql/light-script.sql) | 4 | 25 | 4 |
-| Medium | [`sql/medium-script.sql`](sql/medium-script.sql) | 4 | 5 | 3 |
-| Heavy | [`sql/heavy-script.sql`](sql/heavy-script.sql) | 8 | 2 | 3 |
+| Light | [`sql/light-script.sql`](light-script.sql) | 4 | 25 | 4 |
+| Medium | [`sql/medium-script.sql`](medium-script.sql) | 4 | 5 | 3 |
+| Heavy | [`sql/heavy-script.sql`](heavy-script.sql) | 8 | 2 | 3 |
 
 ## Workload mode
 
@@ -81,9 +81,9 @@ Use **Import JSON**. Connections and iterations come from the file, so the
 
 | Tier | File | Groups | Connections | Batches |
 | --- | --- | --- | --- | --- |
-| Light | [`workload/light-workload.json`](workload/light-workload.json) | 3 | 7 | 450 |
-| Medium | [`workload/medium-workload.json`](workload/medium-workload.json) | 4 | 14 | 1,150 |
-| Heavy | [`workload/heavy-workload.json`](workload/heavy-workload.json) | 6 | 46 | 16,650 |
+| Light | [`workload/light-workload.json`](../../workload/adventureworkslt/light-workload.json) | 3 | 7 | 450 |
+| Medium | [`workload/medium-workload.json`](../../workload/adventureworkslt/medium-workload.json) | 4 | 14 | 1,150 |
+| Heavy | [`workload/heavy-workload.json`](../../workload/adventureworkslt/heavy-workload.json) | 6 | 46 | 16,650 |
 
 Every group uses inline `queries`. Studio cannot read scripts referenced by a
 `file` property and silently skips any group that has one, so a definition
@@ -94,7 +94,7 @@ of these files set `duration_seconds`, which sqlsim honors but Studio ignores.
 
 | Tier | File | Sessions | Events |
 | --- | --- | --- | --- |
-| Any | [`replay/portable-replay.xml`](replay/portable-replay.xml) | 3 | 9 |
+| Any | [`replay/portable-replay.xml`](../../replay/portable-replay.xml) | 3 | 9 |
 
 Fast mode is faithful per session and replays all 9 events. Stress mode flattens
 them into one pool, so N connections replay N x 9.

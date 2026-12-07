@@ -189,14 +189,24 @@ $oldRootPaths = @(
     'sqlsim.py',
     'requirements.txt',
     'x64',
-    'ARM64',
-    'examples'
+    'ARM64'
 )
 foreach ($oldRootPath in $oldRootPaths) {
     if (Test-Path -LiteralPath (Join-Path $resolvedRoot $oldRootPath)) {
         $errors.Add("Old flat package path must not exist: $oldRootPath")
     }
 }
+
+@(
+    'examples/README.md',
+    'examples/sql/01-simple-queries.sql',
+    'examples/workload/workload-basic.json',
+    'examples/replay/catalog-replay.xml',
+    'tutorials/README.md',
+    'tutorials/sqlsim.md',
+    'tutorials/sqlpysim.md',
+    'tutorials/sqlsimstudio.md'
+) | ForEach-Object { Test-RequiredPath $_ }
 
 if ($Tool -contains 'sqlsim') {
     @(

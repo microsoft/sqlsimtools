@@ -23,12 +23,12 @@ python $script -S $server -d master -A -Q "SELECT @@VERSION"
 Write-Host "`n----------------------------------------`n" -ForegroundColor Cyan
 
 Write-Host "Example 2: Run catalog view queries (works on any database)" -ForegroundColor Yellow
-Write-Host "Command: python sqlpysim.py -S $server -d master -A -i ..\sql\01-simple-queries.sql`n" -ForegroundColor Gray
+Write-Host "Command: python sqlpysim.py -S $server -d master -A -i ..\..\..\examples\sql\01-simple-queries.sql`n" -ForegroundColor Gray
 # -S = Azure SQL Server name
 # -d master = Database name
 # -A = Microsoft Entra Interactive authentication (browser-based)
 # -i = Input SQL file to execute
-python $script -S $server -d master -A -i (Join-Path $PSScriptRoot "..\sql\01-simple-queries.sql")
+python $script -S $server -d master -A -i (Join-Path $PSScriptRoot "..\..\..\examples\sql\01-simple-queries.sql")
 
 Write-Host "`n========================================" -ForegroundColor Cyan
 Write-Host "Interactive auth examples completed!" -ForegroundColor Green

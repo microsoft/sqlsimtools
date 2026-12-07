@@ -10,17 +10,23 @@ on:
     branches: [main]
     paths:
       - 'sqlsim/**'
+      - 'examples/**'
+      - 'tutorials/**'
       - 'sqlpysim/publish.ps1'
       - 'release/**'
       - 'scripts/install-local.ps1'
+      - 'scripts/tests/shared-examples.Tests.ps1'
       - '.github/workflows/sqlsim-ci.yml'
   push:
     branches: [main]
     paths:
       - 'sqlsim/**'
+      - 'examples/**'
+      - 'tutorials/**'
       - 'sqlpysim/publish.ps1'
       - 'release/**'
       - 'scripts/install-local.ps1'
+      - 'scripts/tests/shared-examples.Tests.ps1'
       - '.github/workflows/sqlsim-ci.yml'
   workflow_dispatch:
 
@@ -96,6 +102,12 @@ jobs:
         # changed project files are never replaced without -Force, a project's
         # own files are never deleted, and the result passes offline validation.
         run: ..\release\test-overlay-install.ps1 -Architecture x64
+
+      - name: Test shared example conversion
+        run: |
+          Install-Module Pester -MinimumVersion 5.0 -Force -Scope CurrentUser
+          $result = Invoke-Pester -Path ..\scripts\tests\shared-examples.Tests.ps1 -PassThru
+          if ($result.FailedCount -gt 0 -or $result.PassedCount -eq 0) { exit 1 }
 
       - name: Upload build artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

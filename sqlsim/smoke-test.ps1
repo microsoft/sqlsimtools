@@ -950,7 +950,7 @@ Write-Host ""
 # Test 35: Basic workload file
 # ============================================================
 Write-Host "Test 35: Basic workload file" -ForegroundColor White
-$output = & $runSqlsim @("-S", $Server, "-d", $Database) @authArgs @("-workload", "examples\workload\workload-test.json", "-q") 2>&1 | Out-String
+$output = & $runSqlsim @("-S", $Server, "-d", $Database) @authArgs @("-workload", "..\examples\workload\workload-test.json", "-q") 2>&1 | Out-String
 $exitCode = $LASTEXITCODE
 if ($exitCode -eq 0 -and $output -match "Workload groups: 2" -and $output -match "Total Runtime:") {
     Write-Host "  `u{2713} PASSED" -ForegroundColor Green
@@ -969,7 +969,7 @@ Write-Host ""
 # Test 36: Workload with querystats
 # ============================================================
 Write-Host "Test 36: Workload with querystats" -ForegroundColor White
-$output = & $runSqlsim @("-S", $Server, "-d", $Database) @authArgs @("-workload", "examples\workload\workload-test.json", "-q", "-querystats") 2>&1 | Out-String
+$output = & $runSqlsim @("-S", $Server, "-d", $Database) @authArgs @("-workload", "..\examples\workload\workload-test.json", "-q", "-querystats") 2>&1 | Out-String
 $exitCode = $LASTEXITCODE
 if ($exitCode -eq 0 -and $output -match "Query Stats" -and $output -match "Totals:" -and $output -match "Executions:") {
     Write-Host "  `u{2713} PASSED" -ForegroundColor Green

@@ -399,7 +399,7 @@ test_cmd "No Arguments" "Run without arguments shows usage" 1 "Usage:" --
 section "FILE PARSING TESTS"
 
 test_cmd "Query and File Conflict" "Reject -Q and -i together" 1 "Cannot use -Q with -i" -- \
-  "${BASE[@]}" "${AUTH[@]}" -Q "SELECT 1" -i "examples/sql/01-simple-queries.sql" -q
+  "${BASE[@]}" "${AUTH[@]}" -Q "SELECT 1" -i "../examples/sql/01-simple-queries.sql" -q
 
 : > "$TEST_DIR/test_empty_input.sql"
 test_cmd "Empty Input File" "Reject empty input file with no batches" 1 "No batches found in input file" -- \
@@ -1091,12 +1091,12 @@ test_cmd "Script Example: json-output-examples Pattern 2" "Verify JSON with GO b
   -S "$SERVER" "${AUTH[@]}" -Q "$(printf 'SELECT 1\nGO\nSELECT 2\nGO\nSELECT 3')" -json -q
 test_cmd "Script Example: json-output-examples Pattern 4" "Verify JSON connection test only (json-output-examples.ps1)" 0 '"connection_test_only": true' -- \
   -S "$SERVER" "${AUTH[@]}" -json
-test_cmd "SQL Example: 01-simple-queries.sql" "Verify catalog view queries work (examples/sql/01-simple-queries.sql)" 0 "Total Runtime:" -- \
-  "${BASE[@]}" "${AUTH[@]}" -i "$SCRIPT_DIR/examples/sql/01-simple-queries.sql" -q
+test_cmd "SQL Example: 01-simple-queries.sql" "Verify catalog view queries work (../examples/sql/01-simple-queries.sql)" 0 "Total Runtime:" -- \
+  "${BASE[@]}" "${AUTH[@]}" -i "$SCRIPT_DIR/../examples/sql/01-simple-queries.sql" -q
 
 section "WORKLOAD FILE TESTS"
 
-WORKLOAD="$SCRIPT_DIR/examples/workload/workload-test.json"
+WORKLOAD="$SCRIPT_DIR/../examples/workload/workload-test.json"
 
 test_cmd "Workload: Basic Execution" "Execute workload file with multiple groups" 0 "Workload groups: 2" -- \
   "${BASE[@]}" "${AUTH[@]}" -workload "$WORKLOAD" -q
@@ -1136,7 +1136,7 @@ test_cmd "Workload: JSON Querystats" "Workload with -json -querystats includes q
 test_cmd "Workload Conflict: -Q with -workload" "Reject -Q when -workload is specified" 1 "Cannot use -workload with -Q or -i" -- \
   "${BASE[@]}" "${AUTH[@]}" -workload "$WORKLOAD" -Q "SELECT 1"
 test_cmd "Workload Conflict: -i with -workload" "Reject -i when -workload is specified" 1 "Cannot use -workload with -Q or -i" -- \
-  "${BASE[@]}" "${AUTH[@]}" -workload "$WORKLOAD" -i "$SCRIPT_DIR/examples/sql/01-simple-queries.sql"
+  "${BASE[@]}" "${AUTH[@]}" -workload "$WORKLOAD" -i "$SCRIPT_DIR/../examples/sql/01-simple-queries.sql"
 test_cmd "Workload Conflict: -replay with -workload" "Reject -replay when -workload is specified" 1 "Cannot use.*(workload|replay)" -- \
   "${BASE[@]}" "${AUTH[@]}" -workload "$WORKLOAD" -replay fast -replayfile "$SCRIPT_DIR/testing/clean-replay.xml"
 test_cmd "Workload: Missing File" "Reject workload with nonexistent file" 1 "Cannot open workload file" -- \

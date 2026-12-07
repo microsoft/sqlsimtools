@@ -346,6 +346,8 @@ try {
         Add-OverlayFile -Plan $plan -Source $setupPath -RelativePath 'sqlpysim/setup.py'
     }
     Add-OverlayDirectory -Plan $plan -Source $examplesPath -RelativePath 'sqlpysim/examples'
+    Add-OverlayDirectory -Plan $plan -Source (Join-Path $projectRoot '..\examples') -RelativePath 'examples'
+    Add-OverlayDirectory -Plan $plan -Source (Join-Path $projectRoot '..\tutorials') -RelativePath 'tutorials'
     # AGENTS.md scopes agent guidance to the installed tool directory.
     Add-OverlayFile -Plan $plan -Source $agentsPath -RelativePath 'sqlpysim/AGENTS.md'
     # Picked up by the VS Code Copilot skill system.
