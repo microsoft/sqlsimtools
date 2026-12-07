@@ -248,8 +248,12 @@ test_cmd "Help Display" "Verify help text is shown" 0 "usage:" -- -h
 test_cmd "Version Display" "Show version information" 0 "sqlpysim" -- --version
 test_cmd "No Arguments" "Run without arguments shows error" 1 "" --
 test_cmd "Simple Query" "Execute simple query" 0 "Total Runtime:" -- "${BASE_AUTH[@]}" -Q "SELECT 1" -q
-# The PowerShell suite hardcodes -E here, which forces Kerberos on Linux.
-test_cmd "Default Localhost" "Connect without explicit -S" 0 "Total Runtime:" -- "${BASE_AUTH[@]}" -Q "SELECT 1" -q
+if { [ "$SERVER" = "localhost" ] || [ "$SERVER" = "127.0.0.1" ]; } && [ -z "$USERNAME" ] && [ -z "$TOKEN" ]; then
+  test_cmd "Default Localhost" "Connect without explicit -S" 0 "Total Runtime:" -- -d "$DATABASE" -E -C -Q "SELECT 1" -q
+else
+  echo "${YELLOW}TEST: Default Localhost${RESET}"
+  _skip "requires the local default instance with integrated authentication"
+fi
 test_cmd "Verbose Output" "Verify verbose mode shows phases" 0 "\[PHASE" -- "${BASE_AUTH[@]}" -Q "SELECT 1" -v -q
 test_cmd "Batch Terminology" "Output uses 'batches' not 'queries'" 0 "Batches in workload" -- "${BASE_AUTH[@]}" -Q "SELECT 1" -q
 test_cmd "Multiple Iterations" "Run 5 iterations with 2 threads" 0 "Total Runtime:" -- "${BASE_AUTH[@]}" -Q "SELECT 1" -n 2 -r 5 -q
@@ -284,12 +288,12 @@ _skip "Windows Authentication requires a domain-joined Kerberos host"
 
 section "CONNECTION STRING TESTS"
 
-if [ -n "$USERNAME" ] && [ -z "$TOKEN" ]; then
+if [ -z "$USERNAME" ] && [ -z "$TOKEN" ]; then
   test_cmd "Connection String Mode" "Execute using -c connection string" 0 "Total Runtime:" -- \
-    -c "Server=$SERVER;Database=$DATABASE;UID=$USERNAME;PWD=$PASSWORD;TrustServerCertificate=yes" -Q "SELECT 1" -q
+    -c "Server=$SERVER;Database=$DATABASE;Trusted_Connection=yes;TrustServerCertificate=yes" -Q "SELECT 1" -q
 else
   echo "${YELLOW}TEST: Connection String Mode${RESET}"
-  _skip "Not applicable for token/Entra auth"
+  _skip "raw connection strings have no stdin-secret transport; requires integrated authentication"
 fi
 
 test_cmd "Connection String And Components Are Mutually Exclusive" \

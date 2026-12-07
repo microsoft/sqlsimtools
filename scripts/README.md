@@ -119,6 +119,10 @@ Python smoke tests use the configured server/database/authentication for explici
 target and certificate-option checks. The raw `-c` live check runs only with
 integrated authentication: raw connection strings have no stdin-secret transport,
 so SQL/token modes explicitly skip it rather than put credentials in argv.
+The Python full suite likewise confines default-localhost probes to an actual
+local integrated-auth target; configured remote runs never probe a runner-local
+SQL instance. Windows-auth and raw integrated connection-string checks use the
+configured server and database rather than hardcoded local defaults.
 
 The [registered preview workflow](../.github/workflows/studio-private-preview.yml)
 has an engine-only mode. It uses actual `windows-11-arm` hardware, VS 2026,

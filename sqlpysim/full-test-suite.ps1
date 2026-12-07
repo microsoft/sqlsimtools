@@ -236,9 +236,14 @@ Test-Command -Name "Simple Query" -Description "Execute simple query" `
     -Command { Invoke-SqlPySim -Q "SELECT 1" -q } `
     -ExpectedOutput "Total Runtime:"
 
-Test-Command -Name "Default Localhost" -Description "Connect without explicit -S" `
-    -Command { & $runSqlPySim -E -C -d master -Q "SELECT 1" -q } `
-    -ExpectedOutput "Total Runtime:"
+if ($ServerName -in @('localhost','.','(local)',$env:COMPUTERNAME) -and $AuthMethod -eq 'Windows Integrated') {
+    Test-Command -Name "Default Localhost" -Description "Connect without explicit -S" `
+        -Command { & $runSqlPySim -E -C -d $DatabaseName -Q "SELECT 1" -q } `
+        -ExpectedOutput "Total Runtime:"
+} else {
+    Write-Host "TEST: Default Localhost`n  SKIPPED: Requires the local default instance with integrated authentication"
+    $script:testsSkipped++
+}
 
 Test-Command -Name "Verbose Output" -Description "Verify verbose mode shows phases" `
     -Command { Invoke-SqlPySim -Q "SELECT 1" -v -q } `
@@ -318,9 +323,9 @@ Test-Command -Name "Missing Authentication" -Description "Reject missing auth me
     -ExpectedError "Must specify authentication" `
     -ShouldFail $true
 
-if (-not $IsAzure -and -not $UseToken) {
+if ($AuthMethod -eq 'Windows Integrated') {
     Test-Command -Name "Windows Auth Query" -Description "Execute with Windows Auth" `
-        -Command { & $runSqlPySim -S localhost -E -C -Q "SELECT 1" -q } `
+        -Command { Invoke-SqlPySim -Q "SELECT 1" -q } `
         -ExpectedOutput "Total Runtime:"
 }
 
@@ -331,13 +336,18 @@ Write-Host "========================================" -ForegroundColor Cyan
 Write-Host "CONNECTION STRING TESTS" -ForegroundColor Cyan
 Write-Host "========================================`n" -ForegroundColor Cyan
 
-if (-not $UseToken -and -not $IsAzure) {
+if ($AuthMethod -eq 'Windows Integrated') {
+    $connectionString = [System.Data.Odbc.OdbcConnectionStringBuilder]::new()
+    $connectionString['Server'] = $ServerName
+    $connectionString['Database'] = $DatabaseName
+    $connectionString['Trusted_Connection'] = 'yes'
+    $connectionString['TrustServerCertificate'] = 'yes'
     Test-Command -Name "Connection String Mode" -Description "Execute using -c connection string" `
-        -Command { & $runSqlPySim -c "Server=localhost;Trusted_Connection=yes;TrustServerCertificate=yes" -Q "SELECT 1" -q } `
+        -Command { & $runSqlPySim -c $connectionString.ConnectionString -Q "SELECT 1" -q } `
         -ExpectedOutput "Total Runtime:"
 } else {
     Write-Host "TEST: Connection String Mode" -ForegroundColor Yellow
-    Write-Host "  SKIPPED: Not applicable for token/Azure auth" -ForegroundColor Yellow
+    Write-Host "  SKIPPED: Raw connection strings have no stdin-secret transport; requires integrated authentication" -ForegroundColor Yellow
     $script:testsSkipped++
     Write-Host ""
 }

@@ -676,6 +676,21 @@ Describe 'Python smoke target routing' {
         $calls | Should -BeNullOrEmpty
         $script:testsSkipped | Should -Be 1
     }
+    It 'does not probe the local default instance during a remote full-suite run' {
+        $full = Join-Path $PSScriptRoot '..\..\sqlpysim\full-test-suite.ps1'
+        $ast=[Management.Automation.Language.Parser]::ParseFile($full,[ref]$null,[ref]$null)
+        $statement=@($ast.EndBlock.Statements | Where-Object {
+            $_.Extent.Text.StartsWith('if ($ServerName -in')
+        })
+        $statement.Count | Should -Be 1
+        $ServerName='dedicated.database.windows.net'
+        $AuthMethod='SQL Authentication'
+        $script:testsSkipped=0
+        Mock Write-Host {}
+        function Test-Command { throw 'A remote full-suite run attempted the local default instance.' }
+        . ([scriptblock]::Create($statement[0].Extent.Text))
+        $script:testsSkipped | Should -Be 1
+    }
 }
 
 AfterAll {
