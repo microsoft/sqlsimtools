@@ -10,7 +10,10 @@ BeforeAll {
             'account show' { $value = @{id='11111111-1111-1111-1111-111111111111';tenantId='22222222-2222-2222-2222-222222222222'} }
             'sql db' {
                 if ($a[2] -eq 'list-editions') {
-                    $value = @(@{supportedServiceLevelObjectives=@(@{name='GP_S_Gen5_2';status='Available'})})
+                    $value = @(@{supportedServiceLevelObjectives=@(@{name=$a[[array]::IndexOf($a,'--service-objective')+1];status=$s.SkuStatus})})
+                } elseif ($a[2] -eq 'show') {
+                    $value=@{sku=@{name=($(if($s.BadProvisionedSku){'GP_S_Gen5'}else{'GP_Gen5'}));
+                        tier='GeneralPurpose';family='Gen5';capacity=2};currentServiceObjectiveName='GP_Gen5_2'}
                 } elseif ($s.ProvisionFails) { $global:LASTEXITCODE = 7 }
             }
             'group exists' { $value = $s.GroupExists }
@@ -199,6 +202,7 @@ Describe 'Ephemeral ARM64 SQL lifecycle' {
             StatusFailure='HTTP 502: Server Error';StatusReadAttempts=0
             CancelCalls=0;RunCancelled=$false
             SqlConfig=$null;BadRetryEvidence=$false;BadComparisonEvidence=$false;ComparisonTrialFails=$false
+            BadProvisionedSku=$false;SkuStatus='Available'
         }
         $script:state = $global:SqlsimArmAzureState
         $script:parameters = @{OutputDirectory=(Join-Path $TestDrive ([guid]::NewGuid().ToString('N')))}
@@ -241,6 +245,10 @@ Describe 'Ephemeral ARM64 SQL lifecycle' {
     It 'uses a fresh Azure SQL SQL-auth target with secure parameter transport and one exact runner rule' {
         $state.OidcUnavailable = $true
         & $script:controller @script:parameters -Action Run -Target AzureSqlSqlAuth
+        $creation=@($state.Calls | Where-Object { $_[0] -eq 'sql' -and $_[1] -eq 'db' -and $_[2] -eq 'create' })[0]
+        $creation[[array]::IndexOf($creation,'--compute-model')+1] | Should -Be 'Serverless'
+        $creation | Should -Contain '--min-capacity'
+        $creation | Should -Contain '--auto-pause-delay'
         $state.GroupExists | Should -BeFalse
         $state.SecretExists | Should -BeFalse
         $state.FirewallRules.Count | Should -Be 1
@@ -255,6 +263,37 @@ Describe 'Ephemeral ARM64 SQL lifecycle' {
         $state.SqlConfig.retry_delay | Should -Be 5
         $state.GroupExists | Should -BeFalse
         $state.SecretExists | Should -BeFalse
+    }
+    It 'uses and verifies General Purpose provisioned compute without serverless settings' {
+        $state.SkuStatus='Default'
+        & $script:controller @script:parameters -Action Run -Target AzureSqlSqlAuth -CompareArchitectures -ComputeModel Provisioned
+        $creation=@($state.Calls | Where-Object { $_[0] -eq 'sql' -and $_[1] -eq 'db' -and $_[2] -eq 'create' })[0]
+        $creation[[array]::IndexOf($creation,'--compute-model')+1] | Should -Be 'Provisioned'
+        $creation | Should -Not -Contain '--min-capacity'
+        $creation | Should -Not -Contain '--auto-pause-delay'
+        $receipt=Get-ChildItem -LiteralPath $parameters.OutputDirectory -Recurse -Filter ephemeral-target.json |
+            Get-Content -Raw | ConvertFrom-Json
+        $receipt.compute_model | Should -Be 'Provisioned'
+        $receipt.database_sku.name | Should -Be 'GP_Gen5'
+        $receipt.database_sku.capacity | Should -Be 2
+        $receipt.teardown | Should -Be 'verified_deleted'
+        $state.GroupExists | Should -BeFalse
+        $state.SecretExists | Should -BeFalse
+    }
+    It 'rejects a disabled provisioned SKU before creating resources' {
+        $state.SkuStatus='Disabled'
+        { & $script:controller @script:parameters -Action Run -Target AzureSqlSqlAuth -ComputeModel Provisioned } |
+            Should -Throw '*GP_Gen5_2 SQL SKU is not available*'
+        @($state.Calls | Where-Object { $_ -contains 'create' }).Count | Should -Be 0
+        $state.SecretName | Should -Be ''
+    }
+    It 'rejects a provisioned fixture returning a serverless SKU and deletes it before publishing credentials' {
+        $state.BadProvisionedSku=$true
+        { & $script:controller @script:parameters -Action Run -Target AzureSqlSqlAuth -ComputeModel Provisioned } |
+            Should -Throw '*provisioned 2-vCore SKU*'
+        $state.GroupExists | Should -BeFalse
+        $state.SecretName | Should -Be ''
+        @(Get-ChildItem -LiteralPath $parameters.OutputDirectory -Recurse -Filter sql-parameters.json).Count | Should -Be 0
     }
     It 'runs a same-target native comparison with two exact IP rules, metrics and complete teardown' {
         $state.ComparisonTrialFails=$true

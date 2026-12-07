@@ -18,6 +18,9 @@
 .PARAMETER CompareArchitectures
     Run bounded native x64/ARM64 connection diagnostics instead of live suites,
     against one dedicated AzureSqlSqlAuth target.
+.PARAMETER ComputeModel
+    Azure SQL General Purpose Gen5 compute: Serverless (0.5-2 vCores) or
+    Provisioned (2 vCores). Serverless remains the default.
 #>
 [CmdletBinding(SupportsShouldProcess)]
 param(
@@ -30,7 +33,8 @@ param(
     [string]$OutputDirectory = (Join-Path $HOME 'sqlsimtools-validation-results'),
     [ValidateRange(0,255)][int]$RetryCount = 0,
     [ValidateRange(1,60)][int]$RetryDelay = 5,
-    [switch]$CompareArchitectures
+    [switch]$CompareArchitectures,
+    [ValidateSet('Serverless','Provisioned')][string]$ComputeModel = 'Serverless'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -99,10 +103,23 @@ function Publish-RunSqlSecret {
 }
 
 function New-AzureSqlDatabase {
-    Invoke-Azure @('sql','db','create','--resource-group',$receipt.resource_group,'--server',$receipt.server,
+    $arguments = @('sql','db','create','--resource-group',$receipt.resource_group,'--server',$receipt.server,
         '--name',$receipt.database,'--edition','GeneralPurpose','--family','Gen5','--capacity','2',
-        '--compute-model','Serverless','--min-capacity','0.5','--auto-pause-delay','15','--max-size','32GB',
-        '--backup-storage-redundancy','Local') | Out-Null
+        '--compute-model',$ComputeModel,'--max-size','32GB','--backup-storage-redundancy','Local')
+    if ($ComputeModel -eq 'Serverless') { $arguments += @('--min-capacity','0.5','--auto-pause-delay','15') }
+    Invoke-Azure $arguments | Out-Null
+    if ($ComputeModel -eq 'Provisioned') {
+        $database = Invoke-Azure @('sql','db','show','--resource-group',$receipt.resource_group,
+            '--server',$receipt.server,'--name',$receipt.database)
+        if ($database.sku.name -ne 'GP_Gen5' -or $database.sku.tier -ne 'GeneralPurpose' -or
+            $database.sku.family -ne 'Gen5' -or $database.sku.capacity -ne 2 -or
+            $database.currentServiceObjectiveName -ne 'GP_Gen5_2') {
+            throw 'Azure SQL did not retain the requested General Purpose provisioned 2-vCore SKU.'
+        }
+        $database | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath (Join-Path $runDirectory 'database-configuration.json')
+        $receipt.database_sku = $database.sku
+        Save-Receipt
+    }
 }
 
 function Assert-AzureSqlAuthentication {
@@ -400,12 +417,14 @@ if ($Target -eq 'SqlServerVm') {
     Write-Host 'VM, 64-GiB disk and public IPv4 are billable until deletion. No SSH ingress; SQL ingress is one runner IPv4/32 only.'
     Write-Host 'Run-only SQL password/GitHub secret is deleted afterward. No Entra policy change, Azure SQL modification or runner Azure sign-in.'
 } else {
+$objective = if ($ComputeModel -eq 'Provisioned') { 'GP_Gen5_2' } else { 'GP_S_Gen5_2' }
 $editions = @(Invoke-Azure @('sql','db','list-editions','--location',$Location,'--edition','GeneralPurpose',
-    '--service-objective','GP_S_Gen5_2'))
-if (-not ($editions.supportedServiceLevelObjectives | Where-Object { $_.name -eq 'GP_S_Gen5_2' -and $_.status -eq 'Available' })) {
-    throw 'Requested 2-vCore serverless SQL SKU is not available in this subscription/location.'
+    '--service-objective',$objective))
+if (-not ($editions.supportedServiceLevelObjectives | Where-Object { $_.name -eq $objective -and $_.status -in 'Available','Default' })) {
+    throw "Requested $objective SQL SKU is not available in this subscription/location."
 }
-Write-Host "Plan: new dedicated $Target Azure SQL server/database in $Location; serverless 0.5-2 vCores, 32 GiB, LRS backup."
+$computeDescription = if ($ComputeModel -eq 'Provisioned') { 'provisioned 2 vCores (no auto-pause)' } else { 'serverless 0.5-2 vCores' }
+Write-Host "Plan: new dedicated $Target Azure SQL server/database in $Location; General Purpose $computeDescription, 32 GiB, LRS backup."
 Write-Host 'Temporary compute/storage is billable. Run always attempts complete teardown; recover interruptions with Cleanup and its receipt.'
 if ($Target -eq 'AzureSqlSqlAuth') {
     Write-Host 'Run-only SQL credentials/Actions secret, exact runner-IP firewall and Proxy TCP 1433; no runner Azure sign-in or Entra policy change.'
@@ -438,6 +457,7 @@ $receipt = [ordered]@{
     server = "sqlsim-arm64-$runId"; identity = "sqlsim-arm64-$runId"; database = 'validation'
     ref = $Ref; status = 'running'; teardown = 'pending'; started_at = [DateTime]::UtcNow.ToString('o')
     target = $Target
+    compute_model = if ($Target -eq 'SqlServerVm') { 'not_applicable' } else { $ComputeModel }
     compare_architectures = [bool]$CompareArchitectures
 }
 if ($Target -in 'SqlServerVm','AzureSqlSqlAuth') { $receipt.secret_name = "SQLSIM_ARM64_SQL_$($runId.ToUpperInvariant())" }

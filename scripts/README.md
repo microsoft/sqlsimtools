@@ -34,7 +34,18 @@ suite, use the same disposable lifecycle:
 ```powershell
 .\scripts\azure-arm64-live-validation.ps1 -Action Run -Target AzureSqlSqlAuth `
   -CompareArchitectures -RetryCount 3 -RetryDelay 5 -Ref 1.1.0
+
+# Same experiment on General Purpose provisioned compute (not serverless):
+.\scripts\azure-arm64-live-validation.ps1 -Action Run -Target AzureSqlSqlAuth `
+  -ComputeModel Provisioned -CompareArchitectures -RetryCount 3 -RetryDelay 5 -Ref 1.1.0
 ```
+
+`-ComputeModel Provisioned` selects **GP_Gen5_2**, 2 fixed vCores, 32-GiB
+storage and LRS backup, with no serverless minimum or auto-pause setting.
+The controller verifies the actual returned tier/family/capacity/service
+objective and retains the database configuration before publishing credentials.
+Provisioned compute is billable continuously until the fixture is deleted.
+The existing serverless default and the guarded teardown contract are unchanged.
 
 Two native hosted runners execute sequentially against the same new database,
 using matching ODBC Driver 18.7.1.1, VS 2026 and published source. Each runs five rounds
