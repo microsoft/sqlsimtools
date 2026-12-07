@@ -18,7 +18,8 @@ param(
     [Parameter(Mandatory)][ValidateSet('sqlsim')][string]$Username,
     [Parameter(Mandatory)][string]$Password,
     [ValidateRange(0,255)][int]$RetryCount = 3,
-    [ValidateRange(1,60)][int]$RetryDelay = 5
+    [ValidateRange(1,60)][int]$RetryDelay = 5,
+    [ValidateSet('Proxy','Redirect')][string]$ConnectionPolicy = 'Proxy'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -33,6 +34,7 @@ $evidence = [ordered]@{
     process_architecture=[Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString()
     os_version=[Environment]::OSVersion.VersionString;runner_image=$env:ImageVersion
     sqlsim_retry_count=$RetryCount;sqlsim_retry_delay_seconds=$RetryDelay
+    connection_policy=$ConnectionPolicy
     started_at=[DateTime]::UtcNow.ToString('o');trials=@();control_trials=@();trace_status='pending'
 }
 $traceStarted = $false
@@ -95,7 +97,6 @@ function Invoke-OdbcControl {
     $builder['UID'] = $Username
     $builder['PWD'] = $Password
     $builder['TrustServerCertificate'] = 'Yes'
-    $builder['Connection Timeout'] = 15
     if ($RetryCount -gt 0) {
         $builder['ConnectRetryCount'] = $RetryCount
         $builder['ConnectRetryInterval'] = $RetryDelay
@@ -114,6 +115,7 @@ function Invoke-OdbcControl {
         # A distinct pool key ensures each control worker makes a fresh connection.
         $workerBuilder['APP'] = "sqlsim-control-$using:Name-$_"
         $connection = [System.Data.Odbc.OdbcConnection]::new($workerBuilder.ConnectionString)
+        $connection.ConnectionTimeout = 15
         try {
             $startGate = $using:gate
             [void]$startGate.Signal()
@@ -192,7 +194,9 @@ try {
     $evidence.local_ipv4 = @(Get-NetIPAddress -AddressFamily IPv4 | Select-Object -ExpandProperty IPAddress)
     Invoke-PacketMonitor @('filter','remove')
     foreach ($flag in 'SYN','FIN','RST') {
-        Invoke-PacketMonitor @('filter','add',"sqlsim-$flag",'-t','TCP',$flag,'-p','1433')
+        $filter = @('filter','add',"sqlsim-$flag",'-t','TCP',$flag)
+        if ($ConnectionPolicy -eq 'Proxy') { $filter += @('-p','1433') }
+        Invoke-PacketMonitor $filter
     }
     Invoke-PacketMonitor @('start','--capture','--comp','all','--pkt-size','64',
         '--file-size','32','--log-mode','circular','--file-name',$etl)

@@ -370,6 +370,7 @@ jobs:
               $config.run_id -notmatch '^[a-f0-9]{32}$' -or $config.ref -ne $env:GITHUB_REF_NAME -or
               $config.server -ne "sqlsim-arm64-$($config.run_id).database.windows.net" -or
               $config.database -ne 'validation' -or $config.username -ne 'sqlsim' -or
+              $config.connection_policy -notin 'Proxy','Redirect' -or
               $config.secret_name -cne "SQLSIM_ARM64_SQL_$($config.run_id.ToUpperInvariant())") {
             throw 'Invalid dedicated architecture comparison target.'
           }
@@ -430,7 +431,7 @@ jobs:
           ./scripts/test-sqlsim-connection-diagnostics.ps1 -Architecture '${{ matrix.architecture }}' `
             -OutputDirectory "$env:RUNNER_TEMP\connection-diagnostics" `
             -Server $config.server -Database $config.database -Username $config.username -Password $env:SQLSIM_SQL_PASSWORD `
-            -RetryCount $config.retry_count -RetryDelay $config.retry_delay
+            -RetryCount $config.retry_count -RetryDelay $config.retry_delay -ConnectionPolicy $config.connection_policy
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

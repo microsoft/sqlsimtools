@@ -74,6 +74,11 @@ BeforeAll {
                 elseif ($a[2] -eq 'show') {
                     $value=@{publicNetworkAccess=($(if($s.PaaSNetworkDisabled){'Disabled'}else{'Enabled'}));
                         administratorLogin='sqlsim';minimalTlsVersion='1.2'}
+                } elseif ($a[2] -eq 'conn-policy') {
+                    if ($a[3] -eq 'update' -and -not $s.BadConnectionPolicy) {
+                        $s.ConnectionPolicy=$a[[array]::IndexOf($a,'--connection-type')+1]
+                    }
+                    $value=@{connectionType=$s.ConnectionPolicy}
                 } elseif ($a[2] -eq 'firewall-rule') {
                     if ($a[3] -eq 'list') { $value=@($s.FirewallRules.ToArray()) }
                     elseif ($a[3] -eq 'create') {
@@ -188,6 +193,7 @@ BeforeAll {
                     @{status='completed';trace_status='captured';source_commit=('a'*40);architecture=$architecture;
                         os_architecture=$architecture;process_architecture=$architecture;server=$s.SqlConfig.server;
                         database='validation';sqlsim_retry_count=$s.SqlConfig.retry_count;sqlsim_retry_delay_seconds=$s.SqlConfig.retry_delay;
+                        connection_policy=$s.SqlConfig.connection_policy;
                         trials=$trials;control_trials=$controls;failed_trials=([int][bool]$s.ComparisonTrialFails);odbc_version='2018.0187.0001.01'} |
                         ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $directory 'connection-diagnostics.json')
                     return
@@ -225,6 +231,7 @@ Describe 'Ephemeral ARM64 SQL lifecycle' {
             CancelCalls=0;RunCancelled=$false
             SqlConfig=$null;BadRetryEvidence=$false;BadComparisonEvidence=$false;ComparisonTrialFails=$false
             BadControlEvidence=$false;ControlWorkerFails=$false
+            ConnectionPolicy='Proxy';BadConnectionPolicy=$false
             BadProvisionedSku=$false;SkuStatus='Available';ProvisionedSkuName='GP_Gen5_2'
             NetworkDownloadAttempts=0;NetworkDownloadFailures=0
             NetworkDownloadError='HTTP 404: Not Found (https://api.github.com/repos/microsoft/sqlsimtools/actions/artifacts/456/zip)'
@@ -358,6 +365,21 @@ Describe 'Ephemeral ARM64 SQL lifecycle' {
         $receipt.diagnostic_failed_trials[0].control_failed_workers | Should -Be 1
         $state.GroupExists | Should -BeFalse
         $state.SecretExists | Should -BeFalse
+    }
+    It 'verifies and forwards opt-in Redirect routing without broadening ingress' {
+        & $script:controller @script:parameters -Action Run -Target AzureSqlSqlAuth -CompareArchitectures -ConnectionPolicy Redirect
+        $state.SqlConfig.connection_policy | Should -Be 'Redirect'
+        $state.FirewallRules.Count | Should -Be 2
+        @($state.FirewallRules | Where-Object { $_.startIpAddress -eq '0.0.0.0' }).Count | Should -Be 0
+        $state.GroupExists | Should -BeFalse
+        $state.SecretExists | Should -BeFalse
+    }
+    It 'fails closed and cleans up if Azure does not retain Redirect routing' {
+        $state.BadConnectionPolicy=$true
+        { & $script:controller @script:parameters -Action Run -Target AzureSqlSqlAuth -CompareArchitectures -ConnectionPolicy Redirect } |
+            Should -Throw '*did not retain the requested connection policy*'
+        $state.SecretExists | Should -BeFalse
+        $state.GroupExists | Should -BeFalse
     }
     It 'rejects incomplete independent controls and still deletes the target and credentials' {
         $state.BadControlEvidence=$true

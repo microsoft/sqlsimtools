@@ -38,6 +38,11 @@ suite, use the same disposable lifecycle:
 # Same experiment on General Purpose provisioned compute (not serverless):
 .\scripts\azure-arm64-live-validation.ps1 -Action Run -Target AzureSqlSqlAuth `
   -ComputeModel Provisioned -CompareArchitectures -RetryCount 3 -RetryDelay 5 -Ref 1.1.0
+
+# Test Azure SQL Redirect instead of the default Proxy route:
+.\scripts\azure-arm64-live-validation.ps1 -Action Run -Target AzureSqlSqlAuth `
+  -ComputeModel Provisioned -CompareArchitectures -ConnectionPolicy Redirect `
+  -RetryCount 3 -RetryDelay 5 -Ref 1.1.0
 ```
 
 `-ComputeModel Provisioned` selects **GP_Gen5_2**, 2 fixed vCores, 32-GiB
@@ -46,6 +51,11 @@ The controller verifies the actual returned tier/family/capacity/service
 objective and retains the database configuration before publishing credentials.
 Provisioned compute is billable continuously until the fixture is deleted.
 The existing serverless default and the guarded teardown contract are unchanged.
+`-ConnectionPolicy Redirect` opts into Azure SQL's direct backend route instead
+of Proxy. The selected policy is read back, verified and retained. Redirect
+needs outbound gateway/backend access (including TCP 1433 and 11000-11999);
+the controller does not change client network policies or widen SQL ingress.
+See [Azure SQL connection architecture](https://learn.microsoft.com/azure/azure-sql/database/connectivity-architecture).
 
 Two native hosted runners execute sequentially against the same new database,
 using matching ODBC Driver 18.7.1.1, VS 2026 and published source. Each runs five rounds
@@ -60,6 +70,9 @@ Each worker records SQL's `CONNECTIONPROPERTY('client_net_address')` and drains
 the same metadata query ten times. Unique application/pool keys avoid reusing
 connections. Five control trials retain per-worker phase, SQLSTATE/native error,
 execution counts and server-observed client IPs, including failures without retries.
+ODBC `ConnectRetryCount`/`ConnectRetryInterval` (the native `-retry` flags) configure
+idle-connection resiliency, not an application-level retry of an initial login.
+Neither client silently retries failed initial connection trials.
 This tests shared driver/network behavior independently of sqlsim's connection
 code; .NET scheduling and the additional address query are explicit differences.
 Different runner OS/compiler/network paths remain confounders: a difference
@@ -70,6 +83,8 @@ on port 1433 across all stack components, truncated to 64 bytes in a 32-MiB
 circular buffer. Unlike the earlier NIC-only/DNS-filtered capture, this includes
 stack-local events and alternate SQL destinations; repeated stack events are
 not independent resets. It still cannot attribute every driver error to a sender.
+Redirect captures control packets on all ports so backend traffic is included;
+only control-packet headers/abbreviated text are retained, never payload dumps.
 Only abbreviated text (no hex payload or raw ETL) is uploaded, with seven-day
 retention. ODBC API tracing is deliberately excluded because it can expose
 credentials. The controller retains both result sets and Azure SQL connection/

@@ -21,6 +21,9 @@
 .PARAMETER ComputeModel
     Azure SQL General Purpose Gen5 compute: Serverless (0.5-2 vCores) or
     Provisioned (2 vCores). Serverless remains the default.
+.PARAMETER ConnectionPolicy
+    Azure SQL routing: Proxy (default) or Redirect. Redirect requires outbound
+    access to Azure SQL backend ports as well as gateway port 1433.
 #>
 [CmdletBinding(SupportsShouldProcess)]
 param(
@@ -34,13 +37,17 @@ param(
     [ValidateRange(0,255)][int]$RetryCount = 0,
     [ValidateRange(1,60)][int]$RetryDelay = 5,
     [switch]$CompareArchitectures,
-    [ValidateSet('Serverless','Provisioned')][string]$ComputeModel = 'Serverless'
+    [ValidateSet('Serverless','Provisioned')][string]$ComputeModel = 'Serverless',
+    [ValidateSet('Proxy','Redirect')][string]$ConnectionPolicy = 'Proxy'
 )
 
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 $purpose = 'sqlsimtools-arm64-ephemeral'
 $repository = 'microsoft/sqlsimtools'
+if ($Action -ne 'Cleanup' -and $ConnectionPolicy -ne 'Proxy' -and $Target -eq 'SqlServerVm') {
+    throw 'Azure SQL connection policy cannot be applied to a SQL Server VM.'
+}
 if ($Action -ne 'Cleanup' -and $CompareArchitectures -and $Target -ne 'AzureSqlSqlAuth') {
     throw 'Architecture comparison requires a dedicated AzureSqlSqlAuth target.'
 }
@@ -141,6 +148,17 @@ function Assert-AzureSqlAuthentication {
     }
 }
 
+function Set-AzureSqlConnectionPolicy {
+    Invoke-Azure @('sql','server','conn-policy','update','--resource-group',$receipt.resource_group,
+        '--server',$receipt.server,'--connection-type',$ConnectionPolicy) | Out-Null
+    $policy = Invoke-Azure @('sql','server','conn-policy','show','--resource-group',$receipt.resource_group,
+        '--server',$receipt.server)
+    $policy | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $runDirectory 'connection-policy.json')
+    if ($policy.connectionType -ne $ConnectionPolicy) {
+        throw 'Azure SQL did not retain the requested connection policy. No policy override will be attempted.'
+    }
+}
+
 function New-AzureSqlFixture {
     $password = 'Ss1!' + [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
     $parameters = @{
@@ -153,8 +171,7 @@ function New-AzureSqlFixture {
         '--parameters',"@$path")
     if ($deployment.properties.provisioningState -ne 'Succeeded') { throw 'Azure SQL server deployment did not succeed.' }
     Assert-AzureSqlAuthentication
-    Invoke-Azure @('sql','server','conn-policy','update','--resource-group',$receipt.resource_group,
-        '--server',$receipt.server,'--connection-type','Proxy') | Out-Null
+    Set-AzureSqlConnectionPolicy
     New-AzureSqlDatabase
     $rules = @(Invoke-Azure @('sql','server','firewall-rule','list','--resource-group',$receipt.resource_group,'--server',$receipt.server))
     if ($rules.Count) { throw 'Unexpected pre-existing Azure SQL firewall rules; refusing to broaden or alter them.' }
@@ -166,6 +183,7 @@ function New-AzureSqlFixture {
         target='AzureSqlSqlAuth';server=$receipt.sql_address;database='validation';username='sqlsim'
         secret_name=$receipt.secret_name;run_id=$runId;ref=$Ref
         retry_count=$RetryCount;retry_delay=$RetryDelay
+        connection_policy=$ConnectionPolicy
         compare_architectures=[bool]$CompareArchitectures
     } | ConvertTo-Json -Compress
 }
@@ -430,7 +448,8 @@ $computeDescription = if ($ComputeModel -eq 'Provisioned') { 'provisioned 2 vCor
 Write-Host "Plan: new dedicated $Target Azure SQL server/database in $Location; General Purpose $computeDescription, 32 GiB, LRS backup."
 Write-Host 'Temporary compute/storage is billable. Run always attempts complete teardown; recover interruptions with Cleanup and its receipt.'
 if ($Target -eq 'AzureSqlSqlAuth') {
-    Write-Host 'Run-only SQL credentials/Actions secret, exact runner-IP firewall and Proxy TCP 1433; no runner Azure sign-in or Entra policy change.'
+    Write-Host "Run-only SQL credentials/Actions secret, exact runner-IP firewall and $ConnectionPolicy routing; no runner Azure sign-in or Entra policy change."
+    if ($ConnectionPolicy -eq 'Redirect') { Write-Host 'Redirect requires outbound gateway/backend SQL access; no network policies are bypassed or changed.' }
 } else {
     Write-Host 'GitHub OIDC trusts only this repository/branch; no passwords or repository credentials are stored.'
 }
@@ -462,6 +481,7 @@ $receipt = [ordered]@{
     target = $Target
     compute_model = if ($Target -eq 'SqlServerVm') { 'not_applicable' } else { $ComputeModel }
     compare_architectures = [bool]$CompareArchitectures
+    connection_policy = if ($Target -eq 'SqlServerVm') { 'not_applicable' } else { $ConnectionPolicy }
 }
 if ($Target -in 'SqlServerVm','AzureSqlSqlAuth') { $receipt.secret_name = "SQLSIM_ARM64_SQL_$($runId.ToUpperInvariant())" }
 Save-Receipt
@@ -501,8 +521,7 @@ try {
     $server = Invoke-Azure @('sql','server','create','--name',$receipt.server,'--resource-group',$receipt.resource_group,
         '--location',$Location,'--enable-ad-only-auth','--external-admin-principal-type','Application',
         '--external-admin-name',$receipt.identity,'--external-admin-sid',$identity.clientId,'--minimal-tls-version','1.2')
-    Invoke-Azure @('sql','server','conn-policy','update','--resource-group',$receipt.resource_group,
-        '--server',$receipt.server,'--connection-type','Proxy') | Out-Null
+    Set-AzureSqlConnectionPolicy
     $groupId = "/subscriptions/$SubscriptionId/resourceGroups/$($receipt.resource_group)"
     Invoke-Azure @('role','assignment','create','--assignee-object-id',$identity.principalId,
         '--assignee-principal-type','ServicePrincipal','--role','Reader','--scope',$groupId) | Out-Null
@@ -549,7 +568,7 @@ try {
                     @($_.workers | Where-Object { $_.worker -notin 1..25 -or $_.phase -notin 'connect','client-address','query','completed' }).Count
                 }).Count -or
                 $result.sqlsim_retry_count -ne $RetryCount -or
-                $result.sqlsim_retry_delay_seconds -ne $RetryDelay) {
+                $result.sqlsim_retry_delay_seconds -ne $RetryDelay -or $result.connection_policy -ne $ConnectionPolicy) {
                 throw "Incomplete or mismatched native diagnostic evidence: $architecture"
             }
             $results += $result
