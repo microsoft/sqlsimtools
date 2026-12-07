@@ -148,6 +148,15 @@ BeforeAll {
                 } else { 'sanitized runner log' }
             }
             'run download' {
+                if ($a -contains 'arm64-runner-network' -or $a -contains 'sqlsim-network-ARM64' -or $a -contains 'sqlsim-network-x64') {
+                    $s.NetworkDownloadAttempts++
+                    if ($s.NetworkDownloadFailures -gt 0) {
+                        $s.NetworkDownloadFailures--
+                        Write-Error $s.NetworkDownloadError -ErrorAction Continue
+                        $global:LASTEXITCODE=1
+                        return
+                    }
+                }
                 $directory = $a[[array]::IndexOf($a,'--dir')+1]
                 New-Item -ItemType Directory -Path $directory | Out-Null
                 if ($a -contains 'arm64-runner-network' -or $a -contains 'sqlsim-network-ARM64' -or $a -contains 'sqlsim-network-x64') {
@@ -203,6 +212,8 @@ Describe 'Ephemeral ARM64 SQL lifecycle' {
             CancelCalls=0;RunCancelled=$false
             SqlConfig=$null;BadRetryEvidence=$false;BadComparisonEvidence=$false;ComparisonTrialFails=$false
             BadProvisionedSku=$false;SkuStatus='Available';ProvisionedSkuName='GP_Gen5_2'
+            NetworkDownloadAttempts=0;NetworkDownloadFailures=0
+            NetworkDownloadError='HTTP 404: Not Found (https://api.github.com/repos/microsoft/sqlsimtools/actions/artifacts/456/zip)'
         }
         $script:state = $global:SqlsimArmAzureState
         $script:parameters = @{OutputDirectory=(Join-Path $TestDrive ([guid]::NewGuid().ToString('N')))}
@@ -357,6 +368,33 @@ Describe 'Ephemeral ARM64 SQL lifecycle' {
         $state.StatusReadAttempts | Should -Be 2
         $state.CancelCalls | Should -Be 0
         $state.FirewallRules.Count | Should -Be 1
+        $state.GroupExists | Should -BeFalse
+        $state.SecretExists | Should -BeFalse
+    }
+    It 'retries a just-listed artifact archive 404 without rerunning SQL tests' {
+        $state.NetworkDownloadFailures=2
+        & $script:controller @script:parameters -Action Run -Target AzureSqlSqlAuth
+        $state.NetworkDownloadAttempts | Should -Be 3
+        $state.CancelCalls | Should -Be 0
+        $state.FirewallRules.Count | Should -Be 1
+        $state.GroupExists | Should -BeFalse
+        $state.SecretExists | Should -BeFalse
+    }
+    It 'bounds repeated just-listed artifact 404s and tears down the owned fixture' {
+        $state.NetworkDownloadFailures=3
+        { & $script:controller @script:parameters -Action Run -Target AzureSqlSqlAuth } |
+            Should -Throw '*GitHub read failed*HTTP 404*'
+        $state.NetworkDownloadAttempts | Should -Be 3
+        $state.FirewallRules.Count | Should -Be 0
+        $state.GroupExists | Should -BeFalse
+        $state.SecretExists | Should -BeFalse
+    }
+    It 'does not retry permission errors when downloading a listed artifact' {
+        $state.NetworkDownloadFailures=3
+        $state.NetworkDownloadError='HTTP 403: Forbidden'
+        { & $script:controller @script:parameters -Action Run -Target AzureSqlSqlAuth } |
+            Should -Throw '*GitHub read failed*HTTP 403*'
+        $state.NetworkDownloadAttempts | Should -Be 1
         $state.GroupExists | Should -BeFalse
         $state.SecretExists | Should -BeFalse
     }

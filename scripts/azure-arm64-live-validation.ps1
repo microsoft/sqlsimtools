@@ -60,12 +60,15 @@ function Save-Receipt {
 }
 
 function Invoke-GitHubRead {
-    param([string[]]$Arguments)
+    param([string[]]$Arguments,[switch]$ListedArtifact)
     for ($attempt = 1; $attempt -le 3; $attempt++) {
         $out = & gh @Arguments 2>&1
         if ($LASTEXITCODE -eq 0) { return $out }
         $diagnostics = $out -join "`n"
-        if ($attempt -eq 3 -or $diagnostics -notmatch 'HTTP (429|5\d\d)|rate limit exceeded|connection reset|connection refused|timed out|TLS handshake timeout|temporary failure') {
+        $artifactNotReady = $ListedArtifact -and $Arguments[0] -eq 'run' -and $Arguments[1] -eq 'download' -and
+            $diagnostics -match 'HTTP 404:.*?/actions/artifacts/\d+/zip'
+        if ($attempt -eq 3 -or (-not $artifactNotReady -and
+            $diagnostics -notmatch 'HTTP (429|5\d\d)|rate limit exceeded|connection reset|connection refused|timed out|TLS handshake timeout|temporary failure')) {
             throw "GitHub read failed: $diagnostics"
         }
         Write-Warning "Transient GitHub read failure ($attempt/3); retrying in ten seconds: $diagnostics"
@@ -241,8 +244,8 @@ function Open-RunnerIngress {
         foreach ($name in $names) {
         if ($artifacts.artifacts.name -contains $name -and -not $opened.ContainsKey($name)) {
             $directory = Join-Path $runDirectory "network-$name"
-            & gh run download $receipt.github_run --repo $repository --name $name --dir $directory
-            if ($LASTEXITCODE -ne 0) { throw 'Runner network evidence download failed.' }
+            Invoke-GitHubRead -Arguments @('run','download',$receipt.github_run,'--repo',$repository,
+                '--name',$name,'--dir',$directory) -ListedArtifact | Out-Host
             $network = Get-Content -LiteralPath (Join-Path $directory 'runner-network.json') -Raw | ConvertFrom-Json
             $ip = [Net.IPAddress]::Parse($network.ipv4)
             if ($ip.AddressFamily -ne [Net.Sockets.AddressFamily]::InterNetwork -or

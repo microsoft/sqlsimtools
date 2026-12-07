@@ -73,6 +73,10 @@ ready for concurrency before the suites start. Readiness retries are logged;
 the actual smoke/full tests are not retried or weakened.
 The ephemeral controller retries transient read-only GitHub API failures up to
 three times and uses the actual workflow conclusion, not a watcher's exit code.
+If the artifacts API has just listed the exact runner-network artifact but its
+archive endpoint returns HTTP 404, that download alone gets the same bounded
+retry. Other 404/permission errors still fail immediately; SQL trials are not
+rerun by this recovery.
 Completion polling is bounded to 45 minutes; persistent API or permission errors
 fail explicitly. Secret/cloud cleanup still proceeds if workflow inspection fails.
 
