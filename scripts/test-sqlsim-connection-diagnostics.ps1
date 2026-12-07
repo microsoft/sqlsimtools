@@ -5,8 +5,8 @@
 .DESCRIPTION
     Runs the same metadata query at 1, 3 and 25 connections, five times each.
     Failed trials are retained, not retried. Independent ODBC controls record
-    SQL-observed client IPs. TCP control packets on port 1433 are traced across
-    the disposable runner's network stack; raw ETL files are not published.
+    SQL-observed client IPs. TCP control packets are traced across the disposable
+    runner's network stack; raw ETL files are not published.
 #>
 [CmdletBinding()]
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingPlainTextForPassword','',Justification='Matches the suite launcher contract: run-only secret passed as a variable and delivered to the engine on stdin.')]

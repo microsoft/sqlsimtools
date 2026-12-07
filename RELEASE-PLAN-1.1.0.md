@@ -861,6 +861,28 @@ gh workflow run live-validation.yml --repo microsoft/sqlsimtools `
 
 ### Provisioned General Purpose follow-up (2026-12-07 UTC)
 
+- **Hosted-runner routing diagnosis:** Proxy run
+  [47868090187](https://github.com/microsoft/sqlsimtools/actions/runs/47868090187)
+  failed native ARM64 **5/15** and x64 **4/15** trials. Independent .NET ODBC
+  controls also failed **1/125 initial connections on each architecture** with
+  `08S01`/native 10054. Successful controls' SQL-observed IPs matched the
+  allowlist. This rules out a sqlsim-exclusive symptom, not every possible
+  client/driver/network cause.
+- **Redirect passed the focused comparison:** run
+  [47871120422](https://github.com/microsoft/sqlsimtools/actions/runs/47871120422),
+  source `517d618`, verified actual Redirect policy and backend-port traffic.
+  Native **15/15 per architecture** and independent **5/5 25-connection controls
+  per architecture** passed: **540 successful connections / 5,400 metadata
+  query executions**, no trial errors/timeouts. Native code and matching
+  ODBC18.7.1.1/GP provisioned settings were unchanged. A new control's invalid
+  timeout keyword warning was corrected before this test; this did not change
+  sqlsim. Fixtures/runner instances differ, so Proxy-path causation is not proven.
+  Use explicit `-ConnectionPolicy Redirect` for subsequent hosted Azure SQL
+  validation; retain Proxy as an opt-in comparison/compatibility default.
+- Both fixtures' complete resource/secret/private-file teardown was verified.
+  **46/46** controller checks and corrected control failure-capture checks pass.
+  No full native/Python live release gate has been passed by this diagnostic.
+  `-retry` is ODBC idle recovery, not an initial-login retry loop.
 - **Local client follow-up:** native x64 source `4cc083b` (native code unchanged
   from the runner comparison), existing ODBC **18.7.1.1**, fresh verified
   **GP_Gen5_2 / 2 vCores / 32 GiB**, same SQL-auth/Proxy/query/retry settings.

@@ -56,6 +56,12 @@ of Proxy. The selected policy is read back, verified and retained. Redirect
 needs outbound gateway/backend access (including TCP 1433 and 11000-11999);
 the controller does not change client network policies or widen SQL ingress.
 See [Azure SQL connection architecture](https://learn.microsoft.com/azure/azure-sql/database/connectivity-architecture).
+For hosted Azure SQL validation, explicitly select **Redirect**: the
+[focused native ARM64/x64 run](https://github.com/microsoft/sqlsimtools/actions/runs/47871120422)
+passed all 30 sqlsim trials and ten independent controls, while the
+[Proxy control run](https://github.com/microsoft/sqlsimtools/actions/runs/47868090187)
+reproduced initial connection resets in both clients. This is evidence for the
+tested routing choice, not proof of the reset's source or a full-suite pass.
 
 Two native hosted runners execute sequentially against the same new database,
 using matching ODBC Driver 18.7.1.1, VS 2026 and published source. Each runs five rounds

@@ -253,6 +253,50 @@ Do not commit to `main`.
   live validation, Entra approval, real-Mac feedback, support docs, version
   stamping and RC remain open. No release/tag/PR/merge was created.
 
+## GitHub runner Redirect diagnosis (2026-12-07 UTC)
+
+- Added independent .NET ODBC controls in `ffa74bb`: five rounds of 25 fresh
+  concurrent connections per native runner, ten metadata-query iterations per
+  connection, SQL-observed client addresses, failure phases and native errors.
+  Expanded header-only TCP control capture to all disposable-runner stack
+  components. No sqlsim engine code or live test thresholds changed.
+- Proxy control run
+  [47868090187](https://github.com/microsoft/sqlsimtools/actions/runs/47868090187):
+  native ARM64 failed **5/15** trials; native x64 failed **4/15**.
+  Each independent control client also had **1/125** failed initial connections,
+  reporting `08S01` / native **10054**. Successful controls' SQL-observed IPs
+  matched each runner's web-discovered allowlisted IP. This is not a
+  sqlsim-exclusive symptom and did not reproduce the local egress mismatch.
+- The new control initially included an unsupported connection-string timeout
+  keyword (`01S00` warning); `517d618` corrected it to the .NET
+  `ConnectionTimeout` property before the Redirect test. This control-only
+  correction did not change native sqlsim between the comparisons.
+- `517d618` adds explicit `-ConnectionPolicy Redirect`, reads back/verifies the
+  actual Azure SQL policy, and retains it. Proxy remains the compatibility
+  default; **select Redirect explicitly for future hosted Azure SQL runs**.
+  Redirect needs outbound gateway/backend SQL access; no network policies are
+  bypassed, and ingress remains exactly the two runner IPs.
+- Redirect run
+  [47871120422](https://github.com/microsoft/sqlsimtools/actions/runs/47871120422):
+  **ARM64 15/15 and x64 15/15 native trials passed**. All **5/5 independent
+  25-connection controls per architecture passed**. Verified combined totals:
+  **540 successful connections / 5,400 metadata query executions**, zero
+  failed trial connections/queries or timeouts. Actual policy was Redirect;
+  traces include backend ports in the 11000 range, confirming redirected paths.
+- This implicates the tested Proxy path, not a proven fault in GitHub or Azure.
+  Redirect traces contain control-packet resets even during successful tests;
+  duplicate stack events must not be interpreted as failed application logins.
+  Native source/driver/compute/query settings were unchanged; fixtures and runner
+  instances differ. No failing SQL trial was retried to obtain this result.
+- Corrected a prior interpretation: native `-retry` maps to ODBC
+  `ConnectRetryCount`/`ConnectRetryInterval`, which configure **idle-connection
+  recovery**, not application retries of the initial failed login.
+- Controller regressions **46/46**, diagnostic lint and an offline two-worker
+  connection-error capture check passed. All resources, run-only secrets and
+  private parameters from both new fixtures were verified deleted.
+  Full native/Python live suites remain a separate release gate; this was a
+  focused diagnostic success, not full release validation.
+
 ## Local x64 provisioned Azure SQL comparison (2026-12-07 UTC)
 
 - At the user's request, built both architectures locally with the tool-owned
