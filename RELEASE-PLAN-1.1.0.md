@@ -35,11 +35,11 @@ still open.
   substantial worker waits; increasing workers from automatic 512 to 2048
   did not fix either 1024-connection case, so that tuning was removed.
   Keep the tests enabled. Do not run them on a shared machine or provision
-  paid infrastructure without approval. Windows ARM64 live SQL execution and
-  Azure/authentication coverage also remain open; offline checks do not
-  satisfy these gates.
+  paid infrastructure without approval. Windows ARM64 Azure SQL SQL-auth suites
+  now pass with scale exclusions; see the full Redirect gate below.
+  Remaining Azure/authentication modes are separate gates.
 - Remaining work includes the support-policy documentation updates below,
-  real-Mac Homebrew feedback, live ARM64 SQL/authentication coverage,
+  real-Mac Homebrew feedback, remaining Azure/authentication coverage,
   final version stamping, and an RC dry run with archive inspection before
   tagging. No stable performance overhead estimate is established for #33.
 - The Homebrew preview uses source `460fdb3`, before the #33 and #34 fixes.
@@ -309,7 +309,10 @@ Re-run driver compatibility suites before accepting this candidate.
   compatibility on macOS.
 - [x] Windows ARM64 native offline execution and clean VS 2026 builds;
   [runner evidence](#windows-arm64-engine-execution-gate-2026-12-05).
-- [ ] Windows ARM64 live SQL suites and remaining Ubuntu/Azure auth coverage.
+- [x] Windows ARM64 Azure SQL SQL-auth live suites with existing scale exclusions;
+  see [full Redirect evidence](#full-windows-arm64-redirect-gate-2026-12-07-utc).
+- [ ] Remaining Ubuntu/Azure authentication coverage. Entra/OIDC remains blocked
+  by tenant Conditional Access (`AADSTS53003`).
 
 ### Updated macOS Homebrew candidate, 2026-12-03
 
@@ -407,8 +410,10 @@ already enabled.
   smoke 65 passed / one replay capability skip; full 210/210 with no scale
   skips. See [Azure evidence](#azure-vm-scale-validation-2026-12-05-utc).
   The four-core hosted workflow still fails its two scale cases.
-- [ ] Windows ARM64 sqlpysim suites against a remote SQL Server 2025 or Azure
-  SQL Database target.
+- [x] Windows ARM64 sqlpysim suites against Azure SQL Database with SQL auth:
+  smoke 52 passed / one secret-transport skip; full 91 passed / two
+  local-auth/secret-transport skips; zero failures. Published driver 1.19.0,
+  [run 47891678198](https://github.com/microsoft/sqlsimtools/actions/runs/47891678198).
 - [ ] Release matrix against SQL Server 2025 and Azure SQL Database, including
   the supported access-token, Microsoft Entra, and SQL authentication modes.
   The Windows x64 integrated-authentication runs above already used
@@ -858,6 +863,42 @@ gh workflow run live-validation.yml --repo microsoft/sqlsimtools `
   not that all trials or the live release gate passed. Native ARM64 full and
   Python live suites remain unvalidated; Entra/OIDC and macOS gates remain
   separate. No additional full-suite rerun or release was started.
+
+### Full Windows ARM64 Redirect gate (2026-12-07 UTC)
+
+- **Passed:** [run 47891678198](https://github.com/microsoft/sqlsimtools/actions/runs/47891678198),
+  source `780450d`, native Windows ARM64 with clean VS 2026 x64/ARM64 builds.
+  Fresh Azure SQL **GP_Gen5_2 / provisioned 2 vCores / 32 GiB**, verified
+  **Redirect**, SQL authentication, `-retry 3 -retrydelay 5`; native ODBC
+  **18.7.1.1**, Python 3.11 / published `mssql-python==1.19.0`.
+- Native smoke **46 passed / zero failed / two capability skips**, P2 scaling
+  **3.97x >= 2.0x**. Native full reported **243 passed / zero failed**, retaining
+  existing smoke accounting and capability skips. Both 1,024-thread scale cases
+  remained excluded by the existing harness; canonical live status is
+  **`passed_scale_excluded`**, not unrestricted full-scale validation.
+- Python smoke **52 passed / zero failed / one raw-connection-string
+  secret-transport skip**; full **91 passed / zero failed / two skips**
+  (local-default integrated authentication and raw connection strings).
+  Unit **31/31**, replay CLI **19/19**, file paths **14/14**, and native
+  barrier/parser/storage checks passed. Live execution took about 22 minutes.
+- Earlier failed attempts drove test-harness fixes, not weaker engine gates:
+  [47879405119](https://github.com/microsoft/sqlsimtools/actions/runs/47879405119)
+  exposed a transient new-run artifacts-list 404 (`0b4a4f1`, narrowly bounded
+  recovery);
+  [47880649587](https://github.com/microsoft/sqlsimtools/actions/runs/47880649587)
+  passed native full but exposed hardcoded-localhost Python smoke probes
+  (`8681a0b`, configured target/auth and secure raw-string eligibility);
+  [47885455253](https://github.com/microsoft/sqlsimtools/actions/runs/47885455253)
+  passed Python smoke but exposed a full-suite local-default probe (`780450d`,
+  configured target and local/integrated-only guards).
+  PowerShell and Bash counterparts match; **51/51** controller/routing
+  regressions, suite parity and Bash syntax checks pass.
+- All four attempts' resource groups, run-only secrets and private parameter
+  files were independently verified deleted. No engine code or live thresholds
+  changed. This closes the ARM64 Azure SQL SQL-auth gate with the stated scale
+  exclusions, not Entra/OIDC (`AADSTS53003` Conditional Access remains), other
+  auth/platform coverage, real-Mac feedback, documentation, version stamping or
+  RC/archive validation. No release/tag was created.
 
 ### Provisioned General Purpose follow-up (2026-12-07 UTC)
 

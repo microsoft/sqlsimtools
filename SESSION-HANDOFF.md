@@ -297,6 +297,46 @@ Do not commit to `main`.
   Full native/Python live suites remain a separate release gate; this was a
   focused diagnostic success, not full release validation.
 
+## Full Windows ARM64 Redirect validation (2026-12-07 UTC)
+
+- [Run 47891678198](https://github.com/microsoft/sqlsimtools/actions/runs/47891678198)
+  **passed** on source `780450d`: native Windows ARM64, clean VS 2026 x64/ARM64
+  builds, ODBC **18.7.1.1**, native Python 3.11 / published
+  `mssql-python==1.19.0`. Fresh Azure SQL General Purpose provisioned
+  **GP_Gen5_2 / 2 vCores / 32 GiB**, verified **Redirect**, SQL authentication,
+  `-retry 3 -retrydelay 5`. Live execution took about 22 minutes.
+- Native smoke: **46 passed / zero failed / two existing capability skips**.
+  P2 scaling **3.97x**, unchanged minimum **2.0x**. Native full reported
+  **243 passed / zero failed**; that aggregate includes existing smoke accounting
+  and capability skips, not 243 independently executed capabilities.
+  The two 1,024-thread scale cases remained explicitly excluded by the existing
+  harness. Canonical live status is **`passed_scale_excluded`**.
+- Python smoke: **52 passed / zero failed / one explicit raw-connection-string
+  secret-transport skip**. Python full: **91 passed / zero failed / two skips**
+  (local-default integrated authentication and raw connection strings).
+  Python unit tests **31/31**, replay CLI **19/19**, file-path checks **14/14**,
+  and native barrier/parser/storage checks passed.
+- Earlier attempts are retained as failed evidence:
+  [47879405119](https://github.com/microsoft/sqlsimtools/actions/runs/47879405119)
+  stopped before tests on a newly dispatched artifacts-list 404; `0b4a4f1`
+  adds bounded recovery only for that exact run endpoint.
+  [47880649587](https://github.com/microsoft/sqlsimtools/actions/runs/47880649587)
+  passed native full but exposed three Python smoke probes hardcoding localhost.
+  `8681a0b` routes configured-target probes correctly and explicitly skips raw
+  `-c` with SQL/token secrets rather than exposing credentials in argv.
+  [47885455253](https://github.com/microsoft/sqlsimtools/actions/runs/47885455253)
+  then passed Python smoke but exposed a full-suite local-default probe.
+  `780450d` guards local/integrated-only full checks and uses the configured
+  target elsewhere. Both PowerShell/Bash counterparts were corrected;
+  **51/51** controller/routing regressions, suite parity and Bash syntax pass.
+  No engine code, test thresholds or initial-login retry behavior changed.
+- All four attempts' dedicated resource groups, run-only secrets and private
+  parameter files were **independently verified absent** after teardown.
+  Results close the ARM64 Azure SQL **SQL-auth, scale-excluded** gate, not the
+  entire release matrix. Entra/OIDC remains blocked by Conditional Access
+  (`AADSTS53003`); real-Mac feedback, support/driver/release documentation,
+  version stamping and RC/archive validation remain open. No release/tag created.
+
 ## Local x64 provisioned Azure SQL comparison (2026-12-07 UTC)
 
 - At the user's request, built both architectures locally with the tool-owned
@@ -373,7 +413,8 @@ RAM, and spill larger ones to private delete-on-close files with bounded shared
 caching and external stress sorting. `-replaymemory` controls estimated
 retained data, not whole-process RAM. Studio upload limits remain unchanged.
 Windows x64/ARM64 and Ubuntu builds pass; native Windows ARM64 offline execution
-now passes as recorded above. ARM64 live SQL coverage remains pending.
+now passes as recorded above. ARM64 Azure SQL SQL-auth live coverage also passes
+with scale exclusions as recorded above; other authentication remains separate.
 Large offline fixtures exceed both former caps, including a multi-GB capture,
 without retaining the XML or full event tree. Final Windows live validation
 passed smoke 47/47 and full 250/250 on an isolated SQL Server 2025 container,
