@@ -636,6 +636,48 @@ Describe 'Ephemeral ARM64 SQL lifecycle' {
     }
 }
 
+Describe 'Python smoke target routing' {
+    BeforeAll {
+        $smoke = Join-Path $PSScriptRoot '..\..\sqlpysim\smoke-test.ps1'
+        $script:smokeAst = [Management.Automation.Language.Parser]::ParseFile($smoke,[ref]$null,[ref]$null)
+        function Test-SqlPySim {
+            param($TestName,$Arguments,$ExpectedOutput)
+            [pscustomobject]@{name=$TestName;arguments=$Arguments}
+        }
+    }
+    It 'uses configured target and secret-stdin authentication for explicit and certificate probes' {
+        $Server='dedicated.database.windows.net'
+        $Database='validation'
+        $authArgs=@('-U','sqlsim','-P','-')
+        foreach ($name in 'Explicit -S localhost -d tempdb','Trust server certificate (-C)') {
+            $statement=@($script:smokeAst.EndBlock.Statements | Where-Object {
+                $_.Extent.Text.StartsWith("Test-SqlPySim -TestName `"$name`"")
+            })
+            $statement.Count | Should -Be 1
+            $call=. ([scriptblock]::Create($statement[0].Extent.Text))
+            $call.arguments | Should -Contain $Server
+            $call.arguments | Should -Contain $Database
+            $call.arguments | Should -Contain '-P'
+            $call.arguments | Should -Not -Contain 'localhost'
+            $call.arguments | Should -Not -Contain '-E'
+        }
+    }
+    It 'never constructs a raw connection string containing SQL credentials' {
+        $UseToken=$null
+        $Username='sqlsim'
+        $Password='test-only-password'
+        $script:testsSkipped=0
+        Mock Write-Host {}
+        $statement=@($script:smokeAst.EndBlock.Statements | Where-Object {
+            $_.Extent.Text.StartsWith('if (-not $UseToken -and -not $Username)')
+        })
+        $statement.Count | Should -Be 1
+        $calls=. ([scriptblock]::Create($statement[0].Extent.Text))
+        $calls | Should -BeNullOrEmpty
+        $script:testsSkipped | Should -Be 1
+    }
+}
+
 AfterAll {
     Remove-Item Function:\az,Function:\gh,Function:\ssh-keygen -ErrorAction SilentlyContinue
     Remove-Variable SqlsimArmAzureState -Scope Global -ErrorAction SilentlyContinue

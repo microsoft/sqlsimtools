@@ -115,6 +115,10 @@ attempts for HTTP 404 while GitHub makes that endpoint visible. Persistent
 404s fail explicitly and trigger cleanup; unrelated endpoints are not retried.
 Completion polling is bounded to 45 minutes; persistent API or permission errors
 fail explicitly. Secret/cloud cleanup still proceeds if workflow inspection fails.
+Python smoke tests use the configured server/database/authentication for explicit
+target and certificate-option checks. The raw `-c` live check runs only with
+integrated authentication: raw connection strings have no stdin-secret transport,
+so SQL/token modes explicitly skip it rather than put credentials in argv.
 
 The [registered preview workflow](../.github/workflows/studio-private-preview.yml)
 has an engine-only mode. It uses actual `windows-11-arm` hardware, VS 2026,
