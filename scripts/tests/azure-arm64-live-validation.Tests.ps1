@@ -114,6 +114,12 @@ BeforeAll {
             }
             'api repos/microsoft/sqlsimtools/actions/runs/123/artifacts' {
                 $s.NetworkLookups++
+                if ($s.ArtifactListFailures -gt 0) {
+                    $s.ArtifactListFailures--
+                    Write-Error 'gh: Not Found (HTTP 404)' -ErrorAction Continue
+                    $global:LASTEXITCODE=1
+                    return
+                }
                 $artifacts = if ($s.NetworkDelayed -and $s.NetworkLookups -eq 1) { @() }
                     elseif ($s.SqlConfig.compare_architectures) { @(@{name='sqlsim-network-ARM64'},@{name='sqlsim-network-x64'}) }
                     else { @(@{name='arm64-runner-network'}) }
@@ -227,6 +233,7 @@ Describe 'Ephemeral ARM64 SQL lifecycle' {
             PaaSServerCreated=$false;PaaSNetworkDisabled=$false;PaaSOnlyEntra=$false;DeploymentFails=$false
             FirewallRules=[Collections.Generic.List[object]]::new()
             NetworkLookups=0;NetworkDelayed=$false;StatusFailures=0;CompletionFailures=0
+            ArtifactListFailures=0
             StatusFailure='HTTP 502: Server Error';StatusReadAttempts=0
             CancelCalls=0;RunCancelled=$false
             SqlConfig=$null;BadRetryEvidence=$false;BadComparisonEvidence=$false;ComparisonTrialFails=$false
@@ -421,6 +428,22 @@ Describe 'Ephemeral ARM64 SQL lifecycle' {
         $state.StatusReadAttempts | Should -Be 2
         $state.CancelCalls | Should -Be 0
         $state.FirewallRules.Count | Should -Be 1
+    }
+    It 'recovers a newly dispatched run artifact-list 404 without cancelling the suite' {
+        $state.ArtifactListFailures=1
+        & $script:controller @script:parameters -Action Run -Target AzureSqlSqlAuth -ConnectionPolicy Redirect
+        $state.NetworkLookups | Should -Be 2
+        $state.CancelCalls | Should -Be 0
+        $state.GroupExists | Should -BeFalse
+        $state.SecretExists | Should -BeFalse
+    }
+    It 'bounds persistent dispatched-run artifact-list 404s and cleans up' {
+        $state.ArtifactListFailures=4
+        { & $script:controller @script:parameters -Action Run -Target AzureSqlSqlAuth } |
+            Should -Throw '*GitHub read failed*'
+        $state.NetworkLookups | Should -Be 3
+        $state.GroupExists | Should -BeFalse
+        $state.SecretExists | Should -BeFalse
         $state.GroupExists | Should -BeFalse
         $state.SecretExists | Should -BeFalse
     }

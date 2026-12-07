@@ -110,6 +110,9 @@ If the artifacts API has just listed the exact runner-network artifact but its
 archive endpoint returns HTTP 404, that download alone gets the same bounded
 retry. Other 404/permission errors still fail immediately; SQL trials are not
 rerun by this recovery.
+The exact newly dispatched run's artifact-list API also gets up to three
+attempts for HTTP 404 while GitHub makes that endpoint visible. Persistent
+404s fail explicitly and trigger cleanup; unrelated endpoints are not retried.
 Completion polling is bounded to 45 minutes; persistent API or permission errors
 fail explicitly. Secret/cloud cleanup still proceeds if workflow inspection fails.
 

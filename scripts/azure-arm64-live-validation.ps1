@@ -67,14 +67,17 @@ function Save-Receipt {
 }
 
 function Invoke-GitHubRead {
-    param([string[]]$Arguments,[switch]$ListedArtifact)
+    param([string[]]$Arguments,[switch]$ListedArtifact,[switch]$DispatchedRunArtifacts)
     for ($attempt = 1; $attempt -le 3; $attempt++) {
         $out = & gh @Arguments 2>&1
         if ($LASTEXITCODE -eq 0) { return $out }
         $diagnostics = $out -join "`n"
         $artifactNotReady = $ListedArtifact -and $Arguments[0] -eq 'run' -and $Arguments[1] -eq 'download' -and
             $diagnostics -match 'HTTP 404:.*?/actions/artifacts/\d+/zip'
-        if ($attempt -eq 3 -or (-not $artifactNotReady -and
+        $runArtifactsNotReady = $DispatchedRunArtifacts -and $Arguments[0] -eq 'api' -and
+            $Arguments[1] -eq "repos/$repository/actions/runs/$($receipt.github_run)/artifacts" -and
+            $receipt.github_run -match '^\d+$' -and $diagnostics -match 'HTTP 404'
+        if ($attempt -eq 3 -or (-not $artifactNotReady -and -not $runArtifactsNotReady -and
             $diagnostics -notmatch 'HTTP (429|5\d\d)|rate limit exceeded|connection reset|connection refused|timed out|TLS handshake timeout|temporary failure')) {
             throw "GitHub read failed: $diagnostics"
         }
@@ -257,7 +260,7 @@ function Open-RunnerIngress {
     $names = if ($CompareArchitectures) { @('sqlsim-network-ARM64','sqlsim-network-x64') } else { @('arm64-runner-network') }
     $opened = @{}
     do {
-        $out = Invoke-GitHubRead @('api',"repos/$repository/actions/runs/$($receipt.github_run)/artifacts")
+        $out = Invoke-GitHubRead -Arguments @('api',"repos/$repository/actions/runs/$($receipt.github_run)/artifacts") -DispatchedRunArtifacts
         $artifacts = ($out -join "`n") | ConvertFrom-Json
         foreach ($name in $names) {
         if ($artifacts.artifacts.name -contains $name -and -not $opened.ContainsKey($name)) {
