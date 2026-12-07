@@ -859,6 +859,41 @@ gh workflow run live-validation.yml --repo microsoft/sqlsimtools `
   Python live suites remain unvalidated; Entra/OIDC and macOS gates remain
   separate. No additional full-suite rerun or release was started.
 
+### Provisioned General Purpose follow-up (2026-12-07 UTC)
+
+- User requested General Purpose provisioned compute, not serverless.
+  `-ComputeModel Provisioned` selects **GP_Gen5_2**, 2 fixed vCores, 32 GiB
+  and LRS backup, without auto-pause/minimum capacity. The controller verifies
+  actual SKU/tier/family/capacity/objective and retains the database response.
+  Default serverless behavior and full-suite thresholds are unchanged.
+- Initial verification rejected Azure's valid `GP_Gen5_2` SKU spelling before
+  dispatch; both preliminary fixtures were deleted. `7a3d0fc` accepts the
+  valid base/full SKU representations while requiring the exact provisioned
+  objective, and retains rejected metadata for diagnosis.
+  [47736194626](https://github.com/microsoft/sqlsimtools/actions/runs/47736194626)
+  completed ARM64 with 3/15 failures, then hit a fresh x64 artifact-archive
+  HTTP 404. The controller cancelled x64 and deleted all owned resources.
+  The same archive became downloadable later. `a7b994c` adds bounded recovery
+  only for the exact just-listed archive, not arbitrary 404s or SQL failures.
+  Controller/safety checks pass **42/42**; lint and whitespace checks pass.
+- [Final paired run 47737708319](https://github.com/microsoft/sqlsimtools/actions/runs/47737708319)
+  completed on `a7b994c`. Azure metadata confirms provisioned `GP_Gen5_2`,
+  2 vCores, 34359738368-byte maximum size and null auto-pause/minimum capacity.
+  Matching native VS 18.12.12412.261 / ODBC 18.7.1.1 hosts used retry 3 /
+  delay 5. Native source is unchanged from the serverless experiment.
+- ARM64: **3/15 failed trials**, distributed 0/5 at one connection, 2/5 at
+  three and 1/5 at 25. x64: **3/15 failed trials**, distributed 0/5, 0/5
+  and 3/5 respectively. No timeouts. All failed trials had 08S01 connection
+  failures (three ARM64 connections, four x64); connected workers had zero
+  query failures. Provisioned compute does not eliminate the symptom.
+  Different fixtures/timing prevent a causal comparison of failure rates.
+- Both NIC control traces again contained no RST-filter event; reset sender
+  remains unknown. Database configuration, complete trial output, paired JSON,
+  trace text and Azure metrics are retained privately. All four fixtures
+  created during this request, run-only secrets and private parameter files
+  were independently verified absent. This is completed diagnostic evidence,
+  not a passing full native/Python live gate or a release authorization.
+
 Build it one platform at a time. Each step is done when it passes against
 `1.1.0` and the skill can start it by name.
 

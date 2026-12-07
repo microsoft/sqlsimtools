@@ -1,6 +1,6 @@
 # Session handoff: 1.1.0 and sqlsim Studio
 
-Updated: 2026-12-06 UTC. Continue on branch `1.1.0` in
+Updated: 2026-12-07 UTC. Continue on branch `1.1.0` in
 `microsoft/sqlsimtools`; its upstream is `origin/1.1.0`.
 This is a portable conversation handoff, not a full chat transcript.
 Private session files, credentials, connection history, browser bootstrap
@@ -252,6 +252,49 @@ Do not commit to `main`.
   Its complete teardown was independently verified. Native ARM64 full/Python
   live validation, Entra approval, real-Mac feedback, support docs, version
   stamping and RC remain open. No release/tag/PR/merge was created.
+
+## Provisioned General Purpose Azure SQL comparison (2026-12-07 UTC)
+
+- User requested provisioned compute instead of serverless. The controller now
+  supports `-ComputeModel Provisioned`, selecting General Purpose Gen5,
+  2 fixed vCores, 32-GiB storage and LRS backup, without auto-pause/minimum
+  capacity settings. Existing defaults remain unchanged. Actual returned
+  SKU/tier/family/capacity/objective are checked and retained before credentials
+  are published. Controller regressions pass **42/42**, with lint/whitespace
+  checks passing.
+- Two preliminary fixtures were deleted before dispatch because the new
+  validator initially rejected Azure's valid `GP_Gen5_2` SKU name. `7a3d0fc`
+  fixes that representation check and retains metadata even on rejection.
+  [Attempt 47736194626](https://github.com/microsoft/sqlsimtools/actions/runs/47736194626)
+  then completed ARM64 diagnostics (three failures / 15 trials), but a
+  newly listed x64 network artifact's archive returned HTTP 404. The controller
+  cancelled x64 and deleted the fixture. That archive was independently
+  downloadable later. `a7b994c` retries only a just-listed artifact's archive
+  404, within the existing three-attempt/ten-second bound; other permanent
+  errors remain immediate and SQL trials are not retried.
+- [Completed provisioned comparison 47737708319](https://github.com/microsoft/sqlsimtools/actions/runs/47737708319)
+  tested `a7b994c`. Actual database: `GP_Gen5_2`, capacity 2,
+  34359738368-byte maximum size, Online, null auto-pause/minimum capacity.
+  Both native hosts used VS 18.12.12412.261, ODBC 18.7.1.1 and retry 3 /
+  delay 5. Native source is unchanged from the earlier serverless comparison.
+
+  | Connections | ARM64 failed trials / 5 | x64 failed trials / 5 |
+  | --- | --- | --- |
+  | 1 | 0 | 0 |
+  | 3 | 2 | 0 |
+  | 25 | 1 | 3 |
+
+- Both architectures had **3/15 failed trials**, no timeouts. The six failed
+  trials reported 08S01 during connection attempts: three failed ARM64
+  connections and four failed x64 connections. Connected workers completed
+  queries with zero query failures. NIC traces again captured no RST-filter
+  events and did not identify the sender. Provisioned compute therefore does
+  not eliminate the issue; serverless is not its sole explanation.
+- Complete paired JSON/log/trace/metric evidence and database configuration
+  remain private. All four request-owned groups/resources, run secrets and
+  private parameter files were independently verified absent. Receipt status
+  is `diagnostics_completed`, not a passed live release gate. Full native/Python
+  live suites were not rerun. No release/tag/PR/merge was created.
 
 ## Larger native replay enhancement for upcoming 1.1.0 (2026-12-05)
 
