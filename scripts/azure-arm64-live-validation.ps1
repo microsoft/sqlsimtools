@@ -111,12 +111,12 @@ function New-AzureSqlDatabase {
     if ($ComputeModel -eq 'Provisioned') {
         $database = Invoke-Azure @('sql','db','show','--resource-group',$receipt.resource_group,
             '--server',$receipt.server,'--name',$receipt.database)
-        if ($database.sku.name -ne 'GP_Gen5' -or $database.sku.tier -ne 'GeneralPurpose' -or
+        $database | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath (Join-Path $runDirectory 'database-configuration.json')
+        if ($database.sku.name -notin 'GP_Gen5','GP_Gen5_2' -or $database.sku.tier -ne 'GeneralPurpose' -or
             $database.sku.family -ne 'Gen5' -or $database.sku.capacity -ne 2 -or
             $database.currentServiceObjectiveName -ne 'GP_Gen5_2') {
-            throw 'Azure SQL did not retain the requested General Purpose provisioned 2-vCore SKU.'
+            throw "Azure SQL did not retain the requested General Purpose provisioned 2-vCore SKU. Actual SKU: $($database.sku | ConvertTo-Json -Compress); objective: $($database.currentServiceObjectiveName)."
         }
-        $database | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath (Join-Path $runDirectory 'database-configuration.json')
         $receipt.database_sku = $database.sku
         Save-Receipt
     }

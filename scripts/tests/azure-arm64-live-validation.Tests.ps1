@@ -12,7 +12,7 @@ BeforeAll {
                 if ($a[2] -eq 'list-editions') {
                     $value = @(@{supportedServiceLevelObjectives=@(@{name=$a[[array]::IndexOf($a,'--service-objective')+1];status=$s.SkuStatus})})
                 } elseif ($a[2] -eq 'show') {
-                    $value=@{sku=@{name=($(if($s.BadProvisionedSku){'GP_S_Gen5'}else{'GP_Gen5'}));
+                    $value=@{sku=@{name=($(if($s.BadProvisionedSku){'GP_S_Gen5'}else{$s.ProvisionedSkuName}));
                         tier='GeneralPurpose';family='Gen5';capacity=2};currentServiceObjectiveName='GP_Gen5_2'}
                 } elseif ($s.ProvisionFails) { $global:LASTEXITCODE = 7 }
             }
@@ -202,7 +202,7 @@ Describe 'Ephemeral ARM64 SQL lifecycle' {
             StatusFailure='HTTP 502: Server Error';StatusReadAttempts=0
             CancelCalls=0;RunCancelled=$false
             SqlConfig=$null;BadRetryEvidence=$false;BadComparisonEvidence=$false;ComparisonTrialFails=$false
-            BadProvisionedSku=$false;SkuStatus='Available'
+            BadProvisionedSku=$false;SkuStatus='Available';ProvisionedSkuName='GP_Gen5_2'
         }
         $script:state = $global:SqlsimArmAzureState
         $script:parameters = @{OutputDirectory=(Join-Path $TestDrive ([guid]::NewGuid().ToString('N')))}
@@ -264,8 +264,12 @@ Describe 'Ephemeral ARM64 SQL lifecycle' {
         $state.GroupExists | Should -BeFalse
         $state.SecretExists | Should -BeFalse
     }
-    It 'uses and verifies General Purpose provisioned compute without serverless settings' {
+    It 'uses and verifies provisioned compute returned as <SkuName> without serverless settings' -TestCases @(
+        @{SkuName='GP_Gen5'},@{SkuName='GP_Gen5_2'}
+    ) {
+        param($SkuName)
         $state.SkuStatus='Default'
+        $state.ProvisionedSkuName=$SkuName
         & $script:controller @script:parameters -Action Run -Target AzureSqlSqlAuth -CompareArchitectures -ComputeModel Provisioned
         $creation=@($state.Calls | Where-Object { $_[0] -eq 'sql' -and $_[1] -eq 'db' -and $_[2] -eq 'create' })[0]
         $creation[[array]::IndexOf($creation,'--compute-model')+1] | Should -Be 'Provisioned'
@@ -274,7 +278,7 @@ Describe 'Ephemeral ARM64 SQL lifecycle' {
         $receipt=Get-ChildItem -LiteralPath $parameters.OutputDirectory -Recurse -Filter ephemeral-target.json |
             Get-Content -Raw | ConvertFrom-Json
         $receipt.compute_model | Should -Be 'Provisioned'
-        $receipt.database_sku.name | Should -Be 'GP_Gen5'
+        $receipt.database_sku.name | Should -Be $SkuName
         $receipt.database_sku.capacity | Should -Be 2
         $receipt.teardown | Should -Be 'verified_deleted'
         $state.GroupExists | Should -BeFalse
