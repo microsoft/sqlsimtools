@@ -177,10 +177,17 @@ BeforeAll {
                 New-Item -ItemType Directory -Path $directory -Force | Out-Null
                 if ($a -contains 'arm64-runner-network' -or $a -contains 'sqlsim-network-ARM64' -or $a -contains 'sqlsim-network-x64') {
                     @{ipv4=($(if($a -contains 'sqlsim-network-x64'){'203.0.113.6'}else{'203.0.113.4'}));
+                        ipv4_addresses=($(if($s.MacOSEgressMismatch){@('203.0.113.9')}else{$s.MacOSEgressIPs}));
                         evidence=($(if($s.BadMacOSEgress){'https'}else{'azure-sql-firewall-rejection'}));
                         server=$s.SqlConfig.server;tls_validation='mandatory';
                         github_run='123';source_commit=($(if ($s.BadNetwork) { 'b'*40 } else { 'a'*40 }))} |
                         ConvertTo-Json | Set-Content -LiteralPath (Join-Path $directory 'runner-network.json')
+                    @{success=$false;configuration=@{server=$s.SqlConfig.server;
+                        encryption=($(if($s.BadMacOSProbeTls){'Optional'}else{'Mandatory'}))};
+                        metrics=@{errors=@{list=@(foreach($address in $s.MacOSEgressIPs) {
+                            @{type='sql_error';message="Cannot open server '$($s.SqlConfig.server.Split('.')[0])' requested by the login. Client with IP address '$address' is not allowed to access the server."}
+                        })}}} | ConvertTo-Json -Depth 10 |
+                        Set-Content -LiteralPath (Join-Path $directory 'egress-probes.json')
                     return
                 }
                 if ($s.SqlConfig.compare_architectures) {
@@ -247,6 +254,7 @@ Describe 'Ephemeral ARM64 SQL lifecycle' {
             SqlConfig=$null;BadRetryEvidence=$false;BadComparisonEvidence=$false;ComparisonTrialFails=$false
             DispatchedWorkflow='';MacOSSourceConclusion='success';MacOSSourceCommit=('a'*40)
             BadMacOSEgress=$false
+            MacOSEgressIPs=@('203.0.113.4');MacOSEgressMismatch=$false;BadMacOSProbeTls=$false
             BadControlEvidence=$false;ControlWorkerFails=$false
             ConnectionPolicy='Proxy';BadConnectionPolicy=$false
             BadProvisionedSku=$false;SkuStatus='Available';ProvisionedSkuName='GP_Gen5_2'
@@ -287,6 +295,32 @@ Describe 'Ephemeral ARM64 SQL lifecycle' {
         $state.BadMacOSEgress=$true
         { & $script:controller @script:parameters -Action Run -Target AzureSqlSqlAuth `
             -RunnerPlatform MacOSArm64 -MacOSBuildRun 456 } | Should -Throw '*SQL-observed egress*'
+        $state.FirewallRules.Count | Should -Be 0
+        $state.GroupExists | Should -BeFalse
+        $state.SecretExists | Should -BeFalse
+    }
+    It 'opens separate exact rules for each SQL-observed macOS egress IP' {
+        $state.MacOSEgressIPs=@('203.0.113.4','203.0.113.8')
+        & $script:controller @script:parameters -Action Run -Target AzureSqlSqlAuth `
+            -RunnerPlatform MacOSArm64 -MacOSBuildRun 456
+        $state.FirewallRules.Count | Should -Be 2
+        @($state.FirewallRules | Where-Object { $_.startIpAddress -ne $_.endIpAddress }).Count | Should -Be 0
+        ($state.FirewallRules.startIpAddress -join ',') | Should -Be '203.0.113.4,203.0.113.8'
+        $state.GroupExists | Should -BeFalse
+        $state.SecretExists | Should -BeFalse
+    }
+    It 'does not trust macOS metadata without matching raw SQL rejection evidence' {
+        $state.MacOSEgressMismatch=$true
+        { & $script:controller @script:parameters -Action Run -Target AzureSqlSqlAuth `
+            -RunnerPlatform MacOSArm64 -MacOSBuildRun 456 } | Should -Throw '*does not match the retained SQL*'
+        $state.FirewallRules.Count | Should -Be 0
+        $state.GroupExists | Should -BeFalse
+        $state.SecretExists | Should -BeFalse
+    }
+    It 'does not trust mandatory-TLS metadata when the retained macOS probe used optional encryption' {
+        $state.BadMacOSProbeTls=$true
+        { & $script:controller @script:parameters -Action Run -Target AzureSqlSqlAuth `
+            -RunnerPlatform MacOSArm64 -MacOSBuildRun 456 } | Should -Throw '*mandatory TLS*'
         $state.FirewallRules.Count | Should -Be 0
         $state.GroupExists | Should -BeFalse
         $state.SecretExists | Should -BeFalse

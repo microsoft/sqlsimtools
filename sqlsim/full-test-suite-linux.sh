@@ -1159,8 +1159,9 @@ if [ "$IS_AZURE" -eq 1 ]; then
   REPLAY_DB="$DATABASE"
   REPLAY_AZURE_FIXTURE="$TEST_DIR/clean-replay-azure.xml"
   fixture_xml="$(<"$REPLAY_FIXTURE")"
+  fixture_database="$(printf '%s' "$DATABASE" | sed 's/[\\&|]/\\&/g')"
   for recorded_db in master tempdb; do
-    fixture_xml="${fixture_xml//"<action name=\"database_name\" package=\"sqlserver\"><value><![CDATA[$recorded_db]]>"/"<action name=\"database_name\" package=\"sqlserver\"><value><![CDATA[$DATABASE]]>"}"
+    fixture_xml="$(sed "s|<action name=\"database_name\" package=\"sqlserver\"><value><!\\[CDATA\\[$recorded_db\\]\\]>|<action name=\"database_name\" package=\"sqlserver\"><value><![CDATA[$fixture_database]]>|g" <<<"$fixture_xml")"
   done
   printf '%s\n' "$fixture_xml" > "$REPLAY_AZURE_FIXTURE"
   REPLAY_FIXTURE="$REPLAY_AZURE_FIXTURE"

@@ -145,9 +145,10 @@ For macOS Homebrew live testing, use the same controller with
 `-RunnerPlatform MacOSArm64 -MacOSBuildRun <successful-source-run>` and
 `-Target AzureSqlSqlAuth -ConnectionPolicy Redirect`. The source run must
 match the exact ref being tested. Hosted macOS HTTPS and SQL egress IPs can
-differ: derive the exact SQL client IP from the expected server's firewall
-rejection using a certificate-validating `-N m` probe, never from an HTTPS
-IP-discovery service or by opening an IP range. Fresh live runners need
+differ, and SQL egress can vary with concurrency. Use the bounded connection
+bursts and retained mandatory-TLS firewall rejections to evidence each exact
+SQL egress address (at most four separate rules); never use an HTTPS
+IP-discovery service, a single-connection sample, or an IP range. Fresh live runners need
 GNU coreutils (`gtimeout`) and `jq`; human desktop acceptance stays separate.
 Homebrew's private `python` launcher sets the trusted OpenSSL library directory
 before starting its virtual-environment interpreter; use it for installed

@@ -191,7 +191,7 @@ jobs:
           brew trust microsoft/mssql-release
           brew install msodbcsql18
           odbcinst -q -d -n 'ODBC Driver 18 for SQL Server'
-      - name: Discover the SQL connection's actual egress IPv4
+      - name: Discover the SQL connections' actual egress IPv4 addresses
         if: ${{ inputs.arm64_sql_config != '' }}
         shell: pwsh
         env:
@@ -200,18 +200,21 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $config = $env:ARM64_SQL_CONFIG | ConvertFrom-Json
           if (-not $env:SQLSIM_SQL_PASSWORD) { throw 'Run-only SQL secret is missing.' }
-          $probe = $env:SQLSIM_SQL_PASSWORD | & /opt/homebrew/bin/sqlsim `
-            -S $config.server -d $config.database -U $config.username -P - -N m `
-            -Q 'SELECT 1' -n 1 -l 10 -json
-          $probeExit = $LASTEXITCODE
+          $probes = @(foreach ($burst in 1..4) {
+            $probe = $env:SQLSIM_SQL_PASSWORD | & /opt/homebrew/bin/sqlsim `
+              -S $config.server -d $config.database -U $config.username -P - -N m `
+              -Q 'SELECT 1' -n 128 -l 10 -json
+            $probeExit = $LASTEXITCODE
+            $probe | Out-Host
+            if ($probeExit -eq 0) { throw 'SQL unexpectedly accepts connections before exact-IP rules exist.' }
+            ($probe -join "`n") | ConvertFrom-Json
+          })
           Remove-Item Env:SQLSIM_SQL_PASSWORD
-          $probe | Out-Host
-          if ($probeExit -eq 0) { throw 'SQL unexpectedly accepts connections before the exact-IP rule exists.' }
-          $ip = & ./scripts/get-azure-sql-egress-ip.ps1 -Server $config.server `
-            -Probe (($probe -join "`n") | ConvertFrom-Json)
+          $ips = @(& ./scripts/get-azure-sql-egress-ip.ps1 -Server $config.server -Probe $probes)
           $directory = Join-Path $env:RUNNER_TEMP 'arm64-network'
           New-Item -ItemType Directory -Path $directory | Out-Null
-          @{ipv4=$ip;github_run=$env:GITHUB_RUN_ID;source_commit=$env:SOURCE_COMMIT;
+          $probes | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath (Join-Path $directory 'egress-probes.json')
+          @{ipv4=$ips[0];ipv4_addresses=$ips;github_run=$env:GITHUB_RUN_ID;source_commit=$env:SOURCE_COMMIT;
             evidence='azure-sql-firewall-rejection';server=$config.server;tls_validation='mandatory'} |
             ConvertTo-Json | Set-Content -LiteralPath (Join-Path $directory 'runner-network.json')
           # GitHub otherwise propagates the native probe's expected firewall-rejection exit code.

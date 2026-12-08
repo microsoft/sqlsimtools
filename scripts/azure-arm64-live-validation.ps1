@@ -276,6 +276,7 @@ function Open-RunnerIngress {
             $network = Get-Content -LiteralPath (Join-Path $directory 'runner-network.json') -Raw | ConvertFrom-Json
             $ip = [Net.IPAddress]::Parse($network.ipv4)
             if ($ip.AddressFamily -ne [Net.Sockets.AddressFamily]::InterNetwork -or
+                $ip.ToString() -cne $network.ipv4 -or
                 $network.ipv4 -in '0.0.0.0','255.255.255.255' -or [Net.IPAddress]::IsLoopback($ip) -or
                 $network.github_run -ne $receipt.github_run -or $network.source_commit -ne $receipt.source_commit) {
                 throw 'Runner network evidence does not match the requested run/source.'
@@ -285,16 +286,28 @@ function Open-RunnerIngress {
                  $network.server -ne $receipt.sql_address -or $network.tls_validation -ne 'mandatory')) {
                 throw 'macOS requires SQL-observed egress evidence from a certificate-validating connection, not an HTTPS address.'
             }
+            $addresses = @($network.ipv4)
+            if ($RunnerPlatform -eq 'MacOSArm64') {
+                $probes = Get-Content -LiteralPath (Join-Path $directory 'egress-probes.json') -Raw | ConvertFrom-Json
+                $addresses = @(& (Join-Path $PSScriptRoot 'get-azure-sql-egress-ip.ps1') -Probe $probes -Server $receipt.sql_address)
+                if (($network.ipv4_addresses -join ',') -cne ($addresses -join ',') -or
+                    $network.ipv4 -cne $addresses[0]) {
+                    throw 'macOS address metadata does not match the retained SQL firewall rejections.'
+                }
+            }
             if ($Target -eq 'AzureSqlSqlAuth') {
                 Assert-AzureSqlAuthentication
                 $rules = @(Invoke-Azure @('sql','server','firewall-rule','list','--resource-group',$receipt.resource_group,'--server',$receipt.server))
                 if ($rules.Count -ne $opened.Count -or @($rules | Where-Object {
                     -not $opened.ContainsKey($_.name) -or $_.startIpAddress -ne $opened[$_.name] -or $_.endIpAddress -ne $opened[$_.name]
                 }).Count) { throw 'Unexpected Azure SQL firewall rules appeared; refusing alteration.' }
-                $ruleName = if ($CompareArchitectures) { $name } else { "runner-$($receipt.github_run)" }
-                Invoke-Azure @('sql','server','firewall-rule','create','--resource-group',$receipt.resource_group,
-                    '--server',$receipt.server,'--name',$ruleName,'--start-ip-address',$network.ipv4,'--end-ip-address',$network.ipv4) | Out-Null
-                $opened[$ruleName] = $network.ipv4
+                for ($index = 0; $index -lt $addresses.Count; $index++) {
+                    $ruleName = if ($CompareArchitectures) { $name } else { "runner-$($receipt.github_run)" }
+                    if ($index -gt 0) { $ruleName += "-$index" }
+                    Invoke-Azure @('sql','server','firewall-rule','create','--resource-group',$receipt.resource_group,
+                        '--server',$receipt.server,'--name',$ruleName,'--start-ip-address',$addresses[$index],'--end-ip-address',$addresses[$index]) | Out-Null
+                    $opened[$ruleName] = $addresses[$index]
+                }
                 $rules = @(Invoke-Azure @('sql','server','firewall-rule','list','--resource-group',$receipt.resource_group,'--server',$receipt.server))
                 if ($rules.Count -ne $opened.Count -or @($rules | Where-Object {
                     -not $opened.ContainsKey($_.name) -or $_.startIpAddress -ne $opened[$_.name] -or $_.endIpAddress -ne $opened[$_.name]

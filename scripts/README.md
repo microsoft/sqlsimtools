@@ -51,15 +51,18 @@ ephemeral controller and its verified cleanup contract:
 ```
 
 The source run must have passed on the exact requested ref's commit before
-provisioning. Only this macOS runner's evidenced IPv4 is allowed; credentials
+provisioning. Only this macOS runner's evidenced IPv4 addresses are allowed; credentials
 use a run-only secret and a private file, never process arguments. Installed
 native/Python/Studio smoke and full suites run without test retries.
 macOS runners can use different outbound addresses for HTTPS and SQL. Before
-opening ingress, the workflow uses a certificate-validating `-N m` SQL probe
-and extracts the one client IPv4 reported by the expected Azure SQL server's
-firewall rejection. HTTPS IP-discovery services are not SQL egress evidence.
-Ambiguous addresses, unrelated errors, and Azure's broad `0.0.0.0` rule are
-rejected rather than opening a range or bypassing policy.
+opening ingress, the workflow uses four certificate-validating `-N m` bursts
+of 128 connection attempts against the closed firewall. The controller checks
+the retained raw rejection JSON and allows at most four individually observed
+client IPv4 addresses, with a separate exact-IP rule for each. Sampling one
+connection is insufficient: macOS SQL egress can also vary under concurrency.
+HTTPS IP-discovery services are not SQL egress evidence. Unrelated errors,
+unverified addresses, larger sets, and Azure's broad `0.0.0.0` rule are rejected
+rather than opening a range or bypassing policy.
 The bottle's private `python` launcher exposes its Homebrew OpenSSL dependency
 only to the Python process. Both the sqlpysim CLI and Studio use this launcher,
 as does installed-package validation: a successful driver import alone does
