@@ -21,9 +21,12 @@ on-premises and in Azure without a restore.
 - AdventureWorksLT, reachable from the machine running Studio. Azure SQL
   Database offers it as a sample at creation; for SQL Server, install it from
   the Microsoft sample databases.
-- SQL Server 2019 or later, Azure SQL Database, Azure SQL Managed Instance, or
-  SQL database in Microsoft Fabric. Nothing here requires SQL Server 2022 or a
-  compatibility level above 150.
+- SQL Server 2025 (fully tested and validated), Azure SQL Database, Azure SQL
+  Managed Instance, or SQL database in Microsoft Fabric. Earlier SQL Server
+  versions are expected to work but are not fully tested and verified; please
+  [report problems](https://github.com/microsoft/sqlsimtools/issues/new/choose).
+  Nothing here requires a compatibility level above 150; this describes the
+  scripts' feature requirements, not additional validated server versions.
 - The extracted sqlsimtools package, or a source build from `sqlsimstudio` with
   `.\build.ps1 -Runtime win-x64`.
 

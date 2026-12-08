@@ -192,17 +192,13 @@ You need access to one of the following SQL Server platforms. Choose the option 
 
 sqlsim supports all SQL Server versions and editions through ODBC Driver 18, including bare metal servers, virtual machines (Hyper-V, VMware), SQL Server on Linux, SQL Server in a container, and SQL Server containers running in a Kubernetes cluster:
 
-**Supported Versions:**
-- **SQL Server 2025** (all editions)
-- **SQL Server 2022** (all editions)
-- **SQL Server 2019** (all editions)
-- **SQL Server 2017** (all editions)
-- **SQL Server 2016** (all editions)
-- **SQL Server 2014** (all editions)
-- **SQL Server 2012** (all editions)
-- **SQL Server 2008 R2** (all editions, basic support)
-- **SQL Server 2008** (all editions, basic support)
-- **SQL Server 2005 and earlier** (may work with limited functionality)
+**SQL Server validation policy (1.1.0+):**
+SQL Server 2025 is fully tested and validated. Earlier SQL Server versions are
+expected to work but are not fully tested and verified. If you encounter a
+problem with an earlier version, please
+[file an issue](https://github.com/microsoft/sqlsimtools/issues/new/choose).
+Feature-specific authentication/encryption minimums still apply; they do not
+mean every server version or edition has been validated.
 
 **Supported Editions:**
 - **Developer Edition** (free, full-featured, for non-production use only)

@@ -54,8 +54,22 @@
 | --- | --- | --- | --- |
 | **[sqlsim Studio](sqlsimstudio/)** configures, runs, monitors, replays, and compares workloads in a self-contained local browser app. | **[sqlsim](sqlsim/)** is a C++/ODBC workload engine for low-overhead query, script, replay, and concurrent load testing. | **[sqlpysim](sqlpysim/)** is a Public Preview Python port that shares sqlsim's core workload interface, with documented compatibility gaps. | **[GitHub Copilot and other agents](#agent-ready-by-design)** use the bundled skills and the sqlsimtools Workload Builder to design, run, and compare workloads from plain-language requests. |
 
-All four target SQL Server 2019, 2022, and 2025, Azure SQL Database, Azure SQL
-Managed Instance, and SQL database in Microsoft Fabric.
+All four target SQL Server, Azure SQL Database, Azure SQL Managed Instance,
+and SQL database in Microsoft Fabric. Starting with 1.1.0, SQL Server 2025 is
+fully tested and validated. Earlier SQL Server versions are expected to work
+but are not fully tested and verified; please
+[report any problems](https://github.com/microsoft/sqlsimtools/issues/new/choose).
+
+## What's new in 1.1.0
+
+**In development -- not released yet.** Read the
+[1.1.0 features, fixes, and driver updates](RELEASE-NOTES.md#whats-new-in-110-unreleased)
+for the complete changes since 1.0.0:
+
+- Whole-run cancellation deadlines and larger native replay captures.
+- Studio Live A/B comparisons, recent connections, and updated Python/Studio drivers.
+- Native output, statistics, startup, and file-path fixes.
+- Shared workload examples and hands-on tutorials with Studio screenshots.
 
 ## Get Started
 

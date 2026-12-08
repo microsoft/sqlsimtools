@@ -65,7 +65,7 @@ flowchart LR
 |---|---|
 | **Python 3.10+** | Provided by `actions/setup-python`. |
 | **`mssql-python`** | `pip install mssql-python`; the cross-platform driver `sqlpysim` uses. |
-| **A reachable SQL target** | A throwaway SQL Server on the runner (`mcr.microsoft.com/mssql/server:2022-latest`), Azure SQL, or any reachable instance. |
+| **A reachable SQL target** | A throwaway SQL Server 2025 on the runner (`mcr.microsoft.com/mssql/server:2025-latest`), Azure SQL, or any reachable instance. |
 | **A pinned `sqlpysim`** | Fetch a fixed release of `sqlpysim.py` so runs are reproducible. |
 | **A workload `.sql`** | The queries to replay under load (see Step 1). |
 
@@ -130,7 +130,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       sql:
-        image: mcr.microsoft.com/mssql/server:2022-latest
+        image: mcr.microsoft.com/mssql/server:2025-latest
         env:
           ACCEPT_EULA: "Y"
           MSSQL_SA_PASSWORD: ${{ secrets.MSSQL_SA_PASSWORD }}

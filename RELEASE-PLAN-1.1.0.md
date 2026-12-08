@@ -494,16 +494,28 @@ Starting with 1.1.0, the public support statement is:
 - Keep SQL Server 2019 and 2022 in the bug-report and Private Preview
   issue-template dropdowns so users can report problems with them.
 
-Statements to update for 1.1.0:
+Support-policy updates completed for 1.1.0 (2026-12-07):
 
-| File | Current claim | Change |
+| File | Previous claim | 1.1.0 wording |
 | --- | --- | --- |
-| `README.md`, `PROJECT-GUIDE.md`, `FAQ.md`, `BACKLOG.md` | Targets SQL Server 2019, 2022, and 2025 | Use the policy statement. |
-| `sqlsim/sqlsim.md` | Lists supported versions from SQL Server 2005 through 2025 | Replace the list with the policy statement. This manual ships in release archives. |
-| `DRIVER-COMPATIBILITY.md` | The release matrix names SQL Server 2022 | Name SQL Server 2025. |
-| `.github/copilot-instructions.md` | All tools target SQL Server 2019, 2022, and 2025 | Use the policy statement. |
-| `examples/sql/adventureworkslt/README.md` | Requires SQL Server 2019 or later | Name SQL Server 2025 as validated; earlier versions are expected to work. |
-| `sqlpysim/sqlpysim.md`, `sqlpysim/examples/github-actions-ci/README.md` | Container examples use `mssql/server:2022-latest` | Use `mssql/server:2025-latest`. |
+| `README.md`, `PROJECT-GUIDE.md`, `FAQ.md`, `BACKLOG.md` | Targets SQL Server 2019, 2022, and 2025 | Policy statement distinguishes SQL Server 2025 validation from expected older-version compatibility. |
+| `sqlsim/sqlsim.md` | Lists supported versions from SQL Server 2005 through 2025 | Policy statement replaces the list in the shipped manual. |
+| `DRIVER-COMPATIBILITY.md` | The release matrix names SQL Server 2022 | Release matrix targets SQL Server 2025. |
+| `.github/copilot-instructions.md` | All tools target SQL Server 2019, 2022, and 2025 | Policy statement preserves feature-specific minimums. |
+| `examples/sql/adventureworkslt/README.md` | Requires SQL Server 2019 or later | SQL Server 2025 is validated; older versions are expected to work, with script feature requirements distinguished. |
+| `sqlpysim/sqlpysim.md`, `sqlpysim/examples/github-actions-ci/README.md` | Container examples use `mssql/server:2022-latest` | Examples use `mssql/server:2025-latest`. |
+
+Driver documentation now separates the native ODBC 18.0 compatibility floor
+from tested 18.7.1.1, the Python 1.19.0 complete-feature requirement, and Studio's
+bundled SqlClient 7.1.2. Candidate evidence includes the completed Ubuntu,
+ARM64 SQL-auth, and local Python Entra checks without marking native Entra
+coverage passed. The published baseline in `.github/driver-versions.json`
+stays unchanged until final sign-off.
+
+The [1.1.0 release notes](RELEASE-NOTES.md#whats-new-in-110-unreleased) now group implemented
+features, fixes, driver requirements, packaging/preview changes, and known gaps
+relative to v1.0.0. They remain explicitly unreleased; this documentation work
+does not pass the remaining RC gates or create a release.
 
 ## On-demand live validation
 

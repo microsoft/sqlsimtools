@@ -235,10 +235,10 @@ For Windows users, install SQL Server locally:
 The easiest cross-platform option is SQL Server in Docker:
 
 ```bash
-# Pull and run SQL Server 2022 container
+# Pull and run SQL Server 2025 container
 docker run -e "ACCEPT_EULA=Y" -e "MSSQL_SA_PASSWORD=YourStrong@Passw0rd" \
     -p 1433:1433 --name sqlserver \
-    -d mcr.microsoft.com/mssql/server:2022-latest
+    -d mcr.microsoft.com/mssql/server:2025-latest
 
 # Wait for startup (~30 seconds), then test
 printf '%s\n' 'YourStrong@Passw0rd' | python3 sqlpysim.py -S localhost -U sa -P - -C -Q "SELECT @@VERSION"
@@ -2267,7 +2267,7 @@ $token = (az account get-access-token --resource https://database.windows.net/ -
 # Start SQL Server container
 docker run -e "ACCEPT_EULA=Y" -e "MSSQL_SA_PASSWORD=YourStrong@Passw0rd" \
     -p 1433:1433 --name sqlserver \
-    -d mcr.microsoft.com/mssql/server:2022-latest
+    -d mcr.microsoft.com/mssql/server:2025-latest
 
 # Wait for SQL Server to start (about 30 seconds)
 sleep 30

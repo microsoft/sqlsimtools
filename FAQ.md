@@ -12,8 +12,12 @@
 
 A family of tools for SQL workload engineering: building a repeatable workload,
 running it under controlled concurrency, measuring it, and comparing runs. It
-targets SQL Server 2019, 2022, and 2025, Azure SQL Database, Azure SQL Managed
-Instance, and SQL database in Microsoft Fabric. There are four ways to work:
+targets SQL Server, Azure SQL Database, Azure SQL Managed Instance, and SQL
+database in Microsoft Fabric. Starting with 1.1.0, SQL Server 2025 is fully
+tested and validated. Earlier SQL Server versions are expected to work but are
+not fully tested and verified; please
+[report problems](https://github.com/microsoft/sqlsimtools/issues/new/choose).
+There are four ways to work:
 
 - **sqlsim Studio**: a local browser app to configure, run, monitor, replay,
   and compare workloads.

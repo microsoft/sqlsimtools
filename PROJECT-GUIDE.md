@@ -51,10 +51,14 @@ there does not mean it is scheduled. To propose or follow specific work, open a
 
 All tools support:
 
-- SQL Server 2019, 2022, 2025
+- SQL Server 2025 (fully tested and validated starting with 1.1.0)
 - Azure SQL Database
 - Azure SQL Managed Instance
 - SQL database in Microsoft Fabric
+
+Earlier SQL Server versions are expected to work but are not fully tested and
+verified. Please [report problems](https://github.com/microsoft/sqlsimtools/issues/new/choose)
+if you encounter them. Feature-specific server requirements still apply.
 
 ## Prerequisites
 

@@ -16,8 +16,11 @@ specific item, open a
 | `sqlpysim` | Source distribution validated on Windows x64 and Ubuntu 24.04 and 26.04 LTS x64 | Public Preview; compatibility work continues. |
 | `sqlsim Studio` | v1.0 Public Preview on Windows x64 | Ubuntu x64, Windows ARM64, and macOS ARM64 remain Private Preview pending platform validation; the public, unsupported macOS Homebrew experiment does not promote platform support. |
 
-Platform support targets SQL Server 2019, 2022, and 2025, Azure SQL Database,
-Azure SQL Managed Instance, and SQL database in Microsoft Fabric.
+Platform support targets SQL Server, Azure SQL Database, Azure SQL Managed
+Instance, and SQL database in Microsoft Fabric. Starting with 1.1.0, SQL Server
+2025 is fully tested and validated. Earlier SQL Server versions are expected to
+work but are not fully tested and verified; please
+[report problems](https://github.com/microsoft/sqlsimtools/issues/new/choose).
 
 ## Open
 
@@ -224,34 +227,16 @@ Azure SQL Managed Instance, and SQL database in Microsoft Fabric.
   See the contract and validation status
   in [RELEASE-PLAN-1.1.0.md](RELEASE-PLAN-1.1.0.md#maximum-runtime-feature-contract).
 - **Adopt `mssql-python` 1.19.0 in sqlpysim (1.1.0 candidate).** Its public
-  `Cursor.cancel()` API is required for `-maxruntime`. On 2026-11-30, the
-  official `v1.19.0` source tag was built and installed in an isolated Python
-  3.13.17 environment: Windows x64 live smoke 53/53, full suite 94/94, and
-  unit tests 31/31 pass. Real cancellation of two active ten-second queries
-  at a one-second deadline passed. The published wheel remains unavailable
-  through the configured feed/direct secure download route; source-built
-  validation does not establish published-artifact compatibility.
-  1.0.0 stays on
-  1.15.0; see "sqlpysim stays on `mssql-python` 1.15.0 for now" in
-  [RELEASE-NOTES.md](RELEASE-NOTES.md). 1.16.0 passed the Windows x64 suites on
-  2026-10-13 (smoke 53/53, full 93/93, unit 21/21); the Windows test details
-  are recorded in [#15](https://github.com/microsoft/sqlsimtools/issues/15).
-  The `1.1.0` branch now pins 1.19.0 in `requirements.txt` and `setup.py`.
-  Historical 1.18.0 offline checks passed on Windows x64 on 2026-11-23 (unit 21/21, `pip-audit`
-  and `bandit` clean, CLI startup). On 2026-11-23, live Windows x64 validation
-  also passed: smoke 53/53 and full suite 93/93, including
-  `Application name: MSSQL-Python` matching `APP_NAME()`. The target was local
-  SQL Server 17.0.5065.9 Developer Edition over Windows integrated auth and
-  ODBC Driver 18.7.1.1. The Rust-versus-ODBC question is answered:
-  the default native provider is `msodbcsql18`, the opt-in `mssql-odbc`
-  provider is unused, and `mssql-python-rs` 0.5.0 and `mssql-python-odbc`
-  18.6.2.2 publish Windows ARM64 and manylinux x86_64 wheels. Remaining gates
-  before 1.19.0 counts as a release-validated baseline: validate the published
-  Windows x64 wheel, then Ubuntu x64 and Windows
-  ARM64 suites; Azure SQL Database with access-token and Microsoft Entra
-  authentication; and the release matrix against SQL Server 2025. After those
-  pass, update `.github/driver-versions.json`, DRIVER-COMPATIBILITY.md, and
-  RELEASE-NOTES.md.
+  `Cursor.cancel()` API is required for `-maxruntime`, so older drivers are not
+  supported for the complete 1.1.0 feature set. Both requirements and package
+  metadata pin 1.19.0. Published-wheel checks now pass on Windows x64 and Ubuntu
+  x64 against SQL Server 2025, Windows ARM64 against Azure SQL with SQL auth,
+  and local Windows x64 Azure SQL Entra for Python. Native local Entra full
+  coverage remains incomplete and its investigation is deferred in #52.
+  See [Driver Compatibility](DRIVER-COMPATIBILITY.md) and the
+  [release plan](RELEASE-PLAN-1.1.0.md) for exact evidence and final candidate
+  checks. The machine-readable release baseline remains at the last published
+  1.0.0 version, 1.15.0, until RC sign-off; do not treat it as the 1.1.0 minimum.
 - **Compute sqlsim's displayed batch total in 64-bit arithmetic.** The
   "Total batches to execute" line and the JSON `total_batches` value multiply
   threads, iterations, and batches as `int` before widening

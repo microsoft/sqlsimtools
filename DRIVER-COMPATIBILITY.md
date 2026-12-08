@@ -10,8 +10,9 @@ This document defines supported and tested client-driver versions for tools in t
 
 ## Current Baseline
 
-Last validated policy update: 2026-10-13. The machine-readable tracked versions
-are in [`.github/driver-versions.json`](.github/driver-versions.json); the
+This table records the **last published release, 1.0.0**, not the minimums for
+1.1.0 below. Last validated policy update: 2026-10-13. The machine-readable
+tracked versions are in [`.github/driver-versions.json`](.github/driver-versions.json); the
 release workflow writes them into every draft GitHub Release.
 
 | Tool | Driver | Tracked version | Source |
@@ -20,6 +21,26 @@ release workflow writes them into every draft GitHub Release.
 | `sqlsim` Ubuntu | Microsoft ODBC Driver 18 for SQL Server, unixODBC 2.3.14 | 18.7.1.1 | Installed on the host |
 | `sqlpysim` | `mssql-python` | 1.15.0 | `sqlpysim/requirements.txt`; bundles its own ODBC Driver 18 build |
 | sqlsim Studio | `Microsoft.Data.SqlClient` | 7.1.0 | Compiled into Studio; used only for Query Store collection |
+
+### Minimum supported versions for 1.1.0
+
+| Component | Minimum / distribution requirement | Tested 1.1.0 candidate |
+| --- | --- | --- |
+| Native sqlsim | ODBC Driver **18.0**, the existing compatibility floor within the 18.x family | **18.7.1.1** |
+| sqlpysim | **mssql-python 1.19.0** for the complete feature set, including whole-run cancellation | **1.19.0**, pinned in `requirements.txt` and `setup.py` |
+| Studio Query Store collection | **Microsoft.Data.SqlClient 7.1.2**, bundled into Studio | **7.1.2**; users do not install or select this dependency |
+
+**Minimum compatibility is not full validation.** ODBC 18.0 is the documented
+native floor, not a claim that every 18.x build was retested. Recommend
+18.7.1.1 when a user wants the tested version. Driver availability on the
+selected OS and feature-specific authentication/encryption requirements still
+apply. ODBC 17 is not supported; sqlsim requests the Driver 18 name.
+
+For sqlpysim 1.1.0, older drivers are not supported for the complete tool:
+`-maxruntime` requires the public `Cursor.cancel()` API introduced in 1.19.0.
+Use the exact requirements shipped with the release. Newer 1.x versions are
+best-effort until validated, not an instruction to unpin the package.
+The host ODBC minimum does not select sqlpysim's bundled ODBC components.
 
 ### 1.1.0 candidate versions
 
@@ -31,11 +52,17 @@ the Studio `Microsoft.Data.SqlClient` version directly from
 `sqlsimstudio/server/SqlsimStudio.csproj`, so finish the Studio live checks
 before tagging 1.1.0.
 
-| Tool | Driver | Candidate | Windows x64 validation status |
+| Tool | Driver | Candidate | Recorded validation before final RC |
 | --- | --- | --- | --- |
-| `sqlsim` Windows and Ubuntu | Microsoft ODBC Driver 18 for SQL Server | 18.7.1.1, unchanged | Still the latest on winget, `packages.microsoft.com`, and Homebrew. Windows x64 live smoke passed 48/48; full suite passed 247/247 with two 1024-thread scale tests skipped. Ubuntu live revalidation is pending. |
-| `sqlpysim` | `mssql-python` | 1.19.0 (2026-11-30 candidate for `Cursor.cancel()` / #49) | Published Windows x64 CPython 3.13 wheel validated 2026-12-03: Python 3.13.17 unit 31/31, SQL Server 2025 live smoke 53/53 and full suite 94/94, with no suite skips. Four focused live cancellation/completion checks pass. The wheel and its ODBC/RS dependencies match official PyPI hashes; `pip check` passes. Ubuntu, Windows ARM64 execution, and Azure validation remain pending. Historical 1.18.0 results: unit 21/21, `pip-audit` and `bandit` clean, live smoke 53/53 and full suite 93/93. Those historical checks do not validate 1.19.0. The default native provider remains `msodbcsql18`; sqlpysim does not select a provider. |
+| `sqlsim` Windows and Ubuntu | Microsoft ODBC Driver 18 for SQL Server | 18.7.1.1, unchanged | Windows x64 SQL Server 2025 validation passed with scale exclusions on the shared machine. Ubuntu x64 full suite passed 210/210, including scale tests, on the dedicated Azure fixture. Windows ARM64 Azure SQL SQL-auth/Redirect full suite passed 243 checks with scale exclusions. Local native Entra full coverage remains incomplete; the transport investigation is deferred in #52. |
+| `sqlpysim` | `mssql-python` | 1.19.0 (`Cursor.cancel()` / #49) | Published Windows x64 wheel: SQL Server 2025 smoke 53/53, full 94/94, unit 31/31, plus focused cancellation checks. Ubuntu x64: smoke 53, full 93 with one Kerberos skip, unit 31. Windows ARM64 Azure SQL SQL-auth and local Windows x64 Azure SQL Entra each passed smoke 52 and full 91 with secret-transport/local-auth skips. See the release plan for exact targets, commits, exclusions, and evidence. |
 | sqlsim Studio | `Microsoft.Data.SqlClient` | 7.1.2 | Build, startup smoke, offline suite (75 passed; 4 live-only tests skipped), and live full suite (91/91) passed on Windows x64. The live smoke captured a Query Store before/after delta on AdventureWorks. The transitive NuGet audit reported no vulnerable packages. Restore resolves `System.Security.Cryptography.Pkcs` 9.0.21; the self-contained executable actually bundles 10.0.15 from the ASP.NET runtime pack. Both versions patch GHSA-846f-f764-76mx and GHSA-2fmv-rv2c-59x7. Embedded assembly hashes and versions were verified; see the release plan for artifact identities. |
+
+These are development-candidate results, not blanket platform/authentication
+coverage or final-RC sign-off. macOS remains Private Preview. Local Entra is
+the chosen sign-off path; hosted Entra/OIDC repair and #52 are deferred, without
+marking the incomplete native suite passed. Promote the machine-readable
+release baseline only after the remaining candidate gates are signed off.
 
 ### sqlsim (C++ / ODBC)
 
@@ -52,7 +79,9 @@ before tagging 1.1.0.
 - Driver package: `mssql-python`.
 - Latest package observed at update time: 1.19.0 (PyPI, queried 2026-11-30).
 - Last released dependency pin: `mssql-python==1.15.0` (1.0.0). The `1.1.0` branch pins the 1.19.0 candidate in `sqlpysim/requirements.txt` and `sqlpysim/setup.py`; its cancellation API is required for `-maxruntime`. Historical local validation of 1.18.0 does not carry forward to this candidate.
-- Recommended for release validation: latest available 1.x at release time.
+- For 1.1.0, the minimum complete-feature version and pinned candidate are
+  1.19.0. Freeze the reviewed driver for the RC; a later non-security release
+  does not automatically restart validation.
 - Public Preview platforms match sqlsim: Windows x64 and ARM64, plus Ubuntu 24.04 and 26.04 LTS x64. Windows ARM64 requires Python 3.11 or later. macOS ARM64 is Private Preview for invited customers and testers helping validate the `mssql-python` wheel, native dependencies, authentication, and live SQL behavior. Linux ARM64 and musl wheels remain untested and unsupported.
 - Windows integrated-auth validation on SQL Server 17.0.4085.5 passed on 2026-10-12: full suite 92/92 with `mssql-python` 1.15.0.
 - `mssql-python` loads the ODBC Driver 18 build bundled in its wheel, not the driver installed on the host. Updating the host ODBC driver does not change `sqlpysim`; a newer `mssql-python` release does.
@@ -70,13 +99,16 @@ before tagging 1.1.0.
 ## Newer Driver Versions
 
 sqlsimtools targets driver families, not specific builds. `sqlsim` requests
-`ODBC Driver 18 for SQL Server` by name and supports any 18.x release at or
-above the 18.0 floor. `sqlpysim` supports `mssql-python` 1.x.
+`ODBC Driver 18 for SQL Server` by name and supports the 18.x family at or
+above the 18.0 compatibility floor, subject to OS and feature requirements.
+`sqlpysim` 1.1.0 requires at least `mssql-python` 1.19.0 for its full feature
+set; newer 1.x versions are best-effort until validated. The 1.0.0 dependency
+remains its historical 1.15.0 pin.
 
-Newer releases within those families are expected to work and are generally safe
-to use, but only the versions listed under Current Baseline have been validated
-by this project. Until a newer version appears in that list, treat it as
-supported on a best-effort basis: it is not blocked, and it has not been tested
+Newer releases within those families and above the tool version's minimum are
+expected to work on a best-effort basis. Candidate test results are recorded
+above; only the corresponding published release baseline represents completed
+release qualification. A version outside that evidence has not been validated
 here. Report a regression as a GitHub issue and include the exact driver version.
 
 A new major driver version, such as a future ODBC Driver 19 or `mssql-python`
@@ -96,14 +128,14 @@ are testing.
 Before tagging a release:
 
 1. Validate `sqlsim` with ODBC Driver 18 latest GA against:
-   - SQL Server 2022
+   - SQL Server 2025
    - Azure SQL Database
    - Windows x64 and Ubuntu x64
    - Windows auth modes: `-E`, interactive `-A`, `-T`, `-U/-P`
    - Ubuntu auth modes: Kerberos `-E`, `ActiveDirectoryIntegrated`, `ActiveDirectoryMsi` where available, `ActiveDirectoryServicePrincipal`, `-T`, and `-U/-P`
    - Confirm bare `-A` / `ActiveDirectoryInteractive` is rejected on Ubuntu because the ODBC driver supports it only on Windows
-2. Validate `sqlpysim` with latest `mssql-python` 1.x against:
-   - SQL Server 2022
+2. Validate `sqlpysim` with the frozen `mssql-python` 1.19.0 candidate against:
+   - SQL Server 2025
    - Azure SQL Database
    - Windows x64 and Ubuntu x64
    - Windows auth modes: `-E`, `-A`, `-T`, `-U/-P`
