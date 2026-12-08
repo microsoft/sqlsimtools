@@ -1,0 +1,98 @@
+<replay>
+  <event name="rpc_completed">
+    <data name="object_name"><value>sp_prepexec</value></data>
+    <data name="statement"><value><![CDATA[declare @p1 int
+set @p1=3
+exec sp_prepexec @p1 output,NULL,N'SELECT 1'
+select @p1]]></value></data>
+    <action name="session_id"><value>87</value></action>
+  </event>
+  <event name="rpc_completed">
+    <data name="object_name"><value>sp_prepexec</value></data>
+    <data name="statement"><value><![CDATA[DECLARE @p1 int=3; EXEC [sys].[sp_prepexec] @p1 OUTPUT,NULL,N'SELECT 88'; SELECT @p1]]></value></data>
+    <action name="session_id"><value>88</value></action>
+  </event>
+  <event name="rpc_completed">
+    <data name="object_name"><value>sp_execute</value></data>
+    <data name="statement"><value>exec sp_execute 3</value></data>
+    <action name="session_id"><value>87</value></action>
+  </event>
+  <event name="rpc_completed">
+    <data name="object_name"><value>sp_execute</value></data>
+    <data name="statement"><value>exec sp_execute 3</value></data>
+    <action name="session_id"><value>88</value></action>
+  </event>
+  <event name="rpc_completed">
+    <data name="object_name"><value>sp_unprepare</value></data>
+    <data name="statement"><value>exec sp_unprepare 3</value></data>
+    <action name="session_id"><value>87</value></action>
+  </event>
+  <event name="sql_batch_completed">
+    <data name="batch_text"><value>SELECT 1</value></data>
+    <action name="session_id"><value>87</value></action>
+  </event>
+  <event name="rpc_completed">
+    <data name="object_name"><value>sp_prepare</value></data>
+    <data name="statement"><value><![CDATA[DECLARE @p1 int; SET @p1=3;
+EXEC sp_prepare @p1 OUTPUT,
+N'@label nvarchar(100), @number int, @amount decimal(30,8), @missing int, @bytes varbinary(8)',
+N'IF @label <> N''O''''Brien, SELECT @p1 ?'' OR @number <> 42 OR @amount <> 1234567890123456789012.12345678 OR @missing IS NOT NULL OR @bytes <> 0x00FF THROW 51000, ''Prepared values changed'', 1;
+SELECT @number, @number, N''@number'', @label /* SET @p1=999; EXEC sp_execute 999 */';
+SELECT @p1]]></value></data>
+    <action name="session_id"><value>87</value></action>
+  </event>
+  <event name="rpc_completed">
+    <data name="object_name"><value>sp_execute</value></data>
+    <data name="statement"><value><![CDATA[EXEC sp_execute 3,N'O''Brien, SELECT @p1 ?',42,1234567890123456789012.12345678,NULL,0x00FF]]></value></data>
+    <action name="session_id"><value>87</value></action>
+  </event>
+  <event name="rpc_completed">
+    <data name="object_name"><value>sp_execute</value></data>
+    <data name="statement"><value><![CDATA[EXEC sp_execute 3,@bytes=0x00FF,@missing=NULL,@amount=1234567890123456789012.12345678,@number=42,@label=N'O''Brien, SELECT @p1 ?']]></value></data>
+    <action name="session_id"><value>87</value></action>
+  </event>
+  <event name="rpc_completed">
+    <data name="object_name"><value>sp_unprepare</value></data>
+    <data name="statement"><value>exec sp_unprepare 3</value></data>
+    <action name="session_id"><value>87</value></action>
+  </event>
+  <event name="rpc_completed">
+    <data name="object_name"><value>sp_prepexec</value></data>
+    <data name="statement"><value><![CDATA[DECLARE @h int=4; EXEC sp_prepexec @h OUTPUT,NULL,N'SELECT 4'; SELECT @h]]></value></data>
+    <action name="session_id"><value>87</value></action>
+  </event>
+  <event name="rpc_completed">
+    <data name="object_name"><value>sp_reset_connection</value></data>
+    <data name="statement"><value>exec sp_reset_connection</value></data>
+    <action name="session_id"><value>87</value></action>
+  </event>
+  <event name="rpc_completed">
+    <data name="object_name"><value>sp_prepexec</value></data>
+    <data name="statement"><value><![CDATA[DECLARE @h int=4; EXEC sp_prepexec @h OUTPUT,NULL,N'SELECT 99'; SELECT @h]]></value></data>
+    <action name="session_id"><value>87</value></action>
+  </event>
+  <event name="rpc_completed">
+    <data name="object_name"><value>sp_prepexec</value></data>
+    <data name="statement"><value><![CDATA[DECLARE @h int=4; EXEC sp_prepexec @h OUTPUT,N'@expected int',N'IF @expected<>100 THROW 51000, ''Replacement prepared values changed'', 1; SELECT @expected',100; SELECT @h]]></value></data>
+    <action name="session_id"><value>87</value></action>
+  </event>
+  <event name="rpc_completed">
+    <data name="object_name"><value>sp_execute</value></data>
+    <data name="statement"><value>exec sp_execute 4,100</value></data>
+    <action name="session_id"><value>87</value></action>
+  </event>
+  <event name="rpc_completed">
+    <data name="object_name"><value>sp_unprepare</value></data>
+    <data name="statement"><value>exec sp_unprepare 4</value></data>
+    <action name="session_id"><value>87</value></action>
+  </event>
+  <event name="rpc_completed">
+    <data name="object_name"><value>sp_unprepare</value></data>
+    <data name="statement"><value>exec sp_unprepare 3</value></data>
+    <action name="session_id"><value>88</value></action>
+  </event>
+  <event name="sql_batch_completed">
+    <data name="batch_text"><value>SELECT 1</value></data>
+    <action name="session_id"><value>87</value></action>
+  </event>
+</replay>

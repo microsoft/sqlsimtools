@@ -238,6 +238,12 @@ TEST_NAMES=(
   "Replay Fast: Replay Result Text"
   "Replay Stress: Completion"
   "Replay Stress: Replay Summary"
+  "Replay Prepared: Fast"
+  "Replay Prepared: Stress"
+  "Replay Late Error: Fast"
+  "Replay Late Error: Stress"
+  "Replay Late Error: Fast Stop"
+  "Replay Late Error: Stress Stop"
   "Replay JSON: Valid JSON"
   "Replay JSON: Replay Summary Fields"
   "Replay JSON: Original Event Count"
@@ -1206,6 +1212,42 @@ test_cmd "Replay Stress: Completion" "Stress mode replay completes with 2 thread
   "${BASE[@]}" "${AUTH[@]}" -replay stress -replayfile "$REPLAY_FIXTURE" -n 2 -r 2 -q
 test_cmd "Replay Stress: Replay Summary" "Stress mode shows replay summary" 0 "Replay Summary:" -- \
   "${BASE[@]}" "${AUTH[@]}" -replay stress -replayfile "$REPLAY_FIXTURE" -n 2 -r 2 -q
+replay_outcome_test() {
+  local name="$1" fixture="$2" mode="$3" events="$4" errors="$5" threads="$6" iterations="$7" stop="$8"
+  local out rc expected_success=false
+  local -a extra=()
+  [ "$errors" -eq 0 ] && expected_success=true
+  [ "$stop" -eq 1 ] && extra+=(-stoponerror)
+  echo "${YELLOW}TEST: $name${RESET}"
+  out="$(with_secret "$SQLSIM" "${BASE[@]}" "${AUTH[@]}" -replay "$mode" \
+    -replayfile "$SCRIPT_DIR/testing/$fixture" -n "$threads" -r "$iterations" \
+    -json -querystats "${extra[@]}")"; rc=$?
+  if { [ "$errors" -eq 0 ] && [ "$rc" -ne 0 ]; } || { [ "$errors" -gt 0 ] && [ "$rc" -eq 0 ]; }; then
+    _fail "unexpected exit code $rc" "$out"; return
+  fi
+  if jq -e --argjson events "$events" --argjson errors "$errors" --argjson success "$expected_success" '
+    .success == $success and
+    .replay_summary.original.events == $events and
+    .replay_summary.result.events == $events and
+    .replay_summary.result.ok == ($events - $errors) and
+    .replay_summary.result.error == $errors and
+    .replay_summary.result.abort == 0 and
+    .metrics.errors.total == $errors and
+    .query_stats.totals.executions == ($events - $errors) and
+    .query_stats.totals.failures == $errors' <<<"$out" >/dev/null; then
+    _pass
+  else
+    _fail "replay outcomes, execution status or query-statistics counts disagree" "$out"
+  fi
+}
+
+replay_outcome_test "Replay Prepared: Fast" prepared-replay.xml fast 54 0 1 3 0
+replay_outcome_test "Replay Prepared: Stress" prepared-replay.xml stress 72 0 2 3 0
+replay_outcome_test "Replay Late Error: Fast" replay-late-error.xml fast 2 1 1 1 0
+replay_outcome_test "Replay Late Error: Stress" replay-late-error.xml stress 2 1 1 1 0
+replay_outcome_test "Replay Late Error: Fast Stop" replay-late-error.xml fast 1 1 1 1 1
+replay_outcome_test "Replay Late Error: Stress Stop" replay-late-error.xml stress 1 1 1 1 1
+
 test_cmd "Replay JSON: Valid JSON" "Replay with -json produces valid JSON" 0 '"replay_mode": "fast"' -- \
   "${BASE[@]}" "${AUTH[@]}" -replay fast -replayfile "$REPLAY_FIXTURE" -json
 test_cmd "Replay JSON: Replay Summary Fields" "JSON contains replay_summary" 0 '"replay_summary"' -- \

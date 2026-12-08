@@ -65,6 +65,7 @@ public:
     // Replay event execution (used by replay mode)
     bool executeReplayEvent(const ReplayEvent& event, 
                             std::unordered_map<int, SQLHSTMT>& handleMap);
+    void releaseReplayHandles(std::unordered_map<int, SQLHSTMT>& handleMap);
     
     // Phase 2 Optimization: Clear prepared statement cache
     void clearPreparedStatementCache();
@@ -133,6 +134,7 @@ private:
     SQLHSTMT getOrPrepareCachedStatement(const std::string& query);
     
     // Replay helpers
+    void restoreReplayStatement();
     bool drainAndReset(SQLHSTMT stmt);
     bool bindReplayParameters(SQLHSTMT stmt, const std::vector<ReplayParam>& params,
                               std::vector<std::vector<char>>& buffers,
@@ -155,4 +157,7 @@ private:
     
     // Replay: track current database for USE switching
     std::string currentDatabase_;
+    SQLHSTMT replayDefaultStatement_ = SQL_NULL_HSTMT;
+    std::vector<std::vector<char>> replayParameterBuffers_;
+    std::vector<SQLLEN> replayParameterIndicators_;
 };

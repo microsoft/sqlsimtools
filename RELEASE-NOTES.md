@@ -112,6 +112,18 @@ archive inspection, and the real-Mac feedback gate remain tracked in the
 
 ### Fixes
 
+- **Native prepared RPC replay -- [#53](https://github.com/microsoft/sqlsimtools/issues/53):**
+  resolve inline captured handles per session, retain prepare/execute/unprepare
+  lifecycles and reset boundaries, and normalize prepared SQL before stress
+  flattening. Bind captured inputs without rewriting variable names inside
+  SQL strings/comments or rounding decimal literals through `double`.
+  Unresolved/unsupported captures fail preparation explicitly instead of
+  sending stale server handles. Finalize event/query-statistics outcomes after
+  result consumption, so late errors are not also counted as successful.
+  Deterministic fixtures cover these paths. A real SQL Server 2025 XEvent test
+  also captures all four prepared RPC types, including inline handle wrappers,
+  and replays the original payloads in both modes. The reporter's full HammerDB
+  trace remains a separate validation gate.
 - **Native file paths -- [#34](https://github.com/microsoft/sqlsimtools/issues/34):**
   remove arbitrary application input/replay path-length caps and report the
   operating system's file-open reason. Windows long paths still depend on OS,

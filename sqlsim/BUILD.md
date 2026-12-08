@@ -391,6 +391,30 @@ error messages. The online checks replay `testing\replay-test-data.xml` against
 the target with Windows authentication unless `-UseToken` or
 `-Username`/`-Password` is supplied.
 
+The normal build also produces `replay-parser-tests`, covering inline prepared
+RPC handles, session isolation, handle reuse/reset, exact parameter values,
+missing/unsupported lifecycle diagnostics, and RAM/forced-spill preservation.
+The PowerShell and Bash full suites add six deterministic live checks using
+`testing/prepared-replay.xml` and `testing/replay-late-error.xml`: repeated
+fast/stress prepared execution and late-result failure accounting, with and
+without stop-on-error. They verify final JSON and query-statistics counts.
+
+For a real-driver capture regression (SQL Server, Windows or SQL authentication,
+and server XEvent permissions required), run:
+
+```powershell
+.\replay\test-prepared-xevent.ps1 -Server localhost -Database tempdb -OutputDirectory C:\temp\prepared-xevent-evidence
+```
+
+This creates one uniquely named, application-filtered, bounded ring-buffer
+session. Two real ODBC connections issue `sp_prepexec`, `sp_prepare`,
+`sp_execute`, and `sp_unprepare`. The test requires the captured inline
+assignment/trailing-SELECT wrapper, exports the original event XML, and replays
+it in fast and stress modes. It checks exact JSON/query-statistics counts and
+verifies session deletion even after a failure. The evidence includes raw XML,
+replay JSON, and a receipt identifying the engine and capture hashes. This is
+an actual XEvent test, not the reporter's full HammerDB trace.
+
 ### HTML Report Tests
 
 The report generators in `examples/reports/` render JSON results that may come

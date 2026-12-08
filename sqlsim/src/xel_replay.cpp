@@ -6,6 +6,295 @@
 #include <cctype>
 #include <iostream>
 #include <stdexcept>
+#include <charconv>
+
+namespace {
+struct SqlToken {
+    size_t begin, end;
+    std::string text;
+    bool literal = false;
+    bool identifier = false;
+};
+
+std::vector<SqlToken> replayTokens(const std::string& sql) {
+    std::vector<SqlToken> tokens;
+    for (size_t i = 0; i < sql.size();) {
+        const auto start = i;
+        const unsigned char c = static_cast<unsigned char>(sql[i]);
+        if (std::isspace(c)) { ++i; continue; }
+        if (sql.compare(i, 2, "--") == 0) {
+            i = sql.find('\n', i + 2);
+            if (i == std::string::npos) break;
+            continue;
+        }
+        if (sql.compare(i, 2, "/*") == 0) {
+            size_t depth = 1; i += 2;
+            while (i < sql.size() && depth) {
+                if (sql.compare(i, 2, "/*") == 0) { ++depth; i += 2; }
+                else if (sql.compare(i, 2, "*/") == 0) { --depth; i += 2; }
+                else ++i;
+            }
+            if (depth) throw std::runtime_error("Unterminated comment in replay RPC");
+            continue;
+        }
+        if (c == '\'' || c == '"' || c == '[') {
+            const char closing = c == '[' ? ']' : static_cast<char>(c);
+            bool closed = false; ++i;
+            while (i < sql.size()) {
+                if (sql[i++] != closing) continue;
+                if (i < sql.size() && sql[i] == closing) { ++i; continue; }
+                closed = true; break;
+            }
+            if (!closed) throw std::runtime_error("Unterminated quoted token in replay RPC");
+            std::string text = c == '\'' ? "" : sql.substr(start + 1, i - start - 2);
+            std::transform(text.begin(), text.end(), text.begin(),
+                [](unsigned char value) { return static_cast<char>(std::tolower(value)); });
+            tokens.push_back({start, i, std::move(text), c == '\'', c != '\''});
+            continue;
+        }
+        if (std::isalnum(c) || c == '@' || c == '_' || c == '#') {
+            while (i < sql.size()) {
+                const auto value = static_cast<unsigned char>(sql[i]);
+                if (!std::isalnum(value) && value != '@' && value != '_' && value != '#' && value != '$') break;
+                ++i;
+            }
+        } else ++i;
+        auto text = sql.substr(start, i - start);
+        std::transform(text.begin(), text.end(), text.begin(),
+            [](unsigned char value) { return static_cast<char>(std::tolower(value)); });
+        tokens.push_back({start, i, std::move(text), false});
+    }
+    return tokens;
+}
+
+std::string trimReplaySql(const std::string& text) {
+    const auto first = text.find_first_not_of(" \t\r\n");
+    return first == std::string::npos ? "" : text.substr(first, text.find_last_not_of(" \t\r\n") - first + 1);
+}
+
+std::string replayArgumentValue(const std::string& argument) {
+    const auto tokens = replayTokens(argument);
+    if (tokens.size() > 2 && tokens[0].text.rfind("@", 0) == 0 && tokens[1].text == "=")
+        return trimReplaySql(argument.substr(tokens[2].begin));
+    return trimReplaySql(argument);
+}
+
+int replayHandleNumber(const std::string& text) {
+    int handle = 0;
+    const auto result = std::from_chars(text.data(), text.data() + text.size(), handle);
+    if (result.ec != std::errc{} || result.ptr != text.data() + text.size() || handle <= 0)
+        throw std::runtime_error("Replay prepared handle must be a positive captured integer");
+    return handle;
+}
+
+bool replayNumberLiteral(const std::string& text) {
+    size_t i = 0;
+    if (i < text.size() && (text[i] == '-' || text[i] == '+')) ++i;
+    size_t digits = 0;
+    while (i < text.size() && std::isdigit(static_cast<unsigned char>(text[i]))) { ++i; ++digits; }
+    if (i < text.size() && text[i] == '.') {
+        ++i;
+        while (i < text.size() && std::isdigit(static_cast<unsigned char>(text[i]))) { ++i; ++digits; }
+    }
+    if (!digits) return false;
+    if (i < text.size() && (text[i] == 'e' || text[i] == 'E')) {
+        ++i;
+        if (i < text.size() && (text[i] == '-' || text[i] == '+')) ++i;
+        const auto start = i;
+        while (i < text.size() && std::isdigit(static_cast<unsigned char>(text[i]))) ++i;
+        if (i == start) return false;
+    }
+    return i == text.size();
+}
+
+struct PreparedReplaySql {
+    std::string sql;
+    std::vector<std::string> names;
+    size_t bytes() const {
+        size_t result = sql.size() + 128;
+        for (const auto& name : names) result += name.size() + sizeof(std::string);
+        return result;
+    }
+};
+
+struct PreparedReplaySession {
+    std::unordered_map<std::string, int> variables;
+    std::unordered_map<int, PreparedReplaySql> handles;
+    size_t bytes = 0;
+};
+
+// Only executable tokens participate: strings, comments and quoted identifiers
+// must not manufacture handle assignments or split an RPC at a trailing SELECT.
+std::vector<std::string> normalizePreparedReplay(ReplayEvent& event, PreparedReplaySession& state,
+                                                size_t& stateBytes, size_t budget) {
+    const auto charge = [&](size_t bytes) {
+        if (bytes > budget - stateBytes)
+            throw std::runtime_error("Replay prepared-statement metadata exceeds memory budget");
+        stateBytes += bytes; state.bytes += bytes;
+    };
+    if (event.eventType == ReplayEventType::RpcResetConnection) {
+        stateBytes -= state.bytes; state = PreparedReplaySession{};
+        return {};
+    }
+    const bool batch = event.eventType == ReplayEventType::SqlBatchCompleted;
+    if (batch && event.statementText.find('@') == std::string::npos) return {};
+    const auto tokens = replayTokens(event.statementText);
+    size_t procedure = tokens.size();
+    if (!batch) {
+        for (size_t i = 0; i < tokens.size(); ++i) {
+            if (tokens[i].literal || (tokens[i].text != "sp_prepare" && tokens[i].text != "sp_prepexec" &&
+                tokens[i].text != "sp_execute" && tokens[i].text != "sp_unprepare")) continue;
+            size_t prefix = i;
+            while (prefix >= 2 && tokens[prefix - 1].text == ".") prefix -= 2;
+            if (prefix == 0 || tokens[prefix - 1].text == "exec" || tokens[prefix - 1].text == "execute") {
+                procedure = i; break;
+            }
+        }
+        if (procedure == tokens.size()) throw std::runtime_error("Cannot locate prepared RPC call");
+    }
+    for (size_t i = 0; i + 2 < procedure; ++i) {
+        const bool declaration = tokens[i].text == "declare" && tokens[i + 2].text == "int";
+        const bool assignment = (tokens[i].text == "set" || tokens[i].text == "select") && tokens[i + 2].text == "=";
+        if ((!declaration && !assignment) || tokens[i].identifier || tokens[i + 1].identifier ||
+            tokens[i + 1].text.rfind("@", 0) != 0) continue;
+        const auto& name = tokens[i + 1].text;
+        const auto prior = state.variables.find(name);
+        if (prior != state.variables.end()) {
+            const auto bytes = name.size() + 96;
+            stateBytes -= bytes; state.bytes -= bytes; state.variables.erase(prior);
+        }
+        const auto valueIndex = i + (declaration ? 4 : 3);
+        if (valueIndex >= procedure || (declaration && tokens[i + 3].text != "=")) continue;
+        if (valueIndex + 1 < procedure) {
+            const auto& next = tokens[valueIndex + 1].text;
+            if (next != ";" && next != "exec" && next != "execute" && next != "declare" &&
+                next != "set" && next != "select") continue;
+        }
+        const auto& number = tokens[valueIndex].text;
+        int handle = 0;
+        const auto parsed = std::from_chars(number.data(), number.data() + number.size(), handle);
+        if (parsed.ec != std::errc{} || parsed.ptr != number.data() + number.size() || handle <= 0) continue;
+        charge(name.size() + 96);
+        state.variables[name] = handle;
+    }
+    if (batch) return {};
+
+    std::vector<std::string> args;
+    size_t start = tokens[procedure].end;
+    size_t end = event.statementText.size();
+    int depth = 0;
+    for (size_t i = procedure + 1; i < tokens.size(); ++i) {
+        const auto& token = tokens[i];
+        if (token.literal) continue;
+        if (depth == 0 && (token.text == ";" || token.text == "select" || token.text == "exec" ||
+            token.text == "execute" || token.text == "declare")) { end = token.begin; break; }
+        if (token.text == "(") ++depth;
+        else if (token.text == ")") --depth;
+        if (depth == 0 && token.text == ",") {
+            args.push_back(trimReplaySql(event.statementText.substr(start, token.begin - start)));
+            start = token.end;
+        }
+    }
+    const auto last = trimReplaySql(event.statementText.substr(start, end - start));
+    if (!last.empty()) args.push_back(last);
+    if (args.empty()) throw std::runtime_error("Missing prepared RPC handle");
+    const auto handleTokens = replayTokens(replayArgumentValue(args[0]));
+    if (handleTokens.empty() || handleTokens.size() > 2 ||
+        (handleTokens.size() == 2 && handleTokens[1].text != "output" && handleTokens[1].text != "out"))
+        throw std::runtime_error("Unsupported prepared RPC handle expression");
+    const auto& handleText = handleTokens[0].text;
+    if (handleText.rfind("@", 0) == 0) {
+        const auto found = state.variables.find(handleText);
+        if (found == state.variables.end()) throw std::runtime_error("Unresolved captured prepared-handle variable " + handleText);
+        event.prepareHandle = found->second;
+    } else event.prepareHandle = replayHandleNumber(handleText);
+
+    const auto eraseHandle = [&]() {
+        const auto found = state.handles.find(event.prepareHandle);
+        if (found != state.handles.end()) {
+            const auto bytes = found->second.bytes();
+            stateBytes -= bytes; state.bytes -= bytes; state.handles.erase(found);
+        }
+    };
+    if (event.eventType == ReplayEventType::RpcUnprepare) {
+        if (args.size() != 1) throw std::runtime_error("Unexpected sp_unprepare arguments");
+        eraseHandle(); return {};
+    }
+
+    size_t valuesStart = 1;
+    if (event.eventType == ReplayEventType::RpcPrepare || event.eventType == ReplayEventType::RpcPrepExec) {
+        if (args.size() < 3) throw std::runtime_error("Missing prepared RPC definitions or SQL");
+        if (event.eventType == ReplayEventType::RpcPrepare && args.size() > 4)
+            throw std::runtime_error("Unexpected sp_prepare arguments");
+        PreparedReplaySql definition;
+        const auto definitions = replayArgumentValue(args[1]);
+        const auto sql = replayArgumentValue(args[2]);
+        const auto sqlTokens = replayTokens(sql);
+        const auto isString = [](const std::vector<SqlToken>& value) {
+            return (value.size() == 1 && value[0].literal) ||
+                (value.size() == 2 && value[0].text == "n" && value[1].literal);
+        };
+        if (!isString(sqlTokens)) throw std::runtime_error("Prepared RPC SQL must be a captured string literal");
+        definition.sql = std::string("EXEC sys.sp_executesql ") + (sqlTokens.size() == 1 ? "N" : "") + sql;
+        const auto definitionTokens = replayTokens(definitions);
+        if (!(definitionTokens.size() == 1 && definitionTokens[0].text == "null")) {
+            if (!isString(definitionTokens)) throw std::runtime_error("Prepared RPC definitions must be NULL or a string literal");
+            definition.sql += ", " + (definitionTokens.size() == 1 ? std::string("N") : std::string()) + definitions;
+            const auto& literal = definitionTokens.back();
+            const auto declaration = definitions.substr(literal.begin + 1, literal.end - literal.begin - 2);
+            int nesting = 0;
+            bool expectName = true;
+            for (const auto& token : replayTokens(declaration)) {
+                if (expectName) {
+                    if (token.text.rfind("@", 0) != 0) throw std::runtime_error("Invalid prepared parameter declaration");
+                    definition.names.push_back(token.text); expectName = false;
+                } else if (token.text == "output" || token.text == "out") {
+                    throw std::runtime_error("Prepared RPC output parameters are not supported");
+                }
+                if (token.text == "(") ++nesting;
+                else if (token.text == ")") --nesting;
+                else if (token.text == "," && nesting == 0) expectName = true;
+            }
+        }
+        for (size_t i = 0; i < definition.names.size(); ++i) definition.sql += ", ?";
+        eraseHandle(); charge(definition.bytes());
+        state.handles.emplace(event.prepareHandle, std::move(definition));
+        valuesStart = 3;
+    }
+    const auto found = state.handles.find(event.prepareHandle);
+    if (found == state.handles.end())
+        throw std::runtime_error("Unresolved captured prepared handle " + std::to_string(event.prepareHandle) +
+            " in session " + std::to_string(event.sessionId));
+    event.parameterizedSql = found->second.sql;
+    if (event.eventType == ReplayEventType::RpcPrepare) return {};
+    if (args.size() - valuesStart != found->second.names.size())
+        throw std::runtime_error("Prepared RPC parameter count does not match captured definitions");
+    std::vector<std::string> values(found->second.names.size());
+    for (size_t i = valuesStart; i < args.size(); ++i) {
+        const auto valueTokens = replayTokens(args[i]);
+        size_t position = i - valuesStart;
+        if (valueTokens.size() > 2 && valueTokens[0].text.rfind("@", 0) == 0 && valueTokens[1].text == "=") {
+            const auto name = std::find(found->second.names.begin(), found->second.names.end(), valueTokens[0].text);
+            if (name == found->second.names.end()) throw std::runtime_error("Unknown named prepared RPC parameter");
+            position = static_cast<size_t>(name - found->second.names.begin());
+        }
+        if (!values[position].empty()) throw std::runtime_error("Duplicate prepared RPC parameter");
+        values[position] = replayArgumentValue(args[i]);
+        const auto parsed = replayTokens(values[position]);
+        if (parsed.empty()) throw std::runtime_error("Missing prepared RPC parameter value");
+        values[position] = values[position].substr(parsed.front().begin, parsed.back().end - parsed.front().begin);
+        const bool string = (parsed.size() == 1 && parsed[0].literal) ||
+            (parsed.size() == 2 && parsed[0].text == "n" && parsed[1].literal);
+        const bool binary = parsed.size() == 1 && parsed[0].text.rfind("0x", 0) == 0 &&
+            parsed[0].text.size() % 2 == 0 && std::all_of(parsed[0].text.begin() + 2, parsed[0].text.end(),
+                [](unsigned char c) { return std::isxdigit(c) != 0; });
+        if (!string && !binary && !(parsed.size() == 1 && parsed[0].text == "null") &&
+            !replayNumberLiteral(values[position]))
+            throw std::runtime_error("Prepared RPC values must be captured literals, not variables or expressions");
+    }
+    return values;
+}
+}
 
 // ============================================================================
 // XML Entity Decoding
@@ -313,6 +602,8 @@ bool XelReplayParser::parseStream(std::istream& input, std::string& errorMsg, si
     std::string buffer;
     bool rootSeen = false, closed = false;
     size_t sessionBytes = 0;
+    size_t preparedBytes = 0;
+    std::unordered_map<int64_t, PreparedReplaySession> preparedSessions;
     const auto fail = [&](const std::string& message) { errorMsg = message; return false; };
     const auto append = [&](const std::string& text) {
         if (text.size() > memoryBytes / 4 - buffer.size())
@@ -325,6 +616,22 @@ bool XelReplayParser::parseStream(std::istream& input, std::string& errorMsg, si
         if (!parseElement(buffer, position, child, errorMsg, 1)) return false;
         if (child.tag == "event") {
             auto event = processEventElement(child);
+            if (event.eventType == ReplayEventType::SqlBatchCompleted ||
+                event.eventType == ReplayEventType::RpcPrepExec || event.eventType == ReplayEventType::RpcPrepare ||
+                event.eventType == ReplayEventType::RpcExecute || event.eventType == ReplayEventType::RpcUnprepare ||
+                event.eventType == ReplayEventType::RpcResetConnection) {
+                const auto values = normalizePreparedReplay(event, preparedSessions[event.sessionId], preparedBytes, memoryBytes / 8);
+                for (const auto& value : values) {
+                    const auto type = inferParamType(value);
+                    // The captured declaration performs numeric conversion on the
+                    // server; do not round high-precision decimals through double.
+                    const auto bindingType = type == ReplayParamType::Binary || type == ReplayParamType::Null
+                        ? type : ReplayParamType::WVarChar;
+                    auto parameterValue = stripQuotes(value, type == ReplayParamType::WVarChar);
+                    if (type == ReplayParamType::Binary) parameterValue.erase(0, 2);
+                    event.parameters.emplace_back(bindingType, parameterValue, type == ReplayParamType::Null);
+                }
+            }
             ++data_.totalEvents;
             const bool skipped = event.eventType == ReplayEventType::Skipped;
             const bool reset = event.eventType == ReplayEventType::RpcResetConnection;
@@ -344,7 +651,7 @@ bool XelReplayParser::parseStream(std::istream& input, std::string& errorMsg, si
             if (!skipped) {
                 auto& session = data_.sessions[sessions.at(sessionId)];
                 if (reset) session.usesPooling = true;
-                else session.events.appendId(id);
+                session.events.appendId(id);
             }
         }
         buffer.clear();
@@ -521,31 +828,14 @@ ReplayEvent XelReplayParser::processEventElement(const XmlElement& element) {
         // Process based on RPC type
         switch (event.eventType) {
             case ReplayEventType::RpcExecuteSql:
+                parseExecuteSqlParams(event);
+                break;
+                
             case ReplayEventType::RpcPrepExec:
-                parseExecuteSqlParams(event);
-                break;
-                
             case ReplayEventType::RpcPrepare:
-                // For sp_prepare, the statement is the SQL to prepare
-                // The prepare handle comes from the statement text as well
-                parseExecuteSqlParams(event);
-                break;
-                
             case ReplayEventType::RpcExecute:
-                // sp_execute has a handle reference and parameters
-                // Extract handle from statement text
-                if (!event.statementText.empty()) {
-                    // Statement text for sp_execute typically starts with the handle
-                    // The format is handle number followed by parameter values
-                    parseExecuteSqlParams(event);
-                }
-                break;
-                
             case ReplayEventType::RpcUnprepare:
-                // sp_unprepare just has the handle
-                if (!event.statementText.empty()) {
-                    try { event.prepareHandle = std::stoi(event.statementText); } catch (...) {}
-                }
+                // Resolved in capture order with per-session prepared state.
                 break;
                 
             case ReplayEventType::RpcUserProc:

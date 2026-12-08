@@ -1176,11 +1176,10 @@ void WorkloadSimulator::replayFastSession(int threadId, const ReplaySession& ses
     // Per-session handle map for sp_prepare/sp_execute lifecycle
     std::unordered_map<int, SQLHSTMT> handleMap;
     struct HandleCleanup {
+        ODBCConnection& connection;
         std::unordered_map<int, SQLHSTMT>& handles;
-        ~HandleCleanup() {
-            for (const auto& handle : handles) SQLFreeHandle(SQL_HANDLE_STMT, handle.second);
-        }
-    } cleanup{handleMap};
+        ~HandleCleanup() { connection.releaseReplayHandles(handles); }
+    } cleanup{conn, handleMap};
     
     size_t eventIndex = 0;
     for (const auto& event : session.events) {
@@ -1222,41 +1221,9 @@ void WorkloadSimulator::replayFastSession(int threadId, const ReplaySession& ses
         QueryExecutionStats queryExecStats;
         queryExecStats.spid = replaySpid;
         
-        // Track replay outcome for replay summary
-        bool isAbort = !success && conn.isLastErrorTimeout();
-        metrics_.recordReplayResult(event.originalResult, success, isAbort);
-        
-        if (!success) {
-            const std::string& error = conn.getLastError();
-            if (!config_.jsonOutput) {
-                std::lock_guard<std::mutex> lock(stderrMutex_);
-                bufferedErrors_.push_back(error);
-            }
-            metrics_.recordError("Replay event failed: " + error);
-            
-            // Record failed execution elapsed time
-            auto failEndTime = std::chrono::steady_clock::now();
-            metrics_.recordExecution(std::chrono::duration_cast<std::chrono::microseconds>(failEndTime - queryStartTime), false);
-            
-            // Record failed execution in querystats so query gets a Q# in the detail table
-            if (config_.queryStats) {
-                QueryExecutionStats failedStats;
-                failedStats.spid = queryExecStats.spid;
-                failedStats.success = false;
-                queryStats_.record(qsSlot, event.statementText, failedStats);
-            }
-            
-            if (config_.stopOnError) {
-                if (!config_.jsonOutput) TS_ERR << "STOP: Stopping execution due to replay error (-stoponerror flag is set)\n";
-                running_ = false;
-                break;
-            }
-            continue;
-        }
-        
         // Consume all result sets (replay doesn't display results by default)
         int totalRowCount = 0;
-        if (event.eventType != ReplayEventType::RpcPrepare &&
+        if (success && event.eventType != ReplayEventType::RpcPrepare &&
             event.eventType != ReplayEventType::RpcUnprepare &&
             event.eventType != ReplayEventType::RpcResetConnection &&
             event.eventType != ReplayEventType::Skipped) {
@@ -1294,44 +1261,29 @@ void WorkloadSimulator::replayFastSession(int threadId, const ReplaySession& ses
                 }
             }
             
-            // Check if nextResultSet() exited due to an error
-            const std::string& resultSetError = conn.getLastError();
-            if (!resultSetError.empty()) {
-                if (!config_.jsonOutput) {
-                    std::lock_guard<std::mutex> lock(stderrMutex_);
-                    bufferedErrors_.push_back(resultSetError);
-                }
-                metrics_.recordError("Replay batch error during result processing: " + resultSetError);
-                
-                // Record failed execution in querystats so query gets a Q# in the detail table
-                if (config_.queryStats) {
-                    QueryExecutionStats failedStats;
-                    failedStats.spid = queryExecStats.spid;
-                    failedStats.success = false;
-                    queryStats_.record(qsSlot, event.statementText, failedStats);
-                }
-                
-                if (config_.stopOnError) {
-                    if (!config_.jsonOutput) TS_ERR << "STOP: Stopping execution due to replay error (-stoponerror flag is set)\n";
-                    running_ = false;
-                    break;
-                }
-            }
+            success = conn.getLastError().empty();
         }
         
         // Measure total elapsed from execute through all result consumption
         auto queryEndTime = std::chrono::steady_clock::now();
-        if (success) {
-            metrics_.recordExecution(std::chrono::duration_cast<std::chrono::microseconds>(queryEndTime - queryStartTime), true);
+        metrics_.recordReplayResult(event.originalResult, success, !success && conn.isLastErrorTimeout());
+        metrics_.recordExecution(std::chrono::duration_cast<std::chrono::microseconds>(queryEndTime - queryStartTime), success);
+        if (!success) {
+            const auto& error = conn.getLastError();
+            if (!config_.jsonOutput) {
+                std::lock_guard<std::mutex> lock(stderrMutex_);
+                bufferedErrors_.push_back(error);
+            }
+            metrics_.recordError("Replay event failed: " + error);
         }
         
         // Record query stats if enabled
-        if (config_.queryStats && success) {
+        if (config_.queryStats) {
             queryExecStats.totalElapsedMs = std::chrono::duration_cast<std::chrono::microseconds>(queryEndTime - queryStartTime).count() / 1000.0;
             queryExecStats.rowCount = totalRowCount;
-            queryExecStats.success = true;
+            queryExecStats.success = success;
             queryStats_.record(qsSlot, event.statementText, queryExecStats);
-            recordExecutionTimestamp();
+            if (success) recordExecutionTimestamp();
         }
         
         // Count and record real ODBC warnings (non-01000 states like 01004, 01001, 01003)
@@ -1341,6 +1293,11 @@ void WorkloadSimulator::replayFastSession(int threadId, const ReplaySession& ses
             for (const auto& w : conn.getWarnings()) {
                 metrics_.recordWarning(w);
             }
+        }
+        if (!success && config_.stopOnError) {
+            if (!config_.jsonOutput) TS_ERR << "STOP: Stopping execution due to replay error (-stoponerror flag is set)\n";
+            running_ = false;
+            break;
         }
     }
     
@@ -1572,41 +1529,9 @@ void WorkloadSimulator::replayWorkerThread(int threadId) {
                     QueryExecutionStats stressQueryStats;
                     stressQueryStats.spid = replaySpid;
                     
-                    // Track replay outcome for replay summary
-                    bool isAbort = !success && conn.isLastErrorTimeout();
-                    metrics_.recordReplayResult(event.originalResult, success, isAbort);
-                    
-                    if (!success) {
-                        const std::string& error = conn.getLastError();
-                        if (!config_.jsonOutput) {
-                            std::lock_guard<std::mutex> lock(stderrMutex_);
-                            bufferedErrors_.push_back(error);
-                        }
-                        metrics_.recordError("Replay event failed: " + error);
-                        
-                        // Record failed execution elapsed time
-                        auto stressFailEndTime = std::chrono::steady_clock::now();
-                        metrics_.recordExecution(std::chrono::duration_cast<std::chrono::microseconds>(stressFailEndTime - stressQueryStartTime), false);
-                        
-                        // Record failed execution in querystats so query gets a Q# in the detail table
-                        if (config_.queryStats) {
-                            QueryExecutionStats failedStats;
-                            failedStats.spid = replaySpid;
-                            failedStats.success = false;
-                            queryStats_.record(qsSlot, event.statementText, failedStats);
-                        }
-                        
-                        if (config_.stopOnError) {
-                            if (!config_.jsonOutput) TS_ERR << "STOP: Stopping due to replay error (-stoponerror)\n";
-                            running_ = false;
-                            break;
-                        }
-                        continue;
-                    }
-                    
                     // Drain result sets
                     int stressTotalRowCount = 0;
-                    if (event.eventType != ReplayEventType::RpcPrepare &&
+                    if (success && event.eventType != ReplayEventType::RpcPrepare &&
                         event.eventType != ReplayEventType::RpcUnprepare &&
                         event.eventType != ReplayEventType::RpcResetConnection &&
                         event.eventType != ReplayEventType::Skipped) {
@@ -1642,44 +1567,29 @@ void WorkloadSimulator::replayWorkerThread(int threadId) {
                             }
                         }
                         
-                        // Check if nextResultSet() exited due to an error
-                        const std::string& resultSetError = conn.getLastError();
-                        if (!resultSetError.empty()) {
-                            if (!config_.jsonOutput) {
-                                std::lock_guard<std::mutex> lock(stderrMutex_);
-                                bufferedErrors_.push_back(resultSetError);
-                            }
-                            metrics_.recordError("Replay batch error during result processing: " + resultSetError);
-                            
-                            // Record failed execution in querystats so query gets a Q# in the detail table
-                            if (config_.queryStats) {
-                                QueryExecutionStats failedStats;
-                                failedStats.spid = replaySpid;
-                                failedStats.success = false;
-                                queryStats_.record(qsSlot, event.statementText, failedStats);
-                            }
-                            
-                            if (config_.stopOnError) {
-                                if (!config_.jsonOutput) TS_ERR << "STOP: Stopping due to replay error (-stoponerror)\n";
-                                running_ = false;
-                                break;
-                            }
-                        }
+                        success = conn.getLastError().empty();
                     }
                     
                     // Measure total elapsed from execute through all result consumption
                     auto stressQueryEndTime = std::chrono::steady_clock::now();
-                    if (success) {
-                        metrics_.recordExecution(std::chrono::duration_cast<std::chrono::microseconds>(stressQueryEndTime - stressQueryStartTime), true);
+                    metrics_.recordReplayResult(event.originalResult, success, !success && conn.isLastErrorTimeout());
+                    metrics_.recordExecution(std::chrono::duration_cast<std::chrono::microseconds>(stressQueryEndTime - stressQueryStartTime), success);
+                    if (!success) {
+                        const auto& error = conn.getLastError();
+                        if (!config_.jsonOutput) {
+                            std::lock_guard<std::mutex> lock(stderrMutex_);
+                            bufferedErrors_.push_back(error);
+                        }
+                        metrics_.recordError("Replay event failed: " + error);
                     }
                     
                     // Record query stats if enabled
-                    if (config_.queryStats && success) {
+                    if (config_.queryStats) {
                         stressQueryStats.totalElapsedMs = std::chrono::duration_cast<std::chrono::microseconds>(stressQueryEndTime - stressQueryStartTime).count() / 1000.0;
                         stressQueryStats.rowCount = stressTotalRowCount;
-                        stressQueryStats.success = true;
+                        stressQueryStats.success = success;
                         queryStats_.record(qsSlot, event.statementText, stressQueryStats);
-                        recordExecutionTimestamp();
+                        if (success) recordExecutionTimestamp();
                     }
                     
                     // Count and record real ODBC warnings (non-01000 states like 01004, 01001, 01003)
@@ -1689,6 +1599,11 @@ void WorkloadSimulator::replayWorkerThread(int threadId) {
                         for (const auto& w : conn.getWarnings()) {
                             metrics_.recordWarning(w);
                         }
+                    }
+                    if (!success && config_.stopOnError) {
+                        if (!config_.jsonOutput) TS_ERR << "STOP: Stopping due to replay error (-stoponerror)\n";
+                        running_ = false;
+                        break;
                     }
                 }
             }

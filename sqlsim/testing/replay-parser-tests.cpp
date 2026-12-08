@@ -136,6 +136,7 @@ void checkBufferedAppends() {
     ReplayEvent promoted;
     promoted.eventType = ReplayEventType::RpcExecute;
     promoted.statementText = "SELECT promoted";
+    promoted.parameterizedSql = promoted.statementText;
     events.append(std::move(promoted));
     events.seal();
     auto stress = events.stressSequence();
@@ -221,7 +222,106 @@ int main(int argc, char* argv[]) {
             runLarge(140000, 16384); return 0;
         }
         checkBufferedAppends();
-        Fixture fixture; fixture.generate(1500, 500);
+        Fixture fixture;
+        const auto rpc = [](int session, const std::string& procedure, const std::string& statement) {
+            return "<event name='rpc_completed'><data name='object_name'><value>" + procedure +
+                "</value></data><data name='statement'><value><![CDATA[" + statement +
+                "]]></value></data><action name='session_id'><value>" + std::to_string(session) +
+                "</value></action></event>";
+        };
+        auto preparedXml = "<replay>" +
+            rpc(87, "sp_prepexec", "declare @p1 int\nset @p1=3\nexec sp_prepexec @p1 output,N'@value int',N'SELECT @value',11\nselect @p1") +
+            rpc(88, "sp_prepexec", "DECLARE @p1 int=3; EXEC sys.sp_prepexec @p1 OUTPUT,NULL,N'SELECT 88'; SELECT @p1") +
+            rpc(87, "sp_execute", "exec sp_execute 3,42") +
+            rpc(88, "sp_execute", "exec sp_execute 3") +
+            rpc(87, "sp_unprepare", "exec sp_unprepare 3");
+        for (int i = 0; i < 20; ++i)
+            preparedXml += "<event name='sql_batch_completed'><data name='batch_text'><value>SELECT 1 /*" +
+                std::string(4000, 'x') + "*/</value></data></event>";
+        preparedXml += "</replay>";
+        fixture.write(preparedXml);
+        for (const size_t budget : {size_t(256 * 1024 * 1024), size_t(65536)}) {
+            XelReplayParser prepared;
+            std::string preparedError;
+            require(prepared.parseFile(fixture.path.string(), preparedError, budget), preparedError);
+            require(prepared.getReplayData().allEvents.diskBacked() == (budget == 65536),
+                    "Prepared replay regression did not exercise the requested storage backend");
+            auto first = prepared.getReplayData().sessions[0].events.begin();
+            require((*first).eventType == ReplayEventType::RpcPrepExec && (*first).prepareHandle == 3,
+                    "Inline RPC handle assignment was not resolved");
+            require((*first).parameters.size() == 1 && (*first).parameters[0].value == "11",
+                    "Trailing SELECT contaminated prepared RPC parameters");
+            ++first;
+            require((*first).prepareHandle == 3 && (*first).parameters.size() == 1 &&
+                    (*first).parameters[0].value == "42", "Prepared execution lost its handle or parameters");
+            require((*first).parameterizedSql.find("SELECT @value") != std::string::npos,
+                    "Prepared execution did not resolve its SQL");
+            auto second = prepared.getReplayData().sessions[1].events.begin(); ++second;
+            require((*second).parameterizedSql.find("SELECT 88") != std::string::npos,
+                    "Prepared handles leaked between sessions");
+            prepared.buildStressSequence();
+            require(prepared.getReplayData().allEvents.size() == 24, "Stress lifecycle filtering changed");
+            for (const auto& event : prepared.getReplayData().allEvents) {
+                if (event.eventType == ReplayEventType::SqlBatchCompleted) continue;
+                require(event.eventType == ReplayEventType::RpcExecuteSql &&
+                        event.parameterizedSql.find("sp_executesql") != std::string::npos,
+                        "Stress execution retained a connection-local handle dependency");
+            }
+        }
+        {
+            XelReplayParser prepared;
+            std::string preparedError;
+            const auto prepare = rpc(1, "sp_prepare", "sp_prepare 7,N'@second decimal(30,8), @first nvarchar(100)',N'SELECT @first,@second,@first,N''@p1 ?'''");
+            fixture.write("<replay>" + prepare +
+                rpc(1, "sp_execute", "EXEC sp_execute 7,@first=N'O''Brien, SELECT @p1',@second=1234567890123456789012.12345678") +
+                rpc(1, "sp_unprepare", "EXEC sp_unprepare 7") +
+                rpc(1, "sp_prepexec", "/* SET @h=999 */ DECLARE @h int=999; SET @h=7; EXEC sp_prepexec @h OUTPUT,NULL,N'SELECT 2'; SELECT @h") +
+                rpc(1, "sp_reset_connection", "EXEC sp_reset_connection") +
+                rpc(1, "sp_prepexec", "DECLARE @h int=7; EXEC sp_prepexec @h OUTPUT,NULL,N'SELECT 3'; SELECT @h") +
+                "</replay>");
+            require(prepared.parseFile(fixture.path.string(), preparedError), preparedError);
+            auto event = prepared.getReplayData().sessions[0].events.begin(); ++event;
+            require((*event).parameters.size() == 2 &&
+                    (*event).parameters[0].value == "1234567890123456789012.12345678" &&
+                    (*event).parameters[1].value == "O'Brien, SELECT @p1",
+                    "Named or high-precision prepared values changed");
+            require(prepared.getReplayData().sessions[0].events.size() == 6,
+                    "Fast replay discarded the prepared reset boundary");
+            ++event; ++event;
+            require((*event).prepareHandle == 7, "Inline handle assignments were not applied in statement order");
+            fixture.write("<replay><event name='sql_batch_completed'><data name='batch_text'>"
+                "<value>DECLARE @h int; SET @h=7;</value></data>"
+                "<action name='session_id'><value>1</value></action></event>" +
+                rpc(1, "sp_prepare", "EXEC sp_prepare @h OUTPUT,NULL,N'SELECT 7'") +
+                rpc(1, "sp_execute", "EXEC sp_execute 7") + "</replay>");
+            require(prepared.parseFile(fixture.path.string(), preparedError), preparedError);
+            for (const auto& invalid : {
+                    rpc(1, "sp_execute", "sp_execute 7,1,N'x'"),
+                    prepare + rpc(2, "sp_execute", "sp_execute 7,1,N'x'"),
+                    prepare + rpc(1, "sp_unprepare", "sp_unprepare 7") +
+                        rpc(1, "sp_execute", "sp_execute 7,1,N'x'"),
+                    prepare + rpc(1, "sp_reset_connection", "sp_reset_connection") +
+                        rpc(1, "sp_execute", "sp_execute 7,1,N'x'"),
+                    rpc(1, "sp_prepexec", "EXEC sp_prepexec @h OUTPUT,NULL,N'SET @h=7'"),
+                    rpc(1, "sp_prepexec", "DECLARE @h int=7; SET @h=NULL; EXEC sp_prepexec @h OUTPUT,NULL,N'SELECT 7'"),
+                    prepare + rpc(1, "sp_execute", "sp_execute 7,GETDATE(),N'x'"),
+                    prepare + rpc(1, "sp_execute", "sp_execute 7,1"),
+                    rpc(1, "sp_prepare", "sp_prepare 7,N'@p int OUTPUT',N'SELECT @p=1'")}) {
+                fixture.write("<replay>" + invalid + "</replay>");
+                require(!prepared.parseFile(fixture.path.string(), preparedError) && !preparedError.empty() &&
+                        prepared.getReplayData().totalEvents == 0,
+                        "Unresolved or unsupported prepared RPC silently produced a workload");
+            }
+            std::string oversized = "<replay>";
+            for (int handle = 1; handle <= 20; ++handle)
+                oversized += rpc(1, "sp_prepare", "sp_prepare " + std::to_string(handle) +
+                    ",NULL,N'SELECT 1 /*" + std::string(1000, 'x') + "*/'");
+            fixture.write(oversized + "</replay>");
+            require(!prepared.parseFile(fixture.path.string(), preparedError, 65536) &&
+                    preparedError.find("metadata exceeds memory budget") != std::string::npos,
+                    "Active prepared SQL bypassed the replay memory budget");
+        }
+        fixture.generate(1500, 500);
         std::string error;
         XelReplayParser memory, disk;
         require(memory.parseFile(fixture.path.string(), error), error);

@@ -2548,6 +2548,48 @@ Test-Command -Name "Replay Stress: Replay Summary" -Description "Stress mode sho
 
 # --- JSON output replay tests ---
 
+function Test-ReplayOutcome {
+    param(
+        [string]$Name, [string]$Fixture, [string]$Mode,
+        [int]$Events, [int]$Errors = 0, [int]$Threads = 1, [int]$Iterations = 1,
+        [switch]$StopOnError
+    )
+    Write-Host "TEST: $Name" -ForegroundColor Yellow
+    try {
+        $arguments = @("-replay", $Mode, "-replayfile", (Join-Path $script:testDir $Fixture),
+            "-n", "$Threads", "-r", "$Iterations", "-json", "-querystats")
+        if ($StopOnError) { $arguments += "-stoponerror" }
+        $output = Invoke-Sqlsim @arguments | Out-String
+        $exitCode = $LASTEXITCODE
+        $result = $output | ConvertFrom-Json
+        $expectedSuccess = $Errors -eq 0
+        if (($exitCode -eq 0) -ne $expectedSuccess -or $result.success -ne $expectedSuccess -or
+            $result.replay_summary.original.events -ne $Events -or
+            $result.replay_summary.result.events -ne $Events -or
+            $result.replay_summary.result.ok -ne ($Events - $Errors) -or
+            $result.replay_summary.result.error -ne $Errors -or
+            $result.replay_summary.result.abort -ne 0 -or
+            $result.metrics.errors.total -ne $Errors -or
+            $result.query_stats.totals.executions -ne ($Events - $Errors) -or
+            $result.query_stats.totals.failures -ne $Errors) {
+            throw "Replay outcomes, execution status or query-statistics counts disagree: $output"
+        }
+        $script:testsPassed++
+        Write-Host "  PASSED`n" -ForegroundColor Green
+    } catch {
+        $script:testsFailed++
+        Write-Host "  FAILED: $_`n" -ForegroundColor Red
+        if ($script:StopOnError) { throw }
+    }
+}
+
+Test-ReplayOutcome -Name "Replay Prepared: Fast" -Fixture "prepared-replay.xml" -Mode fast -Events 54 -Iterations 3
+Test-ReplayOutcome -Name "Replay Prepared: Stress" -Fixture "prepared-replay.xml" -Mode stress -Events 72 -Threads 2 -Iterations 3
+Test-ReplayOutcome -Name "Replay Late Error: Fast" -Fixture "replay-late-error.xml" -Mode fast -Events 2 -Errors 1
+Test-ReplayOutcome -Name "Replay Late Error: Stress" -Fixture "replay-late-error.xml" -Mode stress -Events 2 -Errors 1
+Test-ReplayOutcome -Name "Replay Late Error: Fast Stop" -Fixture "replay-late-error.xml" -Mode fast -Events 1 -Errors 1 -StopOnError
+Test-ReplayOutcome -Name "Replay Late Error: Stress Stop" -Fixture "replay-late-error.xml" -Mode stress -Events 1 -Errors 1 -StopOnError
+
 Test-Command -Name "Replay JSON: Valid JSON" -Description "Replay with -json produces valid JSON" `
     -Command { Invoke-Sqlsim -replay fast -replayfile $replayFixture -json } `
     -ExpectedOutput '"replay_mode":\s*"fast"'

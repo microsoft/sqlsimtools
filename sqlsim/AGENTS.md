@@ -134,6 +134,14 @@ per-event/session guards, connections and JSON/query-statistics aggregation
 still matter; disk I/O can affect throughput. Studio's separate upload limits
 are unchanged. See [Larger Replay Captures](sqlsim.md#larger-replay-captures-110).
 
+Prepared RPC replay resolves handles per captured session, including inline
+`DECLARE`/constant `SET` wrappers. Capture complete prepare/execute/unprepare
+lifecycles: unresolved handles, nonliteral input expressions, prepared output
+parameters, and mismatched input counts fail preparation explicitly. Stress
+mode resolves prepared SQL before flattening; captured server handles are not
+reused on new connections. Replay outcomes include fetch/later-result errors,
+not just the initial execute result.
+
 `-maxruntime` starts before connections and ramp-up. It cancels active
 statement work rather than waiting for the current iteration as workload
 JSON `duration_seconds` does. It does not replace `-t` (per-query timeout).

@@ -359,8 +359,9 @@ ReplayEvents ReplayEvents::stressSequence() const {
         if (e.eventType == ReplayEventType::Skipped || e.eventType == ReplayEventType::RpcPrepare ||
             e.eventType == ReplayEventType::RpcUnprepare || e.eventType == ReplayEventType::RpcResetConnection)
             continue;
-        if (e.eventType == ReplayEventType::RpcExecute) {
-            if (e.statementText.empty()) continue;
+        if (e.eventType == ReplayEventType::RpcExecute || e.eventType == ReplayEventType::RpcPrepExec) {
+            if (e.parameterizedSql.empty())
+                throw std::runtime_error("Cannot flatten an unresolved prepared replay event");
             store_->promote(it.id());
         }
         if (external) {

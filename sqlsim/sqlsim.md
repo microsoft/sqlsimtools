@@ -2077,7 +2077,7 @@ a cap on total process RAM: XML parsing buffers, allocator overhead, session
 connections, prepared handles, JSON replay-capture aggregation, and query-statistics
 aggregation consume additional memory. XML elements and decoded events larger
 than one quarter of the budget are rejected. Session metadata and stress-sort
-metadata also have budget checks;
+metadata and active captured prepared-SQL definitions also have budget checks;
 resource failures are reported rather than silently dropping events.
 
 JSON replay-capture aggregates grow with distinct SQL text; query statistics
@@ -2088,6 +2088,34 @@ Fast mode keeps original order within each session, including prepared-handle
 lifecycles. Stress mode filters the same unsupported lifecycle events and sorts
 by timestamp using bounded external merge passes when disk-backed. Equal
 timestamps keep input order. Each thread/iteration has an independent cursor.
+
+Prepared RPC handles are resolved per captured session, including an inline
+`DECLARE`/constant `SET` wrapper and the trailing `SELECT` emitted by capture
+tools. The wrapper's handle-display `SELECT` is not replayed as application SQL.
+`sp_prepexec` prepares, executes, and registers the handle; later `sp_execute`
+uses that session's prepared statement. Unprepare, handle reuse, connection-reset
+boundaries, and repeated fast iterations release the corresponding local handles.
+Reset boundaries clear prepared state; they do not issue a server-side connection
+reset or restore every original session setting.
+
+Captured SQL and parameter declarations are retained in a parameterized
+`sys.sp_executesql` wrapper. This preserves repeated/reordered parameter names,
+quoted SQL, and declared conversions without replacing variable names inside
+strings or comments. Input values are bound separately, preserving decimal
+literal precision. This normalization adds client/server work and is not an
+exact reproduction of the original application's preparation cost.
+Stress preparation resolves each prepared execution before flattening it, so
+workers never send captured server-handle numbers to a new connection.
+
+Missing preparation history, unresolved handle variables, mismatched input
+counts, nonliteral input expressions, and prepared output parameters fail
+preparation with an explicit diagnostic rather than falling back to stale-handle
+SQL. Capture the complete prepared lifecycle. The parser recognizes captured
+constant assignments; it is not a general T-SQL interpreter.
+
+Replay outcomes are finalized after all result sets are consumed. A fetch or
+later-result error records one failed event and one failed query-statistics
+entry, including with `-stoponerror`; it is not also counted as successful.
 
 Disk-backed preparation and cache misses can reduce replay throughput. The
 implementation uses buffered file I/O and a shared LRU cache; it does not promise
@@ -2167,19 +2195,21 @@ The following parameters are **not supported** in replay mode and produce an err
 
 ### Supported Event Types
 
-sqlsim replays the following XEvent types with full ODBC method fidelity:
+sqlsim replays the following XEvent types using these ODBC methods:
 
 | Event | Replay Method | Description |
 |-------|--------------|-------------|
 | `sql_batch_completed` | `SQLExecDirect` | Ad-hoc SQL batches |
 | `rpc_completed` (sp_executesql) | `SQLPrepare` + `SQLBindParameter` + `SQLExecute` | Parameterized queries |
-| `rpc_completed` (sp_prepexec) | `SQLPrepare` + `SQLBindParameter` + `SQLExecute` | Prepared+executed queries |
+| `rpc_completed` (sp_prepexec) | `SQLPrepare` + `SQLBindParameter` + `SQLExecute` | Prepare, execute, and register a session-local handle |
 | `rpc_completed` (sp_prepare) | `SQLPrepare` | Prepare-only operations |
 | `rpc_completed` (sp_execute) | `SQLExecute` | Execute prepared handle |
-| `rpc_completed` (sp_unprepare) | `SQLFreeStmt` | Release prepared handle |
+| `rpc_completed` (sp_unprepare) | `SQLFreeHandle` | Release prepared handle |
+| `rpc_completed` (sp_reset_connection) | Local prepared-handle cleanup | Clear captured/prepared state in fast mode; omit in stress mode |
 | `rpc_completed` (user proc) | `SQLPrepare` + `SQLBindParameter` + `SQLExecute` | User stored procedures with parameters |
 
-Events like `sp_cursor*` and `sp_reset_connection` are recognized but skipped (they are ODBC driver internal operations).
+`sp_cursor*` events are recognized but skipped. Prepared RPC normalization and
+connection-reset handling have the limits described above.
 
 ### Replay Examples
 
