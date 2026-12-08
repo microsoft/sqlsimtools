@@ -51,9 +51,11 @@ still open.
   Final candidate checks remain separate. See the
   [local validation decision](#local-entra-release-validation-decision-2026-12-07).
 - The published Homebrew preview uses source `460fdb3`, before the #33 and #34
-  fixes. Do not treat it as validation of the latest branch. Production-fix
-  commit `754b15c` now passes fresh macOS source and Homebrew installed-bottle
-  offline validation below; live SQL and human acceptance remain separate.
+  fixes. Do not treat it as validation of the latest branch. Actions-only
+  candidate `cc1c87d` now passes fresh macOS source, Homebrew installed-bottle
+  offline checks, and all installed native/Python/Studio live smoke/full groups
+  against dedicated Azure SQL. Human desktop acceptance and final RC validation
+  remain separate; see the automated follow-up below.
 - No release has been published and no release tag has been created for
   1.1.0. Continue validation rather than tagging or publishing automatically.
 
@@ -376,20 +378,53 @@ Re-run driver compatibility suites before accepting this candidate.
   instead of a hardcoded old candidate. The existing ephemeral controller now
   supports `-RunnerPlatform MacOSArm64 -MacOSBuildRun <run>` for installed-tool
   smoke/full suites against dedicated Azure SQL with SQL authentication.
-  It rejects failed/mismatched source runs before provisioning, restricts SQL
-  ingress to the evidenced runner IPv4, and retains verified fixture/secret
-  cleanup. All 63 lifecycle/routing/cancellation-budget Pester cases pass;
-  PowerShell error-level analysis and workflow/embedded-shell syntax pass.
-- **Live SQL has not run.** No configured runner credentials or currently
-  reachable approved fixture were available. The retained deallocated SQL
-  Server VM has policy-managed Internet SQL-deny rules; these were not changed
-  or bypassed. Approval for a new billable ephemeral Azure SQL fixture was
-  unavailable during this unattended run, so no Azure resources or run-only
-  secrets were created. Live execution still requires that approval or a
-  permitted dedicated target; unit-tested wiring is not live coverage.
+  It rejects failed/mismatched source runs before provisioning. Gateway and
+  redirected real-query egress are discovered separately using mandatory-TLS
+  firewall rejections; the controller independently revalidates the raw proof
+  and permits at most four separately evidenced exact-IP rules. All 82 focused
+  lifecycle/egress Pester cases pass; PowerShell error-level analysis and
+  workflow/embedded-shell syntax pass.
+- **Authorized live validation passed on 2026-12-08.**
+  [Exact-source build](https://github.com/microsoft/sqlsimtools/actions/runs/48006125352)
+  and [fresh Homebrew bottle/install/live validation](https://github.com/microsoft/sqlsimtools/actions/runs/48006888048)
+  test commit `cc1c87de025ff7eff6cbdf462571bc9bc1ff3a3f` on macOS 15.8.2
+  ARM64, using `mssql-python==1.19.0` and a dedicated provisioned 2-vCore
+  Azure SQL database with Redirect routing and SQL authentication. All four
+  Smoke report groups and all five Full report groups passed, including
+  Studio smoke with both engines, console/structured queries, SQL files,
+  mixed workloads and replay. The full Studio suite includes live Python
+  telemetry/statistics/pooling and both engines' maximum-runtime cancellation.
+
+  | Installed suite | Passed | Failed | Capability skips |
+  | --- | ---: | ---: | ---: |
+  | sqlsim smoke | 63 | 0 | 3 |
+  | sqlpysim smoke | 52 | 0 | 1 |
+  | sqlsim full | 201 | 0 | 9 |
+  | sqlpysim full | 91 | 0 | 3 |
+  | Studio full | 110 | 0 | 0 |
+
+  Existing exclusions remain explicit: native scale tests, low-latency
+  performance gates against Azure SQL, invalid-certificate checks against its
+  valid certificate, live XEvent conversion in the Bash smoke suite, the
+  4-CPU smoke scaling check on a 3-CPU runner, and integrated-authentication/
+  raw-connection-string checks without secure secret transport. These are not
+  new passes or evidence for macOS Entra/Kerberos, on-premises SQL Server,
+  excluded load levels, or local performance thresholds.
+- Earlier real runs exposed and fixed Homebrew OpenSSL visibility for encrypted
+  Python connections, centralized workload/replay fixture handling, missing
+  failure diagnostics, redirected backend NAT discovery, and early Studio live
+  suite checks incorrectly selecting integrated authentication. CLI, Studio
+  and installed Python tests now share the private OpenSSL-aware launcher.
+  The final run's marker is `passed_scale_excluded`; its persistent receipt
+  records `status=passed` and `teardown=verified_deleted`. Both evidenced
+  exact-IP rules, the dedicated Azure fixture and run-only credentials were
+  deleted and verified. Earlier failed fixtures/secrets were also deleted.
+  No retained VM network policy was changed or bypassed.
 - Human desktop/Gatekeeper/browser acceptance remains required for 1.1.0 and
-  is independent of automated validation. Neither run changes macOS Private
-  Preview support status or constitutes final RC/package sign-off.
+  is independent of automated validation. The tested candidate is Actions-only:
+  no public December 3 preview assets or tags were changed. Automation does not
+  change macOS Private Preview support status or constitute final RC/package
+  sign-off.
 
 ### Updated macOS Homebrew candidate, 2026-12-03
 
