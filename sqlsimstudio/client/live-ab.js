@@ -8,6 +8,7 @@ let liveSqlFile = null;
 let liveReplayFile = null;
 let liveWorkloadGroups = [];
 let liveSeries = { a: [], b: [] };
+const liveQueryTableKeys = new WeakMap();
 const liveActiveStates = ['starting', 'running', 'stopping'];
 const liveForm = document.querySelector('#live-form');
 const liveStatus = document.querySelector('#live-status');
@@ -248,7 +249,6 @@ function renderLiveSource(side, snapshot, target, measurements) {
 
 function renderLiveSourceQueryStatistics(source, snapshot) {
   const table = source.querySelector('[data-live-query-table]');
-  table.querySelectorAll('.query-report-row').forEach(row => row.remove());
   const stats = snapshot.result?.query_stats ?? snapshot.liveQueryStats?.query_stats;
   const queries = snapshot.queryStore ? queryStoreQueryStatistics(snapshot.queryStore) : stats?.queries || [];
   source.querySelector('[data-live-query-report]').classList.toggle('hidden', queries.length === 0);
@@ -262,7 +262,12 @@ function renderLiveSourceQueryStatistics(source, snapshot) {
         : liveSnapshot?.statisticsSource === 'runtime'
           ? 'Waiting for the first query-statistics snapshot.'
           : 'Statistics were not collected. Select Server statistics before running.';
-  appendRuntimeQueryRows(table, queries);
+  const key = JSON.stringify([snapshot.id, queries]);
+  if (liveQueryTableKeys.get(table) !== key) {
+    table.querySelectorAll('.query-report-row').forEach(row => row.remove());
+    appendRuntimeQueryRows(table, queries);
+    liveQueryTableKeys.set(table, key);
+  }
 }
 
 function renderLiveCharts(measurements) {

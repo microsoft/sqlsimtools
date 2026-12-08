@@ -555,9 +555,11 @@ without waiting for the run to end. It implies `-querystats`.
 working directory.
 
 A first snapshot is written immediately, then one per interval, then a final
-one after the last thread finishes. The file is written to a temporary name in
-the same directory and renamed over the target, so a reader never sees a
-partially written file.
+one after the last worker and the periodic snapshot writer finish. An older
+periodic write cannot replace the final `complete` snapshot; slow storage can
+delay shutdown while that write finishes. The file is written to a temporary
+name in the same directory and renamed over the target, so a reader never sees
+a partially written file.
 
 A write failure never interrupts the workload: the run continues and the exit
 code is unaffected. It is reported once on the normal error channel, so a

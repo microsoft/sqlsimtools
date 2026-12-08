@@ -297,6 +297,58 @@ for (const engine of ['sqlsim', 'sqlpysim']) {
   });
 }
 
+for (const statisticsSource of ['runtime', 'query-store']) {
+  test(`retains unchanged ${statisticsSource} rows and refreshes changed statistics and new runs`, async ({ page }) => {
+    const state = await mockStudio(page);
+    state.pair = { ...completedPair('retained-rows'), statisticsSource };
+    if (statisticsSource === 'runtime') {
+      state.pair.a.result.query_stats = { queries: [{
+        query: 'SELECT 1;', executions: 4, spids: [61],
+        total_elapsed_ms: { avg: 20 }
+      }] };
+    } else {
+      state.pair.a.queryStore = {
+        warning: 'Aggregate deltas may include other sessions.',
+        queries: [{
+          queryText: 'SELECT 1;', executionCount: 4, executionType: 0,
+          averageDurationMs: 20, averageCpuMs: 1, averageLogicalReads: 3
+        }]
+      };
+    }
+    await page.evaluate(() => refreshLiveComparison());
+    const row = page.locator('#live-a .query-report-row');
+    await expect(row).toHaveCount(1);
+    const original = await row.elementHandle();
+    await page.evaluate(() => refreshLiveComparison());
+    expect(await original.evaluate(element => element.isConnected)).toBe(true);
+
+    state.pair.a.state = 'stopped';
+    if (statisticsSource === 'query-store') state.pair.a.queryStore.warning = 'Updated warning.';
+    await page.evaluate(() => refreshLiveComparison());
+    expect(await original.evaluate(element => element.isConnected)).toBe(true);
+    await expect(page.locator('#live-a [data-live-query-note]')).toContainText(
+      statisticsSource === 'runtime' ? 'Partial' : 'Updated warning.');
+
+    if (statisticsSource === 'runtime') {
+      state.pair.a.result.query_stats.queries[0].total_elapsed_ms.avg = 21;
+    } else {
+      state.pair.a.queryStore.queries[0].averageDurationMs = 21;
+    }
+    await page.evaluate(() => refreshLiveComparison());
+    expect(await original.evaluate(element => element.isConnected)).toBe(false);
+    await expect(row).toContainText('21.00 ms');
+    const changed = await row.elementHandle();
+    state.pair.a.id = 'new-source-run';
+    await page.evaluate(() => refreshLiveComparison());
+    expect(await changed.evaluate(element => element.isConnected)).toBe(false);
+    await expect(row).toContainText('21.00 ms');
+    state.pair = emptyPair();
+    await page.evaluate(() => refreshLiveComparison());
+    await expect(row).toHaveCount(0);
+    await expect(page.locator('#live-a [data-live-query-report]')).toHaveClass(/hidden/);
+  });
+}
+
 test('preserves Query Store deltas through Live A/B Compare export and import', async ({ page }) => {
   const state = await mockStudio(page);
   await fillTargets(page);

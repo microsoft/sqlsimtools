@@ -1500,7 +1500,7 @@ class WorkloadSimulator:
     def _finish_snapshots(self):
         self._snapshot_stop.set()
         if self._snapshot_thread is not None:
-            self._snapshot_thread.join(timeout=5.0)
+            self._snapshot_thread.join()
             self._snapshot_thread = None
         self._write_query_stats_snapshot(True)
 

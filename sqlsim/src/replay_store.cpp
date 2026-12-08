@@ -175,7 +175,11 @@ public:
         const auto id = count_++;
         if (data_) {
             index_->seek(id * 16); index_->put(end_); index_->put(noEvent);
-            data_->seek(end_); writeEvent(*data_, event); end_ = data_->tell();
+            if (!dataAtEnd_) {
+                data_->seek(end_);
+                dataAtEnd_ = true;
+            }
+            writeEvent(*data_, event); end_ = data_->tell();
         } else {
             nodes_.push_back({std::make_shared<ReplayEvent>(std::move(event)), noEvent});
             retained_ += bytes;
@@ -203,6 +207,7 @@ public:
             return found->second.event;
         }
         index_->seek(id * 16); const auto offset = index_->get<uint64_t>();
+        dataAtEnd_ = false;
         data_->seek(offset);
         auto event = std::make_shared<ReplayEvent>(readEvent(*data_, budget_ / 4));
         const auto bytes = eventBytes(*event);
@@ -233,6 +238,7 @@ public:
     void promote(uint64_t id) {
         if (!data_) nodes_[static_cast<size_t>(id)].event->eventType = ReplayEventType::RpcExecuteSql;
         else {
+            dataAtEnd_ = false;
             index_->seek(id * 16); data_->seek(index_->get<uint64_t>());
             data_->put<uint32_t>(static_cast<uint32_t>(ReplayEventType::RpcExecuteSql));
             const auto found = cache_.find(id);
@@ -262,6 +268,8 @@ private:
     size_t budget_;
     size_t retained_ = 0;
     uint64_t count_ = 0, end_ = 0;
+    // Reads and promotions require repositioning before the next append.
+    bool dataAtEnd_ = true;
     std::vector<Node> nodes_;
     std::shared_ptr<Spool> data_, index_;
     std::unordered_map<uint64_t, Cached> cache_;

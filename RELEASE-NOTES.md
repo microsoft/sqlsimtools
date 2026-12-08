@@ -121,10 +121,18 @@ archive inspection, and the real-Mac feedback gate remain tracked in the
   interleaved messages, shared formatting-state leakage, and repeated SPID
   timestamps. Preserve existing text layout, numeric precision, and JSON
   schemas for this fix.
-- **Final query-statistics snapshots -- #33:** stop and join the periodic
-  writer before publishing `complete`, preventing an older in-flight snapshot
-  from replacing the final statistics. Output correctness may add client
-  overhead; no fixed performance percentage is claimed.
+- **Final query-statistics snapshots -- #33:** both engines stop and join the
+  periodic writer before publishing `complete`, preventing an older in-flight
+  snapshot from replacing the final statistics. Python also waits for periodic
+  writes that exceed the former five-second shutdown wait. Output correctness
+  may add client overhead; no fixed performance percentage is claimed.
+- **Native replay spill I/O:** retain buffered sequential record writes instead
+  of seeking and flushing before every append. Reads and event promotions still
+  reposition safely before later appends; disk-backed replay is not promised
+  to match in-memory speed.
+- **Studio Live A/B rendering:** retain unchanged per-query statistics rows
+  instead of rebuilding them on every poll, including a finished source while
+  its peer runs. Changed statistics, status notes, and new runs still refresh.
 - **Native worker startup:** fix lost wakeups at the connection-completion
   barrier in ordinary and replay workloads. Failed connections and
   stop/exception paths release waiting workers rather than leaving startup

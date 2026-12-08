@@ -212,6 +212,32 @@ need a dedicated client and controlled repeated measurements.
 - No Studio schema change, release publication, or issue closure is implied.
   Linux live SQL, ARM64 execution, and Azure remain release-matrix checks.
 
+### Security/performance code-sweep follow-up, 2026-12-07
+
+- Fixed redundant data-spool seeks during native replay preparation. Sequential
+  appends remain buffered; reads and event promotions invalidate append
+  positioning so later appends still seek safely. The focused regression checks
+  Windows write-operation counts and appends after reads and promotions.
+- Studio Live A/B now retains unchanged per-query rows while continuing to
+  refresh changed statistics, status notes, and new runs. Browser regressions
+  cover Runtime messages and Query Store, including clearing old rows.
+- Fixed the pre-existing Python snapshot shutdown race: a periodic writer that
+  exceeds five seconds must finish before the final `complete` snapshot is
+  published. The regression holds a real periodic replacement in flight.
+- Validation: native x64 and ARM64 builds pass (ARM64 cross-compiled, not
+  executed); x64 replay parser/storage, spool-failure, and connection-barrier
+  checks pass. Python offline tests: 32/32. Studio offline checks: 90/90.
+  Live A/B browser checks: 31 passed; the live-backend case was not run.
+  Bandit reports no issues with the existing B105 exclusion.
+- No live SQL workloads were rerun for these fixes. Existing suite/timing
+  evidence remains applicable supporting evidence, not a fixed overhead claim.
+  The stale background Studio process was stopped with user authorization
+  after verifying its identity. The Windows x64 self-contained package rebuilt
+  successfully and passed startup/security smoke plus all 90 offline checks
+  (eight live cases skipped). Its bundled native executable, Python source,
+  and Python requirements match the validated build/source by SHA256.
+  Real-Mac Homebrew feedback and final RC/package verification remain pending.
+
 ## Driver decisions for 1.1
 
 **2026-11-30 update for #49:** the Python candidate is now **1.19.0**

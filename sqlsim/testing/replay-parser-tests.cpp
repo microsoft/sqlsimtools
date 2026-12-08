@@ -111,6 +111,51 @@ void checkStress(XelReplayParser& parser, size_t count) {
     }
     require(visited == count, "Incorrect stress traversal count");
 }
+void checkBufferedAppends() {
+    auto events = ReplayEvents::create(128 * 1024);
+    constexpr size_t count = 4096;
+#ifdef _WIN32
+    IO_COUNTERS before{}, after{};
+    require(GetProcessIoCounters(GetCurrentProcess(), &before) != 0, "Cannot read spool I/O counters");
+#endif
+    for (size_t i = 0; i < count; ++i) {
+        ReplayEvent event;
+        event.eventType = ReplayEventType::SqlBatchCompleted;
+        event.statementText = "SELECT " + std::to_string(i);
+        events.append(std::move(event));
+    }
+    events.seal();
+#ifdef _WIN32
+    require(GetProcessIoCounters(GetCurrentProcess(), &after) != 0, "Cannot read spool I/O counters");
+    // Index updates still seek; record appends must not also flush once per event.
+    require(after.WriteOperationCount - before.WriteOperationCount < count * 3 / 2,
+            "Sequential replay appends flush too many individual writes");
+#endif
+    require(events.diskBacked(), "Buffered-append fixture did not spill");
+    require((*events.begin()).statementText == "SELECT 0", "Random spool read changed data");
+    ReplayEvent promoted;
+    promoted.eventType = ReplayEventType::RpcExecute;
+    promoted.statementText = "SELECT promoted";
+    events.append(std::move(promoted));
+    events.seal();
+    auto stress = events.stressSequence();
+    require(stress.size() == count + 1, "Append after a read lost an event");
+    ReplayEvent finalEvent;
+    finalEvent.eventType = ReplayEventType::SqlBatchCompleted;
+    finalEvent.statementText = "SELECT after promotion";
+    events.append(std::move(finalEvent));
+    events.seal();
+    size_t visited = 0;
+    for (const auto& event : events) {
+        const auto expected = visited < count ? "SELECT " + std::to_string(visited)
+            : visited == count ? "SELECT promoted" : "SELECT after promotion";
+        require(event.statementText == expected, "Append after repositioning overwrote spool data");
+        if (visited == count)
+            require(event.eventType == ReplayEventType::RpcExecuteSql, "Spool promotion was lost");
+        ++visited;
+    }
+    require(visited == count + 2, "Append after promotion lost an event");
+}
 void runLarge(size_t count, size_t padding) {
     Fixture fixture; fixture.generate(count, padding);
     const auto fileBytes = std::filesystem::file_size(fixture.path);
@@ -175,6 +220,7 @@ int main(int argc, char* argv[]) {
         if (argc == 2 && std::string(argv[1]) == "--multi-gb") {
             runLarge(140000, 16384); return 0;
         }
+        checkBufferedAppends();
         Fixture fixture; fixture.generate(1500, 500);
         std::string error;
         XelReplayParser memory, disk;

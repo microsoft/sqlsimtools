@@ -3,7 +3,10 @@ import io
 import json
 import pathlib
 import sys
+import tempfile
+import threading
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
@@ -188,6 +191,51 @@ class QueryStatsTests(unittest.TestCase):
         for raw, expected in cases.items():
             with self.subTest(raw=raw):
                 self.assertEqual(strip(raw), expected)
+
+    def test_final_snapshot_waits_for_slow_periodic_replacement(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = pathlib.Path(directory) / "stats.json"
+            config = sqlpysim.WorkloadConfig(
+                query_stats=True, query_stats_file=str(target))
+            simulator = sqlpysim.WorkloadSimulator(
+                sqlpysim.ConnectionConfig(), config, ["SELECT 1"])
+            simulator._snapshot_start = sqlpysim.time.perf_counter()
+            ready = threading.Event()
+            release = threading.Event()
+            replace = sqlpysim.os.replace
+
+            def slow_replace(source, destination):
+                if threading.current_thread() is writer:
+                    ready.set()
+                    if not release.wait(5):
+                        raise TimeoutError("Periodic snapshot was not released")
+                return replace(source, destination)
+
+            writer = threading.Thread(
+                target=simulator._write_query_stats_snapshot, args=(False,))
+            simulator._snapshot_thread = writer
+            join = writer.join
+
+            def join_slow_writer(timeout=None):
+                # Model a timed-out join without waiting five seconds in the test.
+                if timeout is None:
+                    release.set()
+                    join()
+
+            with mock.patch.object(sqlpysim.os, "replace", side_effect=slow_replace):
+                writer.start()
+                try:
+                    self.assertTrue(ready.wait(5))
+                    with mock.patch.object(writer, "join", side_effect=join_slow_writer):
+                        simulator._finish_snapshots()
+                    self.assertFalse(writer.is_alive())
+                    self.assertIsNone(simulator._snapshot_thread)
+                finally:
+                    release.set()
+                    join(5)
+            self.assertFalse(writer.is_alive())
+            self.assertFalse(simulator._snapshot_write_failed)
+            self.assertEqual(json.loads(target.read_text())["status"], "complete")
 
     def test_executor_retains_driver_warning_message(self):
         cursor = FakeCursor()
