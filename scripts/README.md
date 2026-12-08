@@ -54,6 +54,12 @@ The source run must have passed on the exact requested ref's commit before
 provisioning. Only this macOS runner's evidenced IPv4 is allowed; credentials
 use a run-only secret and a private file, never process arguments. Installed
 native/Python/Studio smoke and full suites run without test retries.
+macOS runners can use different outbound addresses for HTTPS and SQL. Before
+opening ingress, the workflow uses a certificate-validating `-N m` SQL probe
+and extracts the one client IPv4 reported by the expected Azure SQL server's
+firewall rejection. HTTPS IP-discovery services are not SQL egress evidence.
+Ambiguous addresses, unrelated errors, and Azure's broad `0.0.0.0` rule are
+rejected rather than opening a range or bypassing policy.
 The fresh live runner installs ODBC Driver 18, GNU coreutils (`gtimeout`),
 and `jq`; these test dependencies are not added to the product formula.
 Native 1024-connection scale is excluded. Readiness alone is retried for five

@@ -141,6 +141,15 @@ without changing Entra-only/private endpoint policies, then deletes all owned
 target resources, the secret and private files. This is Azure SQL/SQL-auth
 coverage only; Entra/managed-identity and macOS coverage remain separate.
 
+For macOS Homebrew live testing, use the same controller with
+`-RunnerPlatform MacOSArm64 -MacOSBuildRun <successful-source-run>` and
+`-Target AzureSqlSqlAuth -ConnectionPolicy Redirect`. The source run must
+match the exact ref being tested. Hosted macOS HTTPS and SQL egress IPs can
+differ: derive the exact SQL client IP from the expected server's firewall
+rejection using a certificate-validating `-N m` probe, never from an HTTPS
+IP-discovery service or by opening an IP range. Fresh live runners need
+GNU coreutils (`gtimeout`) and `jq`; human desktop acceptance stays separate.
+
 sqlpysim Windows tests use `smoke-test.ps1` and `full-test-suite.ps1`.
 Native Linux/WSL Bash suites are supported for both tools, so PowerShell is not
 required. They take the target as options and work from any Linux VM,

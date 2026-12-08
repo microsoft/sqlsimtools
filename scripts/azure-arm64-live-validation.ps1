@@ -276,8 +276,14 @@ function Open-RunnerIngress {
             $network = Get-Content -LiteralPath (Join-Path $directory 'runner-network.json') -Raw | ConvertFrom-Json
             $ip = [Net.IPAddress]::Parse($network.ipv4)
             if ($ip.AddressFamily -ne [Net.Sockets.AddressFamily]::InterNetwork -or
+                $network.ipv4 -in '0.0.0.0','255.255.255.255' -or [Net.IPAddress]::IsLoopback($ip) -or
                 $network.github_run -ne $receipt.github_run -or $network.source_commit -ne $receipt.source_commit) {
                 throw 'Runner network evidence does not match the requested run/source.'
+            }
+            if ($RunnerPlatform -eq 'MacOSArm64' -and
+                ($network.evidence -ne 'azure-sql-firewall-rejection' -or
+                 $network.server -ne $receipt.sql_address -or $network.tls_validation -ne 'mandatory')) {
+                throw 'macOS requires SQL-observed egress evidence from a certificate-validating connection, not an HTTPS address.'
             }
             if ($Target -eq 'AzureSqlSqlAuth') {
                 Assert-AzureSqlAuthentication

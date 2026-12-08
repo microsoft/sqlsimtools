@@ -177,6 +177,8 @@ BeforeAll {
                 New-Item -ItemType Directory -Path $directory -Force | Out-Null
                 if ($a -contains 'arm64-runner-network' -or $a -contains 'sqlsim-network-ARM64' -or $a -contains 'sqlsim-network-x64') {
                     @{ipv4=($(if($a -contains 'sqlsim-network-x64'){'203.0.113.6'}else{'203.0.113.4'}));
+                        evidence=($(if($s.BadMacOSEgress){'https'}else{'azure-sql-firewall-rejection'}));
+                        server=$s.SqlConfig.server;tls_validation='mandatory';
                         github_run='123';source_commit=($(if ($s.BadNetwork) { 'b'*40 } else { 'a'*40 }))} |
                         ConvertTo-Json | Set-Content -LiteralPath (Join-Path $directory 'runner-network.json')
                     return
@@ -244,6 +246,7 @@ Describe 'Ephemeral ARM64 SQL lifecycle' {
             CancelCalls=0;RunCancelled=$false
             SqlConfig=$null;BadRetryEvidence=$false;BadComparisonEvidence=$false;ComparisonTrialFails=$false
             DispatchedWorkflow='';MacOSSourceConclusion='success';MacOSSourceCommit=('a'*40)
+            BadMacOSEgress=$false
             BadControlEvidence=$false;ControlWorkerFails=$false
             ConnectionPolicy='Proxy';BadConnectionPolicy=$false
             BadProvisionedSku=$false;SkuStatus='Available';ProvisionedSkuName='GP_Gen5_2'
@@ -279,6 +282,14 @@ Describe 'Ephemeral ARM64 SQL lifecycle' {
         { & $script:controller @script:parameters -Action Run -Target AzureSqlSqlAuth `
             -RunnerPlatform MacOSArm64 -MacOSBuildRun 456 } | Should -Throw '*exact requested source commit*'
         @($state.Calls | Where-Object { $_ -contains 'create' }).Count | Should -Be 0
+    }
+    It 'refuses HTTPS-only macOS address evidence and deletes the fixture' {
+        $state.BadMacOSEgress=$true
+        { & $script:controller @script:parameters -Action Run -Target AzureSqlSqlAuth `
+            -RunnerPlatform MacOSArm64 -MacOSBuildRun 456 } | Should -Throw '*SQL-observed egress*'
+        $state.FirewallRules.Count | Should -Be 0
+        $state.GroupExists | Should -BeFalse
+        $state.SecretExists | Should -BeFalse
     }
     It 'refuses a mismatched macOS source commit before provisioning' {
         $state.MacOSSourceCommit='b'*40

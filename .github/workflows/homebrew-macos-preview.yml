@@ -127,11 +127,12 @@ jobs:
       SOURCE_COMMIT: ${{ needs.bottle.outputs.source_commit }}
       SOURCE_RUN: ${{ inputs.source_run }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: homebrew-preview-candidate
           path: ${{ runner.temp }}/candidate
-      - name: Validate fixture and publish this runner's exact IPv4
+      - name: Validate disposable SQL fixture
         id: sql-config
         if: ${{ inputs.arm64_sql_config != '' }}
         shell: pwsh
@@ -145,19 +146,6 @@ jobs:
             throw 'Invalid disposable macOS SQL fixture configuration.'
           }
           "secret_name=$($config.secret_name)" | Add-Content -LiteralPath $env:GITHUB_OUTPUT
-          $ipText = (Invoke-RestMethod 'https://api.ipify.org').Trim()
-          $ip = [Net.IPAddress]::Parse($ipText)
-          if ($ip.AddressFamily -ne [Net.Sockets.AddressFamily]::InterNetwork) { throw 'Runner IPv4 required.' }
-          $directory = Join-Path $env:RUNNER_TEMP 'arm64-network'
-          New-Item -ItemType Directory -Path $directory | Out-Null
-          @{ipv4=$ipText;github_run=$env:GITHUB_RUN_ID;source_commit=$env:SOURCE_COMMIT} |
-            ConvertTo-Json | Set-Content -LiteralPath (Join-Path $directory 'runner-network.json')
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ inputs.arm64_sql_config != '' }}
-        with:
-          name: arm64-runner-network
-          path: ${{ runner.temp }}/arm64-network/
-          if-no-files-found: error
       - name: Install only the completed bottle on a fresh runner
         run: |
           set -euo pipefail
@@ -203,6 +191,35 @@ jobs:
           brew trust microsoft/mssql-release
           brew install msodbcsql18
           odbcinst -q -d -n 'ODBC Driver 18 for SQL Server'
+      - name: Discover the SQL connection's actual egress IPv4
+        if: ${{ inputs.arm64_sql_config != '' }}
+        shell: pwsh
+        env:
+          SQLSIM_SQL_PASSWORD: ${{ secrets[steps.sql-config.outputs.secret_name] }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $config = $env:ARM64_SQL_CONFIG | ConvertFrom-Json
+          if (-not $env:SQLSIM_SQL_PASSWORD) { throw 'Run-only SQL secret is missing.' }
+          $probe = $env:SQLSIM_SQL_PASSWORD | & /opt/homebrew/bin/sqlsim `
+            -S $config.server -d $config.database -U $config.username -P - -N m `
+            -Q 'SELECT 1' -n 1 -l 10 -json
+          $probeExit = $LASTEXITCODE
+          Remove-Item Env:SQLSIM_SQL_PASSWORD
+          $probe | Out-Host
+          if ($probeExit -eq 0) { throw 'SQL unexpectedly accepts connections before the exact-IP rule exists.' }
+          $ip = & ./scripts/get-azure-sql-egress-ip.ps1 -Server $config.server `
+            -Probe (($probe -join "`n") | ConvertFrom-Json)
+          $directory = Join-Path $env:RUNNER_TEMP 'arm64-network'
+          New-Item -ItemType Directory -Path $directory | Out-Null
+          @{ipv4=$ip;github_run=$env:GITHUB_RUN_ID;source_commit=$env:SOURCE_COMMIT;
+            evidence='azure-sql-firewall-rejection';server=$config.server;tls_validation='mandatory'} |
+            ConvertTo-Json | Set-Content -LiteralPath (Join-Path $directory 'runner-network.json')
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ inputs.arm64_sql_config != '' }}
+        with:
+          name: arm64-runner-network
+          path: ${{ runner.temp }}/arm64-network/
+          if-no-files-found: error
       - name: Run installed-tool live suites against the disposable target
         if: ${{ inputs.arm64_sql_config != '' }}
         shell: pwsh
@@ -227,7 +244,7 @@ jobs:
             $ready = $false
             do {
               $probe = $secret | & /opt/homebrew/bin/sqlsim -S $config.server -d $config.database `
-                -U $config.username -P - -Q 'SELECT 1' -n 4 -l 10 -json
+                -U $config.username -P - -N m -Q 'SELECT 1' -n 4 -l 10 -json
               $probeExit = $LASTEXITCODE
               [IO.File]::WriteAllText((Join-Path $reports 'readiness-last.json'), ($probe -join "`n"))
               if ($probeExit -eq 0) {
