@@ -121,7 +121,7 @@ jobs:
   verify:
     needs: bottle
     runs-on: macos-15
-    timeout-minutes: 45
+    timeout-minutes: 75
     env:
       ARM64_SQL_CONFIG: ${{ inputs.arm64_sql_config }}
       SOURCE_COMMIT: ${{ needs.bottle.outputs.source_commit }}
@@ -259,6 +259,15 @@ jobs:
               Start-Sleep -Seconds 10
             } while ([DateTime]::UtcNow -lt $deadline)
             if (-not $ready) { throw 'SQL readiness timed out; no live suite was accepted as passed.' }
+            $python = Join-Path $root '.venv/bin/python'
+            $probe = $secret | & $python (Join-Path $root 'sqlpysim/sqlpysim.py') `
+              -S $config.server -d $config.database -U $config.username -P - `
+              -Q 'SELECT 1' -n 1 -l 10 -json
+            $probeExit = $LASTEXITCODE
+            [IO.File]::WriteAllText((Join-Path $reports 'readiness-python.json'), ($probe -join "`n"))
+            $probe | Out-Host
+            if ($probeExit -ne 0) { throw 'Installed Python driver SQL readiness failed; inspect readiness-python.json.' }
+            ($probe -join "`n") | ConvertFrom-Json | Out-Null
             $secret = $null
             & (Join-Path $root 'run-tests.ps1') -Tier Smoke -AllowLiveTests `
               -Server $config.server -Database $config.database -Username $config.username `

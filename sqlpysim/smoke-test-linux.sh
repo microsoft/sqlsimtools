@@ -181,12 +181,12 @@ run_test() {
   out="$(with_secret "$PYTHON" "$SQLPYSIM" "$@" 2>&1)"
   rc=$?
   if [ "$should_fail" -eq 1 ]; then
-    if [ "$rc" -eq 0 ]; then fail "expected non-zero exit"; return; fi
+    if [ "$rc" -eq 0 ]; then fail "expected non-zero exit"; printf '%s\n' "$out" >&2; return; fi
   else
-    if [ "$rc" -ne 0 ]; then fail "exit code $rc"; return; fi
+    if [ "$rc" -ne 0 ]; then fail "exit code $rc"; printf '%s\n' "$out" >&2; return; fi
   fi
   if [ -n "$expect" ] && ! grep -qiE -- "$expect" <<<"$out"; then
-    fail "output did not match: $expect"; return
+    fail "output did not match: $expect"; printf '%s\n' "$out" >&2; return
   fi
   pass
 }
