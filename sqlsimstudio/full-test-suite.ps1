@@ -23,8 +23,9 @@
      10. Workload failure reporting
      11. Concurrency and lifecycle
 
-    Sections 1 through 8 need no SQL Server. Sections 9 through 11 use the
-    target given by -Server and -Database.
+    Most checks in sections 1 through 8 need no SQL Server. Checks marked
+    RequiresServer and sections 9 through 11 use the supplied target and
+    authentication, including live engine-capability and runtime checks.
 
 .PARAMETER Server
     SQL Server target for failure-reporting tests. Defaults to localhost.
@@ -132,6 +133,8 @@ function Test-Case {
         $script:testsSkipped++
         return
     }
+
+    if ($RequiresServer) { $liveAuthentication = $true }
 
     try {
         $result = & $Check
