@@ -181,10 +181,10 @@ ODBCConnection::ODBCConnection(ODBCConnection&& other) noexcept
             infoMessages_(std::move(other.infoMessages_)), warnings_(std::move(other.warnings_)),
             lastExecutionTime_(other.lastExecutionTime_), lastFetchTime_(other.lastFetchTime_),
             preparedStatementCache_(std::move(other.preparedStatementCache_)),
-            currentDatabase_(std::move(other.currentDatabase_)) {
-    replayDefaultStatement_ = other.replayDefaultStatement_;
-    replayParameterBuffers_ = std::move(other.replayParameterBuffers_);
-    replayParameterIndicators_ = std::move(other.replayParameterIndicators_);
+            currentDatabase_(std::move(other.currentDatabase_)),
+            replayDefaultStatement_(other.replayDefaultStatement_),
+            replayParameterBuffers_(std::move(other.replayParameterBuffers_)),
+            replayParameterIndicators_(std::move(other.replayParameterIndicators_)) {
     other.replayDefaultStatement_ = SQL_NULL_HSTMT;
     other.henv_ = SQL_NULL_HENV;
     other.hdbc_ = SQL_NULL_HDBC;
