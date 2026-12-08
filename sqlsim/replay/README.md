@@ -82,6 +82,12 @@ each session; timestamp gaps are not reproduced:
 sqlsim -S localhost -E -replay fast -replayfile trace.xml
 ```
 
+XEvent file-buffer order is not necessarily chronological. sqlsim restores
+timestamp order before resolving prepared handles and building session chains,
+so an earlier execute is not mistaken for an execution after unprepare.
+Equal timestamps retain XML input order. Large captures use bounded external
+sorting; captures without timestamps retain input order.
+
 **Stress mode** — flattens all events into a single sequence and runs them across N
 threads for M iterations. Good for stress testing:
 

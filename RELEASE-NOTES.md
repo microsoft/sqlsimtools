@@ -122,7 +122,11 @@ archive inspection, and the real-Mac feedback gate remain tracked in the
   result consumption, so late errors are not also counted as successful.
   Deterministic fixtures cover these paths. A real SQL Server 2025 XEvent test
   also captures all four prepared RPC types, including inline handle wrappers,
-  and replays the original payloads in both modes. The reporter's full HammerDB
+  and replays the original payloads in both modes. Restore timestamp order
+  before handle resolution: XEvent file buffers can place executions after
+  their later unprepare, or before their earlier preparation. Equal timestamps
+  retain XML input order; large captures use bounded external sorting.
+  The reporter's full HammerDB
   trace remains a separate validation gate.
 - **Native file paths -- [#34](https://github.com/microsoft/sqlsimtools/issues/34):**
   remove arbitrary application input/replay path-length caps and report the

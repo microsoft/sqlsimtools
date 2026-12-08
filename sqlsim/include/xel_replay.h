@@ -117,6 +117,8 @@ public:
     ReplayEvents session() const;
     uint64_t append(ReplayEvent event);
     void appendId(uint64_t id);
+    void replace(uint64_t id, ReplayEvent event);
+    ReplayEvents chronologicalSequence() const;
     ReplayEvents stressSequence() const;
     size_t size() const { return count_; }
     bool empty() const { return count_ == 0; }
@@ -126,6 +128,7 @@ public:
     Iterator begin() const;
     Iterator end() const;
 private:
+    ReplayEvents orderedSequence(bool stress) const;
     std::shared_ptr<ReplayStore> store_;
     std::shared_ptr<ReplayOrder> order_;
     uint64_t first_ = 0;

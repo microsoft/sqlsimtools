@@ -247,6 +247,33 @@ public:
             }
         }
     }
+    void replace(uint64_t id, ReplayEvent event) {
+        if (id >= count_) throw std::runtime_error("Invalid replay event replacement");
+        const auto bytes = eventBytes(event);
+        if (bytes > budget_ / 4) throw std::runtime_error("Replay event exceeds one quarter of replay memory budget");
+        if (!data_) {
+            const auto prior = eventBytes(*nodes_[static_cast<size_t>(id)].event);
+            if (bytes <= budget_ - (retained_ - prior)) {
+                nodes_[static_cast<size_t>(id)].event = std::make_shared<ReplayEvent>(std::move(event));
+                retained_ = retained_ - prior + bytes;
+                return;
+            }
+            spill();
+        }
+        data_->seek(end_);
+        const auto offset = end_;
+        writeEvent(*data_, event);
+        end_ = data_->tell();
+        dataAtEnd_ = true;
+        index_->seek(id * 16);
+        index_->put(offset);
+        const auto found = cache_.find(id);
+        if (found != cache_.end()) {
+            retained_ -= found->second.bytes;
+            recent_.erase(found->second.position);
+            cache_.erase(found);
+        }
+    }
     void spill() {
         if (data_) return;
         data_ = std::make_shared<Spool>(); index_ = std::make_shared<Spool>();
@@ -304,6 +331,7 @@ void ReplayEvents::appendId(uint64_t id) {
     else first_ = id;
     last_ = id; ++count_;
 }
+void ReplayEvents::replace(uint64_t id, ReplayEvent event) { store_->replace(id, std::move(event)); }
 bool ReplayEvents::diskBacked() const { return store_ && store_->disk(); }
 size_t ReplayEvents::retainedBytes() const { return store_ ? store_->bytes() : 0; }
 void ReplayEvents::seal() const {
@@ -329,6 +357,12 @@ ReplayEvents::Iterator ReplayEvents::begin() const { return Iterator(this, 0, fi
 ReplayEvents::Iterator ReplayEvents::end() const { return Iterator(this, count_, noEvent); }
 
 ReplayEvents ReplayEvents::stressSequence() const {
+    return orderedSequence(true);
+}
+ReplayEvents ReplayEvents::chronologicalSequence() const {
+    return orderedSequence(false);
+}
+ReplayEvents ReplayEvents::orderedSequence(bool stress) const {
     struct Key { std::string timestamp; uint64_t id; };
     struct Run { uint64_t offset, count; };
     const auto less = [](const Key& a, const Key& b) {
@@ -356,10 +390,10 @@ ReplayEvents ReplayEvents::stressSequence() const {
     };
     for (auto it = begin(); it != end(); ++it) {
         const auto& e = *it;
-        if (e.eventType == ReplayEventType::Skipped || e.eventType == ReplayEventType::RpcPrepare ||
-            e.eventType == ReplayEventType::RpcUnprepare || e.eventType == ReplayEventType::RpcResetConnection)
+        if (stress && (e.eventType == ReplayEventType::Skipped || e.eventType == ReplayEventType::RpcPrepare ||
+            e.eventType == ReplayEventType::RpcUnprepare || e.eventType == ReplayEventType::RpcResetConnection))
             continue;
-        if (e.eventType == ReplayEventType::RpcExecute || e.eventType == ReplayEventType::RpcPrepExec) {
+        if (stress && (e.eventType == ReplayEventType::RpcExecute || e.eventType == ReplayEventType::RpcPrepExec)) {
             if (e.parameterizedSql.empty())
                 throw std::runtime_error("Cannot flatten an unresolved prepared replay event");
             store_->promote(it.id());

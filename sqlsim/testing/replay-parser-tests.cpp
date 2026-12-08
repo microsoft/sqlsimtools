@@ -76,7 +76,7 @@ struct Fixture {
         output << "<?xml version='1.0'?><replay><!-- <event> is not an event -->";
         const std::string body(padding, 'x');
         for (size_t i = 0; i < count; ++i) {
-            output << "<event name='sql_batch_completed' timestamp='" << count - i
+            output << "<event name='sql_batch_completed' timestamp='" << 1000000000ULL + i
                 << "'><data name='batch_text'><value>SELECT " << i << "; -- " << body
                 << "</value></data><action name='session_id'><value>" << i % 8
                 << "</value></action><action name='database_name'><value>master</value></action></event>";
@@ -187,6 +187,19 @@ void runLarge(size_t count, size_t padding) {
 
 int main(int argc, char* argv[]) {
     try {
+        if (argc >= 3 && argc <= 4 && std::string(argv[1]) == "--file") {
+            XelReplayParser parser;
+            std::string error;
+            const auto budget = argc == 4 ? std::stoull(argv[3]) * 1024 * 1024 : 256 * 1024 * 1024;
+            require(parser.parseFile(argv[2], error, budget), error);
+            const auto& data = parser.getReplayData();
+            std::cout << "Parsed events=" << data.totalEvents << ", replayable=" << data.replayableEvents
+                << ", skipped=" << data.skippedEvents << ", sessions=" << data.sessions.size()
+                << ", diskBacked=" << data.allEvents.diskBacked() << '\n';
+            parser.buildStressSequence();
+            std::cout << "Stress events=" << data.allEvents.size() << '\n';
+            return 0;
+        }
         if (argc == 2 && std::string(argv[1]) == "--connection-barrier") {
             checkConnectionBarrier(); return 0;
         }
@@ -223,8 +236,9 @@ int main(int argc, char* argv[]) {
         }
         checkBufferedAppends();
         Fixture fixture;
-        const auto rpc = [](int session, const std::string& procedure, const std::string& statement) {
-            return "<event name='rpc_completed'><data name='object_name'><value>" + procedure +
+        const auto rpc = [](int session, const std::string& procedure, const std::string& statement,
+                            const std::string& timestamp = "") {
+            return "<event name='rpc_completed' timestamp='" + timestamp + "'><data name='object_name'><value>" + procedure +
                 "</value></data><data name='statement'><value><![CDATA[" + statement +
                 "]]></value></data><action name='session_id'><value>" + std::to_string(session) +
                 "</value></action></event>";
@@ -267,6 +281,46 @@ int main(int argc, char* argv[]) {
                         event.parameterizedSql.find("sp_executesql") != std::string::npos,
                         "Stress execution retained a connection-local handle dependency");
             }
+        }
+        for (const size_t budget : {size_t(256 * 1024 * 1024), size_t(65536)}) {
+            std::string unordered = "<replay>" +
+                rpc(100, "sp_execute", "EXEC sp_execute 3,42", "2026-01-01T00:00:02.000Z") +
+                rpc(100, "sp_unprepare", "EXEC sp_unprepare 3", "2026-01-01T00:00:03.000Z") +
+                rpc(100, "sp_prepexec", "DECLARE @p1 int=3; EXEC sp_prepexec @p1 OUTPUT,N'@v int',N'SELECT @v',11",
+                    "2026-01-01T00:00:01.000Z") +
+                rpc(100, "sp_prepexec", "DECLARE @p1 int=3; EXEC sp_prepexec @p1 OUTPUT,NULL,N'SELECT 99'",
+                    "2026-01-01T00:00:04.000Z") +
+                rpc(100, "sp_execute", "EXEC sp_execute 3", "2026-01-01T00:00:04.000Z");
+            for (int i = 0; i < 20; ++i)
+                unordered += "<event name='sql_batch_completed' timestamp='2026-01-01T00:00:05.000Z'>"
+                    "<data name='batch_text'><value>SELECT 1 /*" + std::string(4000, 'x') +
+                    "*/</value></data></event>";
+            fixture.write(unordered + "</replay>");
+            XelReplayParser prepared;
+            std::string error;
+            require(prepared.parseFile(fixture.path.string(), error, budget), error);
+            require(prepared.getReplayData().allEvents.diskBacked() == (budget == 65536),
+                    "Unordered prepared regression did not exercise the requested storage backend");
+            auto event = prepared.getReplayData().sessions[0].events.begin();
+            require((*event).eventType == ReplayEventType::RpcPrepExec && (*event).parameters[0].value == "11",
+                    "Preparation was not restored to chronological order");
+            ++event;
+            require((*event).eventType == ReplayEventType::RpcExecute && (*event).parameters[0].value == "42",
+                    "Execution was resolved against the wrong handle lifetime");
+            ++event; ++event; ++event;
+            require((*event).eventType == ReplayEventType::RpcExecute &&
+                    (*event).parameterizedSql.find("SELECT 99") != std::string::npos,
+                    "Equal-timestamp ordering or captured handle reuse changed");
+            prepared.buildStressSequence();
+            require(prepared.getReplayData().allEvents.size() == 24,
+                    "Chronological preparation discarded replay events");
+            fixture.write("<replay>" +
+                rpc(100, "sp_prepare", "EXEC sp_prepare 3,NULL,N'SELECT 1'", "2026-01-01T00:00:02.000Z") +
+                rpc(100, "sp_execute", "EXEC sp_execute 3", "2026-01-01T00:00:01.000Z") + "</replay>");
+            require(!prepared.parseFile(fixture.path.string(), error, budget) &&
+                    error.find("Unresolved captured prepared handle") != std::string::npos &&
+                    prepared.getReplayData().totalEvents == 0,
+                    "Chronological resolution borrowed a future preparation");
         }
         {
             XelReplayParser prepared;

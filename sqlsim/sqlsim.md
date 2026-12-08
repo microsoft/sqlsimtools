@@ -2084,10 +2084,13 @@ JSON replay-capture aggregates grow with distinct SQL text; query statistics
 also retain per-query details. Use text output with `-q` and omit `-querystats`
 when those growing aggregates are not needed and memory is the priority.
 
-Fast mode keeps original order within each session, including prepared-handle
-lifecycles. Stress mode filters the same unsupported lifecycle events and sorts
-by timestamp using bounded external merge passes when disk-backed. Equal
-timestamps keep input order. Each thread/iteration has an independent cursor.
+XEvent file buffers can be written out of chronological order, even within one
+session. Before resolving prepared handles, sqlsim restores timestamp order
+using bounded external merge passes when disk-backed. Fast mode keeps that
+chronological order within each session, including prepared-handle lifecycles.
+Stress mode filters unsupported lifecycle events and orders by timestamp.
+Equal timestamps keep XML input order. Each thread/iteration has an independent
+cursor. Captures without timestamps retain input order.
 
 Prepared RPC handles are resolved per captured session, including an inline
 `DECLARE`/constant `SET` wrapper and the trailing `SELECT` emitted by capture

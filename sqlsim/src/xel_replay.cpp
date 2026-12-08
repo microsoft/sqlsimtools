@@ -604,6 +604,8 @@ bool XelReplayParser::parseStream(std::istream& input, std::string& errorMsg, si
     size_t sessionBytes = 0;
     size_t preparedBytes = 0;
     std::unordered_map<int64_t, PreparedReplaySession> preparedSessions;
+    std::string previousTimestamp;
+    bool chronological = true;
     const auto fail = [&](const std::string& message) { errorMsg = message; return false; };
     const auto append = [&](const std::string& text) {
         if (text.size() > memoryBytes / 4 - buffer.size())
@@ -616,43 +618,12 @@ bool XelReplayParser::parseStream(std::istream& input, std::string& errorMsg, si
         if (!parseElement(buffer, position, child, errorMsg, 1)) return false;
         if (child.tag == "event") {
             auto event = processEventElement(child);
-            if (event.eventType == ReplayEventType::SqlBatchCompleted ||
-                event.eventType == ReplayEventType::RpcPrepExec || event.eventType == ReplayEventType::RpcPrepare ||
-                event.eventType == ReplayEventType::RpcExecute || event.eventType == ReplayEventType::RpcUnprepare ||
-                event.eventType == ReplayEventType::RpcResetConnection) {
-                const auto values = normalizePreparedReplay(event, preparedSessions[event.sessionId], preparedBytes, memoryBytes / 8);
-                for (const auto& value : values) {
-                    const auto type = inferParamType(value);
-                    // The captured declaration performs numeric conversion on the
-                    // server; do not round high-precision decimals through double.
-                    const auto bindingType = type == ReplayParamType::Binary || type == ReplayParamType::Null
-                        ? type : ReplayParamType::WVarChar;
-                    auto parameterValue = stripQuotes(value, type == ReplayParamType::WVarChar);
-                    if (type == ReplayParamType::Binary) parameterValue.erase(0, 2);
-                    event.parameters.emplace_back(bindingType, parameterValue, type == ReplayParamType::Null);
-                }
-            }
+            if (event.timestamp < previousTimestamp) chronological = false;
+            previousTimestamp = event.timestamp;
             ++data_.totalEvents;
             const bool skipped = event.eventType == ReplayEventType::Skipped;
-            const bool reset = event.eventType == ReplayEventType::RpcResetConnection;
-            const auto sessionId = event.sessionId;
             if (skipped) ++data_.skippedEvents; else ++data_.replayableEvents;
-            if (!skipped && sessions.find(sessionId) == sessions.end()) {
-                sessionBytes += sizeof(ReplaySession) + 128 + 2 * event.databaseName.size();
-                if (sessionBytes > memoryBytes / 8)
-                    throw std::runtime_error("Replay session metadata exceeds memory budget");
-                ReplaySession session;
-                session.sessionId = sessionId; session.databaseName = event.databaseName;
-                session.events = data_.allEvents.session();
-                sessions.emplace(sessionId, data_.sessions.size());
-                data_.sessions.push_back(std::move(session));
-            }
-            const auto id = data_.allEvents.append(std::move(event));
-            if (!skipped) {
-                auto& session = data_.sessions[sessions.at(sessionId)];
-                if (reset) session.usesPooling = true;
-                session.events.appendId(id);
-            }
+            data_.allEvents.append(std::move(event));
         }
         buffer.clear();
         return true;
@@ -734,6 +705,43 @@ bool XelReplayParser::parseStream(std::istream& input, std::string& errorMsg, si
     if (input.bad()) return fail("Replay XML read failed");
     if (!rootSeen) return fail("Replay file is empty or has no <replay> root");
     if (!closed) return fail("Unterminated replay XML");
+    // XEvent buffers can reach the file out of timestamp order, even within a session.
+    if (!chronological) data_.allEvents = data_.allEvents.chronologicalSequence();
+    for (auto it = data_.allEvents.begin(); it != data_.allEvents.end(); ++it) {
+        auto event = *it;
+        const bool prepared = event.eventType == ReplayEventType::RpcPrepExec ||
+            event.eventType == ReplayEventType::RpcPrepare || event.eventType == ReplayEventType::RpcExecute ||
+            event.eventType == ReplayEventType::RpcUnprepare;
+        if (prepared || event.eventType == ReplayEventType::SqlBatchCompleted ||
+            event.eventType == ReplayEventType::RpcResetConnection) {
+            const auto values = normalizePreparedReplay(event, preparedSessions[event.sessionId], preparedBytes, memoryBytes / 8);
+            for (const auto& value : values) {
+                const auto type = inferParamType(value);
+                // Preserve numeric literals for conversion by the captured SQL declaration.
+                const auto bindingType = type == ReplayParamType::Binary || type == ReplayParamType::Null
+                    ? type : ReplayParamType::WVarChar;
+                auto parameterValue = stripQuotes(value, type == ReplayParamType::WVarChar);
+                if (type == ReplayParamType::Binary) parameterValue.erase(0, 2);
+                event.parameters.emplace_back(bindingType, parameterValue, type == ReplayParamType::Null);
+            }
+            if (prepared) data_.allEvents.replace(it.id(), event);
+        }
+        if (event.eventType == ReplayEventType::Skipped) continue;
+        const auto sessionId = event.sessionId;
+        if (sessions.find(sessionId) == sessions.end()) {
+            sessionBytes += sizeof(ReplaySession) + 128 + 2 * event.databaseName.size();
+            if (sessionBytes > memoryBytes / 8)
+                throw std::runtime_error("Replay session metadata exceeds memory budget");
+            ReplaySession session;
+            session.sessionId = sessionId; session.databaseName = event.databaseName;
+            session.events = data_.allEvents.session();
+            sessions.emplace(sessionId, data_.sessions.size());
+            data_.sessions.push_back(std::move(session));
+        }
+        auto& session = data_.sessions[sessions.at(sessionId)];
+        if (event.eventType == ReplayEventType::RpcResetConnection) session.usesPooling = true;
+        session.events.appendId(it.id());
+    }
     return true;
 }
 

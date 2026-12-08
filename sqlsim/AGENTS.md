@@ -136,7 +136,9 @@ are unchanged. See [Larger Replay Captures](sqlsim.md#larger-replay-captures-110
 
 Prepared RPC replay resolves handles per captured session, including inline
 `DECLARE`/constant `SET` wrappers. Capture complete prepare/execute/unprepare
-lifecycles: unresolved handles, nonliteral input expressions, prepared output
+lifecycles. XEvent file buffers can arrive out of chronological order; replay
+restores timestamp order before handle resolution, keeping XML order for ties.
+Unresolved handles, nonliteral input expressions, prepared output
 parameters, and mismatched input counts fail preparation explicitly. Stress
 mode resolves prepared SQL before flattening; captured server handles are not
 reused on new connections. Replay outcomes include fetch/later-result errors,
