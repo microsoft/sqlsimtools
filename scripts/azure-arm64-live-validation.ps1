@@ -619,11 +619,13 @@ try {
         $receipt.status = 'diagnostics_completed'
         return
     }
-    & gh run download $receipt.github_run --repo $repository --name native-arm64-validation --dir (Join-Path $runDirectory 'runner')
-    if ($LASTEXITCODE -ne 0) { throw 'Runner evidence download failed.' }
+    $runnerDirectory = Join-Path $runDirectory 'runner'
+    New-Item -ItemType Directory -Path $runnerDirectory -Force | Out-Null
     $log = Invoke-GitHubRead @('run','view',$receipt.github_run,'--repo',$repository,'--log')
-    [IO.File]::WriteAllLines((Join-Path $runDirectory 'runner\runner.log'), [string[]]$log)
+    [IO.File]::WriteAllLines((Join-Path $runnerDirectory 'runner.log'), [string[]]$log)
     if ($workflow.conclusion -ne 'success') { throw 'Native ARM64 live validation did not pass; inspect the retained runner log.' }
+    & gh run download $receipt.github_run --repo $repository --name native-arm64-validation --dir $runnerDirectory
+    if ($LASTEXITCODE -ne 0) { throw 'Runner evidence download failed.' }
     $result = Get-Content -LiteralPath (Join-Path $runDirectory 'runner\arm64-validation.json') -Raw | ConvertFrom-Json
     if ($RunnerPlatform -eq 'MacOSArm64' -and
         ($result.platform -ne 'macOS' -or $result.os_architecture -ne 'Arm64' -or $result.source_run -ne $MacOSBuildRun)) {

@@ -213,6 +213,8 @@ jobs:
           $secret = $env:SQLSIM_SQL_PASSWORD
           Remove-Item Env:SQLSIM_SQL_PASSWORD
           $secretPath = Join-Path $env:RUNNER_TEMP 'macos-sql-password'
+          $reports = Join-Path $env:RUNNER_TEMP 'live-results'
+          New-Item -ItemType Directory -Path $reports | Out-Null
           try {
             New-Item -ItemType File -Path $secretPath | Out-Null
             & chmod 600 $secretPath
@@ -223,17 +225,19 @@ jobs:
             do {
               $probe = $secret | & /opt/homebrew/bin/sqlsim -S $config.server -d $config.database `
                 -U $config.username -P - -Q 'SELECT 1' -n 4 -l 10 -json
-              if ($LASTEXITCODE -eq 0) {
+              $probeExit = $LASTEXITCODE
+              [IO.File]::WriteAllText((Join-Path $reports 'readiness-last.json'), ($probe -join "`n"))
+              if ($probeExit -eq 0) {
                 ($probe -join "`n") | ConvertFrom-Json | Out-Null
                 $ready = $true
                 break
               }
+              $probe | Out-Host
               Write-Host 'Waiting for four-connection SQL readiness; test suites are not retried.'
               Start-Sleep -Seconds 10
             } while ([DateTime]::UtcNow -lt $deadline)
             if (-not $ready) { throw 'SQL readiness timed out; no live suite was accepted as passed.' }
             $secret = $null
-            $reports = Join-Path $env:RUNNER_TEMP 'live-results'
             & (Join-Path $root 'run-tests.ps1') -Tier Smoke -AllowLiveTests `
               -Server $config.server -Database $config.database -Username $config.username `
               -PasswordFile $secretPath -Python (Join-Path $root '.venv/bin/python') `
@@ -259,6 +263,11 @@ jobs:
               os_architecture=[Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString();
               platform='macOS';authentication='sql';source_run=$env:SOURCE_RUN} |
               ConvertTo-Json | Set-Content -LiteralPath (Join-Path $reports 'arm64-validation.json')
+          } catch {
+            @{status='failed';source_commit=$env:SOURCE_COMMIT;platform='macOS';
+              error=$_.Exception.Message} | ConvertTo-Json |
+              Set-Content -LiteralPath (Join-Path $reports 'arm64-validation.json')
+            throw
           } finally {
             $secret = $null
             if (Test-Path -LiteralPath $secretPath) { Remove-Item -LiteralPath $secretPath -Force }

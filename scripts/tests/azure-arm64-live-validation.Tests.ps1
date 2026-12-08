@@ -174,7 +174,7 @@ BeforeAll {
                     }
                 }
                 $directory = $a[[array]::IndexOf($a,'--dir')+1]
-                New-Item -ItemType Directory -Path $directory | Out-Null
+                New-Item -ItemType Directory -Path $directory -Force | Out-Null
                 if ($a -contains 'arm64-runner-network' -or $a -contains 'sqlsim-network-ARM64' -or $a -contains 'sqlsim-network-x64') {
                     @{ipv4=($(if($a -contains 'sqlsim-network-x64'){'203.0.113.6'}else{'203.0.113.4'}));
                         github_run='123';source_commit=($(if ($s.BadNetwork) { 'b'*40 } else { 'a'*40 }))} |
@@ -575,6 +575,9 @@ Describe 'Ephemeral ARM64 SQL lifecycle' {
         $state.TestFails = $true
         { & $script:controller @script:parameters -Action Run } | Should -Throw '*did not pass*'
         $state.GroupExists | Should -BeFalse
+        $log = @(Get-ChildItem -LiteralPath $parameters.OutputDirectory -Recurse -Filter runner.log)
+        $log.Count | Should -Be 1
+        Get-Content -LiteralPath $log[0].FullName -Raw | Should -Match 'sanitized runner log'
     }
     It 'surfaces teardown failure explicitly' {
         $state.DeleteFails = $true
