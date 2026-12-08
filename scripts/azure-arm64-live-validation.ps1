@@ -38,13 +38,19 @@ param(
     [ValidateRange(1,60)][int]$RetryDelay = 5,
     [switch]$CompareArchitectures,
     [ValidateSet('Serverless','Provisioned')][string]$ComputeModel = 'Serverless',
-    [ValidateSet('Proxy','Redirect')][string]$ConnectionPolicy = 'Proxy'
+    [ValidateSet('Proxy','Redirect')][string]$ConnectionPolicy = 'Proxy',
+    [ValidateSet('WindowsArm64','MacOSArm64')][string]$RunnerPlatform = 'WindowsArm64',
+    [ValidatePattern('^\d+$')][string]$MacOSBuildRun
 )
 
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 $purpose = 'sqlsimtools-arm64-ephemeral'
 $repository = 'microsoft/sqlsimtools'
+if ($Action -ne 'Cleanup' -and $RunnerPlatform -eq 'MacOSArm64' -and
+    ($Target -ne 'AzureSqlSqlAuth' -or -not $MacOSBuildRun -or $CompareArchitectures -or $RetryCount -gt 0)) {
+    throw 'macOS Homebrew live validation requires AzureSqlSqlAuth, MacOSBuildRun, no architecture comparison and default retry settings.'
+}
 if ($Action -ne 'Cleanup' -and $ConnectionPolicy -ne 'Proxy' -and $Target -eq 'SqlServerVm') {
     throw 'Azure SQL connection policy cannot be applied to a SQL Server VM.'
 }
@@ -87,7 +93,7 @@ function Invoke-GitHubRead {
 }
 
 function Wait-RunnerCompletion {
-    $deadline = [DateTime]::UtcNow.AddMinutes(45)
+    $deadline = [DateTime]::UtcNow.AddMinutes($(if ($RunnerPlatform -eq 'MacOSArm64') { 80 } else { 45 }))
     $previousStatus = ''
     do {
         $out = Invoke-GitHubRead @('run','view',$receipt.github_run,'--repo',$repository,'--json','status,conclusion')
@@ -256,7 +262,7 @@ function New-SqlServerFixture {
 }
 
 function Open-RunnerIngress {
-    $deadline = [DateTime]::UtcNow.AddMinutes(15)
+    $deadline = [DateTime]::UtcNow.AddMinutes($(if ($RunnerPlatform -eq 'MacOSArm64') { 45 } else { 15 }))
     $names = if ($CompareArchitectures) { @('sqlsim-network-ARM64','sqlsim-network-x64') } else { @('arm64-runner-network') }
     $opened = @{}
     do {
@@ -482,6 +488,7 @@ $receipt = [ordered]@{
     server = "sqlsim-arm64-$runId"; identity = "sqlsim-arm64-$runId"; database = 'validation'
     ref = $Ref; status = 'running'; teardown = 'pending'; started_at = [DateTime]::UtcNow.ToString('o')
     target = $Target
+    runner_platform = $RunnerPlatform
     compute_model = if ($Target -eq 'SqlServerVm') { 'not_applicable' } else { $ComputeModel }
     compare_architectures = [bool]$CompareArchitectures
     connection_policy = if ($Target -eq 'SqlServerVm') { 'not_applicable' } else { $ConnectionPolicy }
@@ -494,6 +501,15 @@ try {
     $sha = & gh api "repos/$repository/commits/$Ref" --jq '.sha'
     if ($LASTEXITCODE -ne 0 -or $sha -notmatch '^[a-f0-9]{40}$') { throw 'Cannot resolve published source ref.' }
     $receipt.source_commit = $sha
+    if ($RunnerPlatform -eq 'MacOSArm64') {
+        $candidate = Invoke-GitHubRead @('api',"repos/$repository/actions/runs/$MacOSBuildRun")
+        $candidate = ($candidate -join "`n") | ConvertFrom-Json
+        if ($candidate.conclusion -ne 'success' -or $candidate.head_sha -ne $sha -or
+            $candidate.path -ne '.github/workflows/sqlsim-macos-arm64-private-preview.yml') {
+            throw 'macOS source run must have passed on the exact requested source commit before provisioning.'
+        }
+        $receipt.macos_build_run = $MacOSBuildRun
+    }
     if ($Target -eq 'AzureSql') {
     $oidc = & gh api "repos/$repository/actions/oidc/customization/sub"
     if ($LASTEXITCODE -ne 0) { throw 'Cannot read repository OIDC security configuration.' }
@@ -540,8 +556,13 @@ try {
     } | ConvertTo-Json -Compress
     $dispatchInput = "arm64_live_config=$config"
     }
-    $dispatch = & gh workflow run studio-private-preview.yml --repo $repository --ref $Ref `
-        -f arm64_engines_only=true -f $dispatchInput
+    if ($RunnerPlatform -eq 'MacOSArm64') {
+        $dispatch = & gh workflow run homebrew-macos-preview.yml --repo $repository --ref $Ref `
+            -f "source_run=$MacOSBuildRun" -f $dispatchInput
+    } else {
+        $dispatch = & gh workflow run studio-private-preview.yml --repo $repository --ref $Ref `
+            -f arm64_engines_only=true -f $dispatchInput
+    }
     if ($LASTEXITCODE -ne 0 -or ($dispatch -join "`n") -notmatch '/actions/runs/(\d+)') { throw 'ARM64 workflow dispatch failed or did not return a run ID.' }
     $receipt.github_run = $Matches[1]
     Save-Receipt
@@ -604,6 +625,10 @@ try {
     [IO.File]::WriteAllLines((Join-Path $runDirectory 'runner\runner.log'), [string[]]$log)
     if ($workflow.conclusion -ne 'success') { throw 'Native ARM64 live validation did not pass; inspect the retained runner log.' }
     $result = Get-Content -LiteralPath (Join-Path $runDirectory 'runner\arm64-validation.json') -Raw | ConvertFrom-Json
+    if ($RunnerPlatform -eq 'MacOSArm64' -and
+        ($result.platform -ne 'macOS' -or $result.os_architecture -ne 'Arm64' -or $result.source_run -ne $MacOSBuildRun)) {
+        throw 'Runner evidence did not confirm the requested macOS Homebrew source and native architecture.'
+    }
     if ($RetryCount -gt 0 -and ($result.sqlsim_retry_count -ne $RetryCount -or $result.sqlsim_retry_delay_seconds -ne $RetryDelay)) {
         throw 'Runner evidence did not confirm the requested sqlsim connection retry settings.'
     }

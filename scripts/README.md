@@ -22,6 +22,44 @@ Run them from the repository root:
 
 ## Native Windows ARM64 validation
 
+### macOS Homebrew installed-tool validation
+
+Human desktop/Gatekeeper acceptance remains a separate 1.1.0 release gate.
+It does not block automated installation or live SQL testing.
+
+First dispatch `sqlsim-macos-arm64-private-preview.yml` on the candidate ref.
+After that source/tester-kit run succeeds, validate its exact package using:
+
+```powershell
+gh workflow run homebrew-macos-preview.yml --repo microsoft/sqlsimtools `
+    --ref 1.1.0 -f source_run=<successful-macOS-source-run>
+```
+
+This builds a bottle and installs it on a second, fresh Apple Silicon runner.
+It verifies the bottle receipt, installed CLI/driver checks, Python unit tests,
+Studio startup/offline suite, and uninstall/reinstall. It retains Actions
+artifacts only: the candidate URLs are placeholders backed by the runner cache,
+not public downloads. No tag, release, or published preview asset is changed.
+
+For **explicitly approved, billable** live validation, reuse the existing
+ephemeral controller and its verified cleanup contract:
+
+```powershell
+.\scripts\azure-arm64-live-validation.ps1 -Action Run -Target AzureSqlSqlAuth `
+    -RunnerPlatform MacOSArm64 -MacOSBuildRun <successful-macOS-source-run> `
+    -ConnectionPolicy Redirect -Ref 1.1.0
+```
+
+The source run must have passed on the exact requested ref's commit before
+provisioning. Only this macOS runner's evidenced IPv4 is allowed; credentials
+use a run-only secret and a private file, never process arguments. Installed
+native/Python full suites and Studio smoke/full suites run without test retries.
+Native 1024-connection scale is excluded. Readiness alone is retried for five
+minutes. The controller verifies fixture/secret deletion even on failure;
+`-Action Cleanup -ReceiptPath <receipt>` recovers an interrupted run.
+This covers macOS/Azure SQL/SQL authentication, not SQL Server 2025 or Entra
+authentication. It does not imply human acceptance or promote macOS support.
+
 For an explicit ODBC connection-recovery experiment, pass `-RetryCount 3
 -RetryDelay 5` to `azure-arm64-live-validation.ps1 -Action Run -Target
 AzureSqlSqlAuth`. Defaults remain unchanged (no explicit retry override).

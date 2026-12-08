@@ -108,6 +108,10 @@ BeforeAll {
         $global:LASTEXITCODE = 0
         switch ($a[0..1] -join ' ') {
             'api repos/microsoft/sqlsimtools/commits/1.1.0' { 'a' * 40 }
+            'api repos/microsoft/sqlsimtools/actions/runs/456' {
+                @{conclusion=$s.MacOSSourceConclusion;head_sha=$s.MacOSSourceCommit;
+                    path='.github/workflows/sqlsim-macos-arm64-private-preview.yml'} | ConvertTo-Json -Compress
+            }
             'api repos/microsoft/sqlsimtools/actions/oidc/customization/sub' {
                 if ($s.OidcUnavailable) { $global:LASTEXITCODE = 1; return }
                 @{use_default=(!$s.CustomOidc);use_immutable_subject=$true;sub_claim_prefix='repo:microsoft@123/sqlsimtools@456'} | ConvertTo-Json -Compress
@@ -132,6 +136,7 @@ BeforeAll {
                 ConvertTo-Json -InputObject $secrets -Compress
             }
             'workflow run' {
+                $s.DispatchedWorkflow=$a[2]
                 $configArg = @($a | Where-Object { $_ -like 'arm64_sql_config=*' })
                 if ($configArg.Count) { $s.SqlConfig=$configArg[0].Substring('arm64_sql_config='.Length) | ConvertFrom-Json }
                 'https://github.com/microsoft/sqlsimtools/actions/runs/123'
@@ -205,6 +210,7 @@ BeforeAll {
                     return
                 }
                 @{status='passed';live_status='passed_scale_excluded';source_commit=('a'*40);process_architecture='Arm64';authentication='sql';
+                    platform='macOS';os_architecture='Arm64';source_run='456';
                     sqlsim_retry_count=($(if($s.BadRetryEvidence){0}else{$s.SqlConfig.retry_count}));
                     sqlsim_retry_delay_seconds=$s.SqlConfig.retry_delay} |
                     ConvertTo-Json | Set-Content -LiteralPath (Join-Path $directory 'arm64-validation.json')
@@ -237,6 +243,7 @@ Describe 'Ephemeral ARM64 SQL lifecycle' {
             StatusFailure='HTTP 502: Server Error';StatusReadAttempts=0
             CancelCalls=0;RunCancelled=$false
             SqlConfig=$null;BadRetryEvidence=$false;BadComparisonEvidence=$false;ComparisonTrialFails=$false
+            DispatchedWorkflow='';MacOSSourceConclusion='success';MacOSSourceCommit=('a'*40)
             BadControlEvidence=$false;ControlWorkerFails=$false
             ConnectionPolicy='Proxy';BadConnectionPolicy=$false
             BadProvisionedSku=$false;SkuStatus='Available';ProvisionedSkuName='GP_Gen5_2'
@@ -252,6 +259,37 @@ Describe 'Ephemeral ARM64 SQL lifecycle' {
         & $script:controller @script:parameters
         @($state.Calls | Where-Object { $_ -contains 'create' -or $_ -contains 'delete' }).Count | Should -Be 0
         Test-Path -LiteralPath $parameters.OutputDirectory | Should -BeFalse
+    }
+    It 'dispatches exact-source macOS Homebrew live suites and deletes their fixture and secret' {
+        & $script:controller @script:parameters -Action Run -Target AzureSqlSqlAuth `
+            -RunnerPlatform MacOSArm64 -MacOSBuildRun 456 -ConnectionPolicy Redirect
+        $state.DispatchedWorkflow | Should -Be 'homebrew-macos-preview.yml'
+        $state.GroupExists | Should -BeFalse
+        $state.SecretExists | Should -BeFalse
+        $state.FirewallRules.Count | Should -Be 1
+        $receipt = Get-ChildItem -LiteralPath $parameters.OutputDirectory -Recurse -Filter ephemeral-target.json |
+            Get-Content -Raw | ConvertFrom-Json
+        $receipt.runner_platform | Should -Be 'MacOSArm64'
+        $receipt.macos_build_run | Should -Be '456'
+        $receipt.status | Should -Be 'passed'
+        $receipt.teardown | Should -Be 'verified_deleted'
+    }
+    It 'refuses a failed macOS source run before provisioning' {
+        $state.MacOSSourceConclusion='failure'
+        { & $script:controller @script:parameters -Action Run -Target AzureSqlSqlAuth `
+            -RunnerPlatform MacOSArm64 -MacOSBuildRun 456 } | Should -Throw '*exact requested source commit*'
+        @($state.Calls | Where-Object { $_ -contains 'create' }).Count | Should -Be 0
+    }
+    It 'refuses a mismatched macOS source commit before provisioning' {
+        $state.MacOSSourceCommit='b'*40
+        { & $script:controller @script:parameters -Action Run -Target AzureSqlSqlAuth `
+            -RunnerPlatform MacOSArm64 -MacOSBuildRun 456 } | Should -Throw '*exact requested source commit*'
+        @($state.Calls | Where-Object { $_ -contains 'create' }).Count | Should -Be 0
+    }
+    It 'rejects macOS mode without the supported explicit fixture and source run' {
+        { & $script:controller @script:parameters -RunnerPlatform MacOSArm64 } |
+            Should -Throw '*requires AzureSqlSqlAuth*'
+        $state.Calls.Count | Should -Be 0
     }
     It 'honors WhatIf without provisioning' {
         & $script:controller @script:parameters -Action Run -WhatIf
