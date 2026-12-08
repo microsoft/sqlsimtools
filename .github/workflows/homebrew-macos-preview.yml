@@ -172,7 +172,7 @@ jobs:
         run: |
           $root = Join-Path (& brew --prefix sqlsimtools-preview) 'libexec'
           if ($LASTEXITCODE -ne 0) { throw 'Cannot locate installed Homebrew package.' }
-          & (Join-Path $root 'run-tests.ps1') -Tier Offline -Python (Join-Path $root '.venv/bin/python') `
+          & (Join-Path $root 'run-tests.ps1') -Tier Offline           -Python (Join-Path $root 'python') `
             -ReportDirectory (Join-Path $env:RUNNER_TEMP 'offline-results')
           if ($LASTEXITCODE -ne 0) { throw 'Installed Homebrew offline checks failed.' }
           & (Join-Path $root 'sqlsimstudio/smoke-test.ps1') -SkipBuild -StartupOnly `
@@ -259,7 +259,7 @@ jobs:
               Start-Sleep -Seconds 10
             } while ([DateTime]::UtcNow -lt $deadline)
             if (-not $ready) { throw 'SQL readiness timed out; no live suite was accepted as passed.' }
-            $python = Join-Path $root '.venv/bin/python'
+            $python = Join-Path $root 'python'
             $probe = $secret | & $python (Join-Path $root 'sqlpysim/sqlpysim.py') `
               -S $config.server -d $config.database -U $config.username -P - `
               -Q 'SELECT 1' -n 1 -l 10 -json
@@ -271,12 +271,12 @@ jobs:
             $secret = $null
             & (Join-Path $root 'run-tests.ps1') -Tier Smoke -AllowLiveTests `
               -Server $config.server -Database $config.database -Username $config.username `
-              -PasswordFile $secretPath -Python (Join-Path $root '.venv/bin/python') `
+              -PasswordFile $secretPath -Python (Join-Path $root 'python') `
               -ReportDirectory (Join-Path $reports 'smoke')
             if ($LASTEXITCODE -ne 0) { throw 'Installed Homebrew live smoke suites failed.' }
             & (Join-Path $root 'run-tests.ps1') -Tier Full -AllowLiveTests -AllowLoadTests `
               -Server $config.server -Database $config.database -Username $config.username `
-              -PasswordFile $secretPath -Python (Join-Path $root '.venv/bin/python') `
+              -PasswordFile $secretPath -Python (Join-Path $root 'python') `
               -ReportDirectory (Join-Path $reports 'full')
             if ($LASTEXITCODE -ne 0) { throw 'Installed Homebrew live suites failed.' }
             foreach ($tier in 'smoke','full') {

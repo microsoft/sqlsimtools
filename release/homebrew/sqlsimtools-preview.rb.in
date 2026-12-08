@@ -14,13 +14,19 @@ class SqlsimtoolsPreview < Formula
 
   def install
     libexec.install Dir["{*,.[!.]*}"]
+    (libexec/"python").write <<~EOS
+      #!/bin/bash
+      export DYLD_LIBRARY_PATH="#{Formula["openssl@3"].opt_lib}"
+      exec "#{libexec}/.venv/bin/python" "$@"
+    EOS
+    chmod 0755, libexec/"python"
     bin.install_symlink libexec/"sqlsim/arm64/sqlsim"
     (bin/"sqlpysim").write <<~EOS
       #!/bin/bash
-      exec "#{libexec}/.venv/bin/python" "#{libexec}/sqlpysim/sqlpysim.py" "$@"
+      exec "#{libexec}/python" "#{libexec}/sqlpysim/sqlpysim.py" "$@"
     EOS
     (bin/"sqlsimstudio").write_env_script libexec/"sqlsimstudio/sqlsimstudio",
-      SQLSIM_STUDIO_PYTHON_PATH: (libexec/".venv/bin/python").to_s,
+      SQLSIM_STUDIO_PYTHON_PATH: (libexec/"python").to_s,
       SQLSIM_STUDIO_SQLSIM_PATH: (libexec/"sqlsim/arm64/sqlsim").to_s,
       SQLSIM_STUDIO_SQLPYSIM_PATH: (libexec/"sqlpysim/sqlpysim.py").to_s
   end
@@ -52,8 +58,9 @@ class SqlsimtoolsPreview < Formula
     assert_match(/\d+\.\d+\.\d+/, shell_output("#{bin}/sqlsim --version"))
     assert_match(/\d+\.\d+\.\d+/, shell_output("#{bin}/sqlpysim --version"))
     assert_match "Usage:", shell_output("#{bin}/sqlsimstudio --help")
-    system libexec/".venv/bin/python", "-c",
-           "import importlib.metadata; import mssql_python; " \
+    system libexec/"python", "-c",
+           "import ctypes; import importlib.metadata; import mssql_python; " \
+           "ctypes.CDLL('libssl.3.dylib'); ctypes.CDLL('libcrypto.3.dylib'); " \
            "assert importlib.metadata.version('mssql-python') == '1.19.0'; " \
            "assert callable(mssql_python.connect)"
     system libexec/".venv/bin/python", "-m", "pip", "check"

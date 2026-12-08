@@ -60,6 +60,12 @@ and extracts the one client IPv4 reported by the expected Azure SQL server's
 firewall rejection. HTTPS IP-discovery services are not SQL egress evidence.
 Ambiguous addresses, unrelated errors, and Azure's broad `0.0.0.0` rule are
 rejected rather than opening a range or bypassing policy.
+The bottle's private `python` launcher exposes its Homebrew OpenSSL dependency
+only to the Python process. Both the sqlpysim CLI and Studio use this launcher,
+as does installed-package validation: a successful driver import alone does
+not prove its dynamically loaded SSL libraries are reachable. The formula test
+loads both OpenSSL libraries, and live readiness retains the actual Python
+connection JSON before smoke/full execution.
 The fresh live runner installs ODBC Driver 18, GNU coreutils (`gtimeout`),
 and `jq`; these test dependencies are not added to the product formula.
 Native 1024-connection scale is excluded. Readiness alone is retried for five

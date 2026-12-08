@@ -149,6 +149,12 @@ differ: derive the exact SQL client IP from the expected server's firewall
 rejection using a certificate-validating `-N m` probe, never from an HTTPS
 IP-discovery service or by opening an IP range. Fresh live runners need
 GNU coreutils (`gtimeout`) and `jq`; human desktop acceptance stays separate.
+Homebrew's private `python` launcher sets the trusted OpenSSL library directory
+before starting its virtual-environment interpreter; use it for installed
+Homebrew checks, not the raw `.venv/bin/python`. Importing `mssql_python` can
+succeed while encrypted connections fail to load OpenSSL. Keep CLI, Studio,
+and tester Python selection consistent, and verify real SSL library loading
+plus live connection JSON rather than treating an import as live readiness.
 
 sqlpysim Windows tests use `smoke-test.ps1` and `full-test-suite.ps1`.
 Native Linux/WSL Bash suites are supported for both tools, so PowerShell is not
