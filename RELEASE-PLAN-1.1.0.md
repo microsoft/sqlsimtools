@@ -50,8 +50,10 @@ still open.
   blocker. Focused native token and active-cancellation probes pass.
   Final candidate checks remain separate. See the
   [local validation decision](#local-entra-release-validation-decision-2026-12-07).
-- The Homebrew preview uses source `460fdb3`, before the #33 and #34 fixes.
-  Do not treat that preview as validation of the latest branch.
+- The published Homebrew preview uses source `460fdb3`, before the #33 and #34
+  fixes. Do not treat it as validation of the latest branch. Production-fix
+  commit `754b15c` now passes fresh macOS source and Homebrew installed-bottle
+  offline validation below; live SQL and human acceptance remain separate.
 - No release has been published and no release tag has been created for
   1.1.0. Continue validation rather than tagging or publishing automatically.
 
@@ -355,6 +357,39 @@ Re-run driver compatibility suites before accepting this candidate.
   smoke/full suites pass; native local full coverage remains incomplete.
   Its transport investigation is deferred beyond 1.1.0 in
   [#52](https://github.com/microsoft/sqlsimtools/issues/52), not a release blocker.
+
+### Automated macOS/Homebrew follow-up, 2026-12-07
+
+- [Source and extracted tester-kit validation](https://github.com/microsoft/sqlsimtools/actions/runs/47966464913)
+  passed on native Apple Silicon for production-fix commit
+  `754b15c765d290fe1f52e32129dcb7377cb9cd34`: all seven offline check groups,
+  including 13 native smoke checks, 32 Python unit tests, authenticated Studio
+  startup, and 90 Studio offline checks.
+- [Homebrew bottle and fresh-runner installed validation](https://github.com/microsoft/sqlsimtools/actions/runs/47967090254)
+  passed using automation commit `834fe94`. The package receipt proves
+  `poured_from_bottle=true` for `1.1.0-preview47966464913`; the installed report
+  confirms the exact production-fix source above. All seven installed offline
+  groups, the Studio PATH wrapper startup, driver import/dependency checks, and
+  uninstall/reinstall pass. This is an Actions-only candidate, not an update to
+  the public December 3 preview or its download URLs.
+- The artifact-only Homebrew workflow accepts a successful macOS source run
+  instead of a hardcoded old candidate. The existing ephemeral controller now
+  supports `-RunnerPlatform MacOSArm64 -MacOSBuildRun <run>` for installed-tool
+  smoke/full suites against dedicated Azure SQL with SQL authentication.
+  It rejects failed/mismatched source runs before provisioning, restricts SQL
+  ingress to the evidenced runner IPv4, and retains verified fixture/secret
+  cleanup. All 63 lifecycle/routing/cancellation-budget Pester cases pass;
+  PowerShell error-level analysis and workflow/embedded-shell syntax pass.
+- **Live SQL has not run.** No configured runner credentials or currently
+  reachable approved fixture were available. The retained deallocated SQL
+  Server VM has policy-managed Internet SQL-deny rules; these were not changed
+  or bypassed. Approval for a new billable ephemeral Azure SQL fixture was
+  unavailable during this unattended run, so no Azure resources or run-only
+  secrets were created. Live execution still requires that approval or a
+  permitted dedicated target; unit-tested wiring is not live coverage.
+- Human desktop/Gatekeeper/browser acceptance remains required for 1.1.0 and
+  is independent of automated validation. Neither run changes macOS Private
+  Preview support status or constitutes final RC/package sign-off.
 
 ### Updated macOS Homebrew candidate, 2026-12-03
 

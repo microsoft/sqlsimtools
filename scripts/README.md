@@ -53,7 +53,7 @@ ephemeral controller and its verified cleanup contract:
 The source run must have passed on the exact requested ref's commit before
 provisioning. Only this macOS runner's evidenced IPv4 is allowed; credentials
 use a run-only secret and a private file, never process arguments. Installed
-native/Python full suites and Studio smoke/full suites run without test retries.
+native/Python/Studio smoke and full suites run without test retries.
 Native 1024-connection scale is excluded. Readiness alone is retried for five
 minutes. The controller verifies fixture/secret deletion even on failure;
 `-Action Cleanup -ReceiptPath <receipt>` recovers an interrupted run.

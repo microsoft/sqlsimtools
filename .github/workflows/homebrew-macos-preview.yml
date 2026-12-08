@@ -234,16 +234,25 @@ jobs:
             if (-not $ready) { throw 'SQL readiness timed out; no live suite was accepted as passed.' }
             $secret = $null
             $reports = Join-Path $env:RUNNER_TEMP 'live-results'
+            & (Join-Path $root 'run-tests.ps1') -Tier Smoke -AllowLiveTests `
+              -Server $config.server -Database $config.database -Username $config.username `
+              -PasswordFile $secretPath -Python (Join-Path $root '.venv/bin/python') `
+              -ReportDirectory (Join-Path $reports 'smoke')
+            if ($LASTEXITCODE -ne 0) { throw 'Installed Homebrew live smoke suites failed.' }
             & (Join-Path $root 'run-tests.ps1') -Tier Full -AllowLiveTests -AllowLoadTests `
               -Server $config.server -Database $config.database -Username $config.username `
-              -PasswordFile $secretPath -Python (Join-Path $root '.venv/bin/python') -ReportDirectory $reports
+              -PasswordFile $secretPath -Python (Join-Path $root '.venv/bin/python') `
+              -ReportDirectory (Join-Path $reports 'full')
             if ($LASTEXITCODE -ne 0) { throw 'Installed Homebrew live suites failed.' }
-            $result = Get-Content -LiteralPath (Join-Path $reports 'results.json') -Raw | ConvertFrom-Json
-            $expected = @('python-prerequisites','sqlsim-full','sqlpysim-full','studio-smoke','studio-full')
-            if ($result.status -ne 'passed' -or $result.checks.Count -ne $expected.Count -or
-                @($result.checks.name | Sort-Object -Unique).Count -ne $expected.Count -or
-                @($result.checks | Where-Object { $_.status -ne 'passed' -or $_.name -notin $expected }).Count) {
-              throw 'Installed Homebrew live evidence is incomplete.'
+            foreach ($tier in 'smoke','full') {
+              $result = Get-Content -LiteralPath (Join-Path $reports "$tier/results.json") -Raw | ConvertFrom-Json
+              $expected = @('python-prerequisites',"sqlsim-$tier","sqlpysim-$tier",'studio-smoke')
+              if ($tier -eq 'full') { $expected += 'studio-full' }
+              if ($result.status -ne 'passed' -or $result.checks.Count -ne $expected.Count -or
+                  @($result.checks.name | Sort-Object -Unique).Count -ne $expected.Count -or
+                  @($result.checks | Where-Object { $_.status -ne 'passed' -or $_.name -notin $expected }).Count) {
+                throw "Installed Homebrew live $tier evidence is incomplete."
+              }
             }
             @{status='passed';live_status='passed_scale_excluded';source_commit=$env:SOURCE_COMMIT;
               process_architecture=[Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString();
