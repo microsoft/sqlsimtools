@@ -54,6 +54,8 @@ The source run must have passed on the exact requested ref's commit before
 provisioning. Only this macOS runner's evidenced IPv4 is allowed; credentials
 use a run-only secret and a private file, never process arguments. Installed
 native/Python/Studio smoke and full suites run without test retries.
+The fresh live runner installs ODBC Driver 18, GNU coreutils (`gtimeout`),
+and `jq`; these test dependencies are not added to the product formula.
 Native 1024-connection scale is excluded. Readiness alone is retried for five
 minutes. The controller verifies fixture/secret deletion even on failure;
 `-Action Cleanup -ReceiptPath <receipt>` recovers an interrupted run.

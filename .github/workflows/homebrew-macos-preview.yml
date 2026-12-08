@@ -196,6 +196,9 @@ jobs:
           HOMEBREW_ACCEPT_EULA: 'Y'
         run: |
           set -euo pipefail
+          brew install --force-bottle coreutils jq
+          gtimeout --version
+          jq --version
           brew tap microsoft/mssql-release https://github.com/Microsoft/homebrew-mssql-release
           brew trust microsoft/mssql-release
           brew install msodbcsql18
