@@ -263,13 +263,16 @@ function New-SqlServerFixture {
 
 function Open-RunnerIngress {
     $deadline = [DateTime]::UtcNow.AddMinutes($(if ($RunnerPlatform -eq 'MacOSArm64') { 45 } else { 15 }))
-    $names = if ($CompareArchitectures) { @('sqlsim-network-ARM64','sqlsim-network-x64') } else { @('arm64-runner-network') }
+    $names = if ($RunnerPlatform -eq 'MacOSArm64') { @('arm64-runner-network','arm64-runner-network-redirect') }
+        elseif ($CompareArchitectures) { @('sqlsim-network-ARM64','sqlsim-network-x64') }
+        else { @('arm64-runner-network') }
     $opened = @{}
+    $processed = @{}
     do {
         $out = Invoke-GitHubRead -Arguments @('api',"repos/$repository/actions/runs/$($receipt.github_run)/artifacts") -DispatchedRunArtifacts
         $artifacts = ($out -join "`n") | ConvertFrom-Json
         foreach ($name in $names) {
-        if ($artifacts.artifacts.name -contains $name -and -not $opened.ContainsKey($name)) {
+        if ($artifacts.artifacts.name -contains $name -and -not $processed.ContainsKey($name)) {
             $directory = Join-Path $runDirectory "network-$name"
             Invoke-GitHubRead -Arguments @('run','download',$receipt.github_run,'--repo',$repository,
                 '--name',$name,'--dir',$directory) -ListedArtifact | Out-Host
@@ -294,6 +297,9 @@ function Open-RunnerIngress {
                     $network.ipv4 -cne $addresses[0]) {
                     throw 'macOS address metadata does not match the retained SQL firewall rejections.'
                 }
+                if (@($opened.Values | Where-Object { $_ -notin $addresses }).Count) {
+                    throw 'macOS query-path discovery omitted previously evidenced gateway addresses.'
+                }
             }
             if ($Target -eq 'AzureSqlSqlAuth') {
                 Assert-AzureSqlAuthentication
@@ -302,8 +308,10 @@ function Open-RunnerIngress {
                     -not $opened.ContainsKey($_.name) -or $_.startIpAddress -ne $opened[$_.name] -or $_.endIpAddress -ne $opened[$_.name]
                 }).Count) { throw 'Unexpected Azure SQL firewall rules appeared; refusing alteration.' }
                 for ($index = 0; $index -lt $addresses.Count; $index++) {
+                    if ($RunnerPlatform -eq 'MacOSArm64' -and $opened.Values -contains $addresses[$index]) { continue }
                     $ruleName = if ($CompareArchitectures) { $name } else { "runner-$($receipt.github_run)" }
-                    if ($index -gt 0) { $ruleName += "-$index" }
+                    $suffix = if ($RunnerPlatform -eq 'MacOSArm64') { $opened.Count } else { $index }
+                    if ($suffix -gt 0) { $ruleName += "-$suffix" }
                     Invoke-Azure @('sql','server','firewall-rule','create','--resource-group',$receipt.resource_group,
                         '--server',$receipt.server,'--name',$ruleName,'--start-ip-address',$addresses[$index],'--end-ip-address',$addresses[$index]) | Out-Null
                     $opened[$ruleName] = $addresses[$index]
@@ -325,8 +333,8 @@ function Open-RunnerIngress {
             }
             $receipt.runner_ipv4 = $network.ipv4
             Save-Receipt
-            $opened[$name] = $network.ipv4
-            if (@($names | Where-Object { -not $opened.ContainsKey($_) }).Count -eq 0) { return }
+            $processed[$name] = $true
+            if (@($names | Where-Object { -not $processed.ContainsKey($_) }).Count -eq 0) { return }
         }
         }
         $status = Invoke-GitHubRead @('run','view',$receipt.github_run,'--repo',$repository,'--json','status','--jq','.status')

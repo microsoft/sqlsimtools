@@ -58,8 +58,11 @@ macOS runners can use different outbound addresses for HTTPS and SQL. Before
 opening ingress, the workflow uses four certificate-validating `-N m` bursts
 of 128 connection attempts against the closed firewall. The controller checks
 the retained raw rejection JSON and allows at most four individually observed
-client IPv4 addresses, with a separate exact-IP rule for each. Sampling one
-connection is insufficient: macOS SQL egress can also vary under concurrency.
+client IPv4 addresses, with a separate exact-IP rule for each. After opening
+gateway ingress, a second bounded phase exercises actual redirected queries
+and evidences any additional backend-path egress before test suites start.
+Closed-firewall probes cannot reach that backend path. Sampling one
+connection is also insufficient: macOS SQL egress can vary under concurrency.
 HTTPS IP-discovery services are not SQL egress evidence. Unrelated errors,
 unverified addresses, larger sets, and Azure's broad `0.0.0.0` rule are rejected
 rather than opening a range or bypassing policy.

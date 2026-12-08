@@ -146,7 +146,8 @@ For macOS Homebrew live testing, use the same controller with
 `-Target AzureSqlSqlAuth -ConnectionPolicy Redirect`. The source run must
 match the exact ref being tested. Hosted macOS HTTPS and SQL egress IPs can
 differ, and SQL egress can vary with concurrency. Use the bounded connection
-bursts and retained mandatory-TLS firewall rejections to evidence each exact
+bursts, first at the closed gateway and then on real redirected query paths,
+and retained mandatory-TLS firewall rejections to evidence each exact
 SQL egress address (at most four separate rules); never use an HTTPS
 IP-discovery service, a single-connection sample, or an IP range. Fresh live runners need
 GNU coreutils (`gtimeout`) and `jq`; human desktop acceptance stays separate.

@@ -225,6 +225,56 @@ jobs:
           name: arm64-runner-network
           path: ${{ runner.temp }}/arm64-network/
           if-no-files-found: error
+      - name: Discover egress after the gateway permits real redirected queries
+        if: ${{ inputs.arm64_sql_config != '' }}
+        shell: pwsh
+        env:
+          SQLSIM_SQL_PASSWORD: ${{ secrets[steps.sql-config.outputs.secret_name] }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $config = $env:ARM64_SQL_CONFIG | ConvertFrom-Json
+          if (-not $env:SQLSIM_SQL_PASSWORD) { throw 'Run-only SQL secret is missing.' }
+          $probes = @(Get-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'arm64-network/egress-probes.json') -Raw | ConvertFrom-Json)
+          $deadline = [DateTime]::UtcNow.AddMinutes(5)
+          foreach ($burst in 1..4) {
+            do {
+              $probe = $env:SQLSIM_SQL_PASSWORD | & /opt/homebrew/bin/sqlsim `
+                -S $config.server -d $config.database -U $config.username -P - -N m `
+                -Q 'SELECT 1' -n 128 -l 10 -json
+              $probeExit = $LASTEXITCODE
+              $record = ($probe -join "`n") | ConvertFrom-Json
+              if ($record.success -isnot [bool] -or ($probeExit -eq 0) -ne $record.success -or
+                  $record.configuration.server -cne $config.server -or $record.configuration.encryption -ne 'Mandatory') {
+                $probe | Out-Host
+                throw 'Query-path discovery returned inconsistent connection evidence.'
+              }
+              if (-not $record.success) {
+                $probe | Out-Host
+                $probes += $record
+                & ./scripts/get-azure-sql-egress-ip.ps1 -Server $config.server -Probe $probes | Out-Null
+              }
+              $executed = $record.success -or $record.metrics.total_query_execution_time_seconds -gt 0
+              if (-not $executed) {
+                if ([DateTime]::UtcNow -ge $deadline) { throw 'Gateway readiness timed out before real query-path discovery.' }
+                Start-Sleep -Seconds 10
+              }
+            } until ($executed)
+          }
+          Remove-Item Env:SQLSIM_SQL_PASSWORD
+          $ips = @(& ./scripts/get-azure-sql-egress-ip.ps1 -Server $config.server -Probe $probes)
+          $directory = Join-Path $env:RUNNER_TEMP 'arm64-network-redirect'
+          New-Item -ItemType Directory -Path $directory | Out-Null
+          $probes | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath (Join-Path $directory 'egress-probes.json')
+          @{ipv4=$ips[0];ipv4_addresses=$ips;github_run=$env:GITHUB_RUN_ID;source_commit=$env:SOURCE_COMMIT;
+            evidence='azure-sql-firewall-rejection';server=$config.server;tls_validation='mandatory'} |
+            ConvertTo-Json | Set-Content -LiteralPath (Join-Path $directory 'runner-network.json')
+          $global:LASTEXITCODE = 0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ inputs.arm64_sql_config != '' }}
+        with:
+          name: arm64-runner-network-redirect
+          path: ${{ runner.temp }}/arm64-network-redirect/
+          if-no-files-found: error
       - name: Run installed-tool live suites against the disposable target
         if: ${{ inputs.arm64_sql_config != '' }}
         shell: pwsh
