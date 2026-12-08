@@ -330,10 +330,10 @@ if [[ -n "${SQLSIM_SERVER:-}" ]]; then
         out="$(with_secret "$binary" "$@" 2>&1)"
         status=$?
         set -e
-        if [[ "$want" == "zero" && $status -ne 0 ]]; then live_fail "$name" "exit $status"; return; fi
-        if [[ "$want" == "nonzero" && $status -eq 0 ]]; then live_fail "$name" "expected non-zero exit"; return; fi
-        if [[ -n "$expect" && "$out" != *"$expect"* ]]; then live_fail "$name" "missing: $expect"; return; fi
-        if [[ -n "$notexpect" && "$out" == *"$notexpect"* ]]; then live_fail "$name" "unexpected: $notexpect"; return; fi
+        if [[ "$want" == "zero" && $status -ne 0 ]]; then live_fail "$name" "exit $status"; printf '%s\n' "$out" >&2; return; fi
+        if [[ "$want" == "nonzero" && $status -eq 0 ]]; then live_fail "$name" "expected non-zero exit"; printf '%s\n' "$out" >&2; return; fi
+        if [[ -n "$expect" && "$out" != *"$expect"* ]]; then live_fail "$name" "missing: $expect"; printf '%s\n' "$out" >&2; return; fi
+        if [[ -n "$notexpect" && "$out" == *"$notexpect"* ]]; then live_fail "$name" "unexpected: $notexpect"; printf '%s\n' "$out" >&2; return; fi
         live_pass "$name"
     }
 
@@ -613,7 +613,7 @@ PY
 
     live_skip "Live capture and replay (end-to-end)" "requires replay/convert-xel.ps1, which is PowerShell-only"
 
-    workload="$script_dir/examples/workload/workload-test.json"
+    workload="$script_dir/../examples/workload/workload-test.json"
     live_test "Basic workload file" zero "Workload groups: 2" "" -- \
         "${base[@]}" "${auth_args[@]}" -workload "$workload" -q
     live_test "Workload with querystats" zero "Query Stats" "" -- \
