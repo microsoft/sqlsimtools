@@ -249,7 +249,9 @@ need a dedicated client and controlled repeated measurements.
 required for `-maxruntime`; 1.18.0 has no such API. The pins in
 `requirements.txt` and `setup.py` now select 1.19.0. All 1.18.0 test results
 below remain historical evidence, not validation of 1.19.0.
-Re-run driver compatibility suites before accepting this candidate.
+The published-wheel validation recorded below supports the 2026-12-08
+promotion to the tracked 1.1.0 driver baseline; final stamped-candidate
+validation remains separate.
 
 ### Maximum-runtime feature contract
 
@@ -536,8 +538,11 @@ already enabled.
   the supported access-token, Microsoft Entra, and SQL authentication modes.
   The Windows x64 integrated-authentication runs above already used
   SQL Server 2025.
-- [ ] After the live gates pass, update `.github/driver-versions.json`, the
-  DRIVER-COMPATIBILITY.md baseline, and RELEASE-NOTES.md.
+- [x] On 2026-12-08, promote validated `mssql-python==1.19.0` in
+  `.github/driver-versions.json` and update the DRIVER-COMPATIBILITY.md
+  baseline. RELEASE-NOTES.md already records the driver changes under
+  unreleased 1.1.0. This does not mark the remaining release-candidate
+  matrix or human acceptance complete.
 
 The recovered build logs report successful clean sqlsim builds for both
 architectures and a successful Studio publish. The corresponding artifacts
@@ -605,8 +610,9 @@ Driver documentation now separates the native ODBC 18.0 compatibility floor
 from tested 18.7.1.1, the Python 1.19.0 complete-feature requirement, and Studio's
 bundled SqlClient 7.1.2. Candidate evidence includes the completed Ubuntu,
 ARM64 SQL-auth, and local Python Entra checks without marking native Entra
-coverage passed. The published baseline in `.github/driver-versions.json`
-stays unchanged until final sign-off.
+coverage passed. The tracked baseline in `.github/driver-versions.json` now
+selects validated Python 1.19.0 for the unreleased 1.1.0 branch; published
+1.0.0 assets are unchanged.
 
 The [1.1.0 release notes](RELEASE-NOTES.md#whats-new-in-110-unreleased) now group implemented
 features, fixes, driver requirements, packaging/preview changes, and known gaps
@@ -1311,7 +1317,10 @@ Related workload ideas remain tracked in [BACKLOG.md](BACKLOG.md).
    startup/offline checks, and capture a real Query Store before/after result
    on an authorized test database. Proposed future policy: high/critical
    findings block a release; moderate findings require an explicit
-   disposition. An unavailable audit feed is not a clean audit.
+   disposition. An unavailable audit feed is not a clean audit. The
+   dependency remediation in #40 is implemented; automatic audit enforcement
+   remains separately tracked in [#54](https://github.com/microsoft/sqlsimtools/issues/54)
+   and requires an explicit release disposition rather than an assumed pass.
 3. **Validate the complete candidate.** After scoped changes land, update the
    five in-tree version declarations and release notes. Dry-run `1.1.0-rc1`,
    inspect all five public archives, run the on-demand live validation for

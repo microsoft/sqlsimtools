@@ -10,17 +10,19 @@ This document defines supported and tested client-driver versions for tools in t
 
 ## Current Baseline
 
-This table records the **last published release, 1.0.0**, not the minimums for
-1.1.0 below. Last validated policy update: 2026-10-13. The machine-readable
-tracked versions are in [`.github/driver-versions.json`](.github/driver-versions.json); the
-release workflow writes them into every draft GitHub Release.
+This table records the **validated driver selections for the unreleased 1.1.0
+branch**, updated 2026-12-08. The machine-readable tracked versions are in
+[`.github/driver-versions.json`](.github/driver-versions.json); the release
+workflow writes them into every draft GitHub Release. Promoting this baseline
+does not pass final RC or human acceptance gates. Published 1.0.0 assets remain
+unchanged: they use mssql-python 1.15.0 and Studio SqlClient 7.1.0.
 
 | Tool | Driver | Tracked version | Source |
 | --- | --- | --- | --- |
 | `sqlsim` Windows | Microsoft ODBC Driver 18 for SQL Server | 18.7.1.1 | Installed on the host |
 | `sqlsim` Ubuntu | Microsoft ODBC Driver 18 for SQL Server, unixODBC 2.3.14 | 18.7.1.1 | Installed on the host |
-| `sqlpysim` | `mssql-python` | 1.15.0 | `sqlpysim/requirements.txt`; bundles its own ODBC Driver 18 build |
-| sqlsim Studio | `Microsoft.Data.SqlClient` | 7.1.0 | Compiled into Studio; used only for Query Store collection |
+| `sqlpysim` | `mssql-python` | 1.19.0 | `sqlpysim/requirements.txt`; bundles its own ODBC Driver 18 build |
+| sqlsim Studio | `Microsoft.Data.SqlClient` | 7.1.2 | Compiled into Studio; used only for Query Store collection |
 
 ### Minimum supported versions for 1.1.0
 
@@ -44,13 +46,12 @@ The host ODBC minimum does not select sqlpysim's bundled ODBC components.
 
 ### 1.1.0 candidate versions
 
-The `1.1.0` branch pins these candidates for the
-[1.1.0 release plan](RELEASE-PLAN-1.1.0.md). They are not validated baselines.
-`.github/driver-versions.json` and the Current Baseline table stay at the 1.0.0
-versions until the live validation below passes. The release workflow reads
-the Studio `Microsoft.Data.SqlClient` version directly from
-`sqlsimstudio/server/SqlsimStudio.csproj`, so finish the Studio live checks
-before tagging 1.1.0.
+The `1.1.0` branch pins these validated selections for the
+[1.1.0 release plan](RELEASE-PLAN-1.1.0.md). The machine-readable baseline and
+Current Baseline table now match them. The release workflow reads the Studio
+`Microsoft.Data.SqlClient` version directly from
+`sqlsimstudio/server/SqlsimStudio.csproj`. Final stamped-candidate validation
+and packaged-dependency inspection remain required before tagging 1.1.0.
 
 | Tool | Driver | Candidate | Recorded validation before final RC |
 | --- | --- | --- | --- |
@@ -61,8 +62,16 @@ before tagging 1.1.0.
 These are development-candidate results, not blanket platform/authentication
 coverage or final-RC sign-off. macOS remains Private Preview. Local Entra is
 the chosen sign-off path; hosted Entra/OIDC repair and #52 are deferred, without
-marking the incomplete native suite passed. Promote the machine-readable
-release baseline only after the remaining candidate gates are signed off.
+marking the incomplete native suite passed.
+
+The [installed macOS ARM64 Homebrew live run](https://github.com/microsoft/sqlsimtools/actions/runs/48006888048)
+passed all native/Python/Studio smoke and full groups on source `cc1c87d`
+against dedicated Azure SQL with SQL authentication. Python full passed 91
+with three capability skips; Studio full passed 110 with no failures.
+Native full passed 201 with nine documented exclusions. Human Mac acceptance
+remains separate. Automatic transitive NuGet audit enforcement is tracked in
+[#54](https://github.com/microsoft/sqlsimtools/issues/54); the recorded clean
+candidate audit does not imply that enforcement is implemented.
 
 ### sqlsim (C++ / ODBC)
 

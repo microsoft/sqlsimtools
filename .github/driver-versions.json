@@ -4,5 +4,5 @@
     "ubuntu": "18.7.1.1",
     "macos": "18.7.1.1"
   },
-  "mssqlPython": "1.15.0"
+  "mssqlPython": "1.19.0"
 }
