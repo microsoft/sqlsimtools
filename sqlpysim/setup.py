@@ -5,7 +5,7 @@ with open("README.md", "r", encoding="utf-8") as f:
 
 setup(
     name="sqlpysim",
-    version="1.0.0",
+    version="1.1.0",
     author="Bob Ward",
     description="Python SQL Workload Simulator using mssql-python driver",
     long_description=long_description,

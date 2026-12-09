@@ -26,6 +26,12 @@ work but are not fully tested and verified; please
 
 ### Testing and validation
 
+- **Automate transitive NuGet audit enforcement (deferred beyond 1.1.0).**
+  [#54](https://github.com/microsoft/sqlsimtools/issues/54) tracks severity
+  policy and automatic Studio CI/release enforcement. Per the 2026-12-09
+  maintainer decision, this automation is not a 1.1.0 blocker. A fresh
+  transitive NuGet audit and verification of the final RC's packaged
+  dependencies remain required; an unavailable audit feed is not a clean audit.
 - **Investigate local native Azure SQL connection loss (deferred beyond 1.1.0).**
   [#52](https://github.com/microsoft/sqlsimtools/issues/52) tracks the local
   Windows x64 Entra run that authenticated successfully but later encountered

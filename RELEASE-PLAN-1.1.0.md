@@ -1,11 +1,33 @@
 # sqlsimtools 1.1.0 release plan
 
-**Status: draft.** Starting point:
+**Status: release-candidate preparation.** Starting point:
 [v1.0.0](https://github.com/microsoft/sqlsimtools/releases/tag/v1.0.0).
 Target a backward-compatible minor release. Review all three SQL client drivers
 for 1.1; the Studio dependency fix is required. SQL Server 2025 is the fully
 validated on-premises target. The user-facing feature scope and ship date are
-still open.
+still subject to final acceptance.
+
+## Current candidate (2026-12-09)
+
+- All five in-tree version declarations are stamped `1.1.0` for an
+  Actions-only `1.1.0-rc1` dry run. This does not create a release tag,
+  publish a release, or pass candidate validation.
+- The replay fix and synthetic full-suite regressions are merged into
+  `1.1.0` through PR #55 (`b8e9110`). The #53 reporter confirmed 7,372
+  expected events replayed successfully with zero errors or aborts on
+  SQL Server 2025. Independent database-effect comparison is not claimed.
+- Automatic NuGet audit enforcement (#54) is deferred beyond 1.1.0.
+  A fresh transitive audit and final packaged-dependency inspection remain
+  required. Native Azure SQL connection investigation (#52) and hosted
+  Entra/OIDC automation remain deferred.
+- Run final package and available regression checks on the stamped candidate.
+  Keep the existing shared-host scale exclusions; do not provision paid
+  test infrastructure without approval. Record any unavailable platform or
+  authentication checks explicitly rather than treating older evidence as
+  a pass on the final candidate.
+- Real-Mac Homebrew installation/launch acceptance remains required before
+  tagging or publishing. Version stamping and RC testing can proceed while
+  awaiting that feedback.
 
 ## Resume on another computer (2026-12-05 UTC handoff)
 
@@ -64,7 +86,7 @@ still open.
 | Status | Work | Decision |
 | --- | --- | --- |
 | Include | [#51: Larger native replay captures](https://github.com/microsoft/sqlsimtools/issues/51) | Accepted 2026-12-05 as an enhancement to documented v1.0.0 limits, not a bug. Stream XML, retain smaller captures in RAM, spill larger captures to private temporary files, bound shared caching and stress sorting, and preserve session/prepared-statement behavior. Validate memory and throughput before RC; Studio upload limits remain unchanged. |
-| Release gate | [#53: Prepared RPC replay](https://github.com/microsoft/sqlsimtools/issues/53) | Fix inline captured handles, per-session prepared lifecycles, independent stress execution, and post-result outcome accounting. Deterministic fixtures and a real SQL Server 2025 XEvent capture/replay pass locally; obtain the reporter's HammerDB trace/retest before declaring the report fully resolved. |
+| Implemented | [#53: Prepared RPC replay](https://github.com/microsoft/sqlsimtools/issues/53) | Fixes and synthetic full-suite regressions merged through PR #55. The reporter's 2026-12-09 SQL Server 2025 retest completed all 7,372 expected replay events with zero errors or aborts. Independent database-effect comparison is not claimed; final candidate regressions remain separate. |
 | Include | [#49: Whole-run cancellation deadline](https://github.com/microsoft/sqlsimtools/issues/49) | Add opt-in `-maxruntime <seconds>` to sqlsim and sqlpysim for query, file, mixed-workload, and connection-test runs. Preserve graceful JSON `duration_seconds` and per-query `-t`. Requires Python driver 1.19.0; native replay explicitly rejects the new flag. |
 | Include | [#40: Studio NuGet advisories](https://github.com/microsoft/sqlsimtools/issues/40) | Upgrade `Microsoft.Data.SqlClient` from 7.1.0 to 7.1.2 (or a later reviewed stable patch). Verify that the shipped Studio build resolves a version of `System.Security.Cryptography.Pkcs` patched for both advisories. Update the driver compatibility doc and Studio notices. |
 | Include | [#42: ODBC and Python drivers](https://github.com/microsoft/sqlsimtools/issues/42) | Review stable updates within the supported driver families. Adopt those that pass the release checks below; keep the last validated version and record the reason if a candidate regresses. |
@@ -1320,8 +1342,11 @@ Related workload ideas remain tracked in [BACKLOG.md](BACKLOG.md).
    findings block a release; moderate findings require an explicit
    disposition. An unavailable audit feed is not a clean audit. The
    dependency remediation in #40 is implemented; automatic audit enforcement
-   remains separately tracked in [#54](https://github.com/microsoft/sqlsimtools/issues/54)
-   and requires an explicit release disposition rather than an assumed pass.
+   is deferred beyond 1.1.0 in [#54](https://github.com/microsoft/sqlsimtools/issues/54)
+   per the 2026-12-09 maintainer decision and is not a release blocker.
+   A fresh transitive NuGet audit and final packaged-dependency inspection
+   remain required for the final RC; an unavailable audit feed is unresolved
+   validation, not a clean audit.
 3. **Validate the complete candidate.** After scoped changes land, update the
    five in-tree version declarations and release notes. Dry-run `1.1.0-rc1`,
    inspect all five public archives, run the on-demand live validation for

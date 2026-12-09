@@ -26,7 +26,7 @@ from enum import Enum
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 # Version must match sqlsim
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
 # Try to import mssql-python driver
 try:

@@ -13,8 +13,9 @@ release issues rather than duplicating their descriptions.
 ## What's new in 1.1.0 (unreleased)
 
 Changes below are implemented on the `1.1.0` branch relative to `v1.0.0`.
-This is not a published release. Final version stamping, candidate validation,
-archive inspection, and the real-Mac feedback gate remain tracked in the
+This is not a published release. Source versions are stamped 1.1.0 for
+release-candidate validation. Candidate validation, archive inspection,
+and the real-Mac feedback gate remain tracked in the
 [release plan](RELEASE-PLAN-1.1.0.md).
 
 ### Driver updates
@@ -133,7 +134,9 @@ archive inspection, and the real-Mac feedback gate remain tracked in the
   now recover exact `datetime2(0..7)` values, including NULL, from supported
   trace records, with strict framing/scale validation. No display fractions
   are silently truncated; text-only captures retain their existing behavior.
-  Faithful full-workload replay remains an open validation gate.
+  The reporter's 2026-12-09 SQL Server 2025 retest completed all 7,372
+  expected replay events with zero errors or aborts. This confirms the
+  reported replay result, not an independent database-effect comparison.
 - **Native file paths -- [#34](https://github.com/microsoft/sqlsimtools/issues/34):**
   remove arbitrary application input/replay path-length caps and report the
   operating system's file-open reason. Windows long paths still depend on OS,
