@@ -70,7 +70,7 @@ rotated_bootstrap_token="${rotated_bootstrap_url#"$rotated_bootstrap_prefix"}"
 [[ "$rotated_bootstrap_token" =~ ^[A-F0-9]+$ ]]
 
 health_json="$(curl -sS -b "$cookie_file" "$base_url/api/health")"
-python3 -c 'import json,sys; data=json.load(sys.stdin); assert data["status"] == "ok"; assert data["application"] == "sqlsim Studio"; assert data["version"] == "1.0.0"; assert data["releaseStage"] == "Private Preview"' <<<"$health_json"
+python3 -c 'import json,sys; data=json.load(sys.stdin); assert data["status"] == "ok"; assert data["application"] == "sqlsim Studio"; assert data["version"] == "1.1.0"; assert data["releaseStage"] == "Private Preview"' <<<"$health_json"
 
 page="$(curl -sS -b "$cookie_file" "$base_url/")"
 grep -q 'vendor/lucide.min.js' <<<"$page"
