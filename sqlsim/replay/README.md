@@ -211,10 +211,15 @@ From the sqlsim source folder, after building, run:
 This requires SQL Server and permission to create/read/drop a server XEvent
 session. Windows authentication is the default; `-Username`/`-Password` selects
 SQL authentication. Token authentication is not supported by this test harness.
-It captures 20 actual RPC events from two ODBC connections using an
+It captures 32 actual RPC events from two ODBC connections using an
 application-filtered ring buffer capped at 100 events / 1 MiB. No database
 objects or persistent server files are created. Missing, dropped, or truncated
 events fail the test.
+Raw RPC collection is enabled. Exact whole seconds, fractional seconds and
+NULL values are checked by the SQL itself, including prepared-handle reuse.
+A separate derived fixture corrupts only a displayed fraction to ten digits,
+retaining its captured raw value and SQL assertion, and must still replay
+exactly in both modes. The original captured fixture is not modified.
 
 The test verifies that actual `sp_prepexec` events include inline captured
 handle assignments and a trailing handle-display `SELECT`. Original event
@@ -251,7 +256,11 @@ original client. A reset boundary clears prepared state, not all server session
 settings. Outcomes are recorded after result consumption, including late errors.
 Direct `sp_executesql` RPCs use the same declaration-preserving normalization,
 including arbitrary names and reordered named arguments. Invalid captured
-timestamp text is not silently repaired or truncated.
+timestamp text is not silently repaired or truncated. Prepared RPCs captured
+with `collect_data_stream=(1)` on `rpc_completed` recover exact
+`datetime2(0..7)` values and NULLs from supported raw trace records. Framing,
+argument positions, scale and value ranges are checked; invalid/unsupported
+raw envelopes fail preparation. Other types retain their existing text path.
 The fidelity comparison unwraps the generated declaration-preserving SQL
 wrapper before comparing underlying query shapes.
 See the [replay limits and execution methods](../sqlsim.md#supported-event-types).

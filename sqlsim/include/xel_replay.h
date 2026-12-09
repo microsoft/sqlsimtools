@@ -67,6 +67,7 @@ struct ReplayEvent {
     // Parameterized execution
     std::string parameterizedSql;   // SQL with ? markers (for sp_executesql, sp_prepexec, user procs)
     std::vector<ReplayParam> parameters;  // Bound parameter values
+    std::string rpcDataStream;      // Captured binary RPC hex; cleared after prepared-RPC normalization
     
     // For user stored procedures  
     std::string procName;           // Fully qualified procedure name (e.g., dbo.MyProc)

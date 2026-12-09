@@ -106,7 +106,7 @@ private:
 size_t eventBytes(const ReplayEvent& e) {
     size_t bytes = sizeof(ReplayEvent) + 64;
     for (const auto* text : {&e.statementText, &e.objectName, &e.databaseName, &e.timestamp,
-                            &e.parameterizedSql, &e.procName})
+                            &e.parameterizedSql, &e.procName, &e.rpcDataStream})
         bytes += text->capacity() + 1;
     bytes += e.parameters.capacity() * sizeof(ReplayParam);
     for (const auto& p : e.parameters) bytes += p.value.capacity() + 1;
@@ -118,6 +118,7 @@ void writeEvent(Spool& file, const ReplayEvent& e) {
     file.putString(e.databaseName); file.putString(e.timestamp);
     file.put(e.sessionId); file.put(e.prepareHandle);
     file.putString(e.parameterizedSql); file.putString(e.procName);
+    file.putString(e.rpcDataStream);
     file.put(e.originalResult); file.put(e.originalDurationMs); file.put(e.originalCpuMs);
     file.put(e.originalLogicalReads); file.put(e.originalPhysicalReads);
     file.put(e.originalWrites); file.put(e.originalRowCount);
@@ -141,6 +142,7 @@ ReplayEvent readEvent(Spool& file, size_t limit) {
     e.statementText = text(); e.objectName = text(); e.databaseName = text(); e.timestamp = text();
     e.sessionId = file.get<int64_t>(); e.prepareHandle = file.get<int>();
     e.parameterizedSql = text(); e.procName = text();
+    e.rpcDataStream = text();
     e.originalResult = file.get<int>(); e.originalDurationMs = file.get<double>();
     e.originalCpuMs = file.get<double>(); e.originalLogicalReads = file.get<int64_t>();
     e.originalPhysicalReads = file.get<int64_t>(); e.originalWrites = file.get<int64_t>();

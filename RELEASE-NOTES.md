@@ -129,8 +129,11 @@ archive inspection, and the real-Mac feedback gate remain tracked in the
   Direct `sp_executesql` RPCs share the same declaration-preserving normalization,
   fixing arbitrary parameter names, repeated references, and named assignments.
   Database-backed reporter captures also expose invalid temporal text in the
-  original XEL statement rendering. Replay does not truncate those values;
-  faithful full-workload replay remains an open validation gate.
+  original XEL statement rendering. Prepared RPCs with captured `data_stream`
+  now recover exact `datetime2(0..7)` values, including NULL, from supported
+  trace records, with strict framing/scale validation. No display fractions
+  are silently truncated; text-only captures retain their existing behavior.
+  Faithful full-workload replay remains an open validation gate.
 - **Native file paths -- [#34](https://github.com/microsoft/sqlsimtools/issues/34):**
   remove arbitrary application input/replay path-length caps and report the
   operating system's file-open reason. Windows long paths still depend on OS,

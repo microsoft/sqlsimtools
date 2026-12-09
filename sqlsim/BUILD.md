@@ -396,6 +396,10 @@ RPC handles, session isolation, handle reuse/reset, exact parameter values,
 missing/unsupported lifecycle diagnostics, and RAM/forced-spill preservation.
 Out-of-order timestamp regressions cover preparation, execution, unprepare,
 handle reuse, and stable timestamp ties before fast/stress preparation.
+Raw-RPC regressions cover exact `datetime2` fractions and NULLs, malformed
+payload rejection, reordered named inputs, text-only compatibility, and
+RAM/forced-spill parity. The live RPC test also verifies recovery from a
+deliberately malformed display fraction without changing its raw value.
 To validate a private capture without connecting to SQL Server or executing
 its SQL, use `.\build\x64\Release\replay-parser-tests.exe --file C:\temp\trace.xml`.
 An optional final argument sets the memory budget in MiB (for example, `16`

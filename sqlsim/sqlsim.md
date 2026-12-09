@@ -2117,11 +2117,18 @@ preparation with an explicit diagnostic rather than falling back to stale-handle
 SQL. Capture the complete prepared lifecycle. The parser recognizes captured
 constant assignments; it is not a general T-SQL interpreter.
 
-Replay does not repair invalid parameter text in a capture. In particular,
-datetime conversion failures can originate in the XEvent statement rendering
-even when the captured typed RPC succeeded. Replay does not silently truncate
-fractional seconds to make these events succeed; retain the original capture
-and investigate the original typed values.
+For these prepared RPCs, a captured `data_stream` can recover exact
+`datetime2(0..7)` input values, including NULL, when XEvent's displayed
+statement has incorrect fractional seconds. Enable `collect_data_stream=(1)`
+on `rpc_completed` when capturing. Recovery uses the typed binary payload and
+its scale, not a guessed or truncated display string. The supported trace-RPC
+envelope is strictly checked; malformed or unsupported raw records fail
+preparation explicitly. Other parameter types retain declaration-preserving
+text conversion. This is not a general TDS decoder.
+
+Text-only captures retain their existing behavior: invalid temporal text is
+not repaired or silently truncated. Without usable typed evidence, retain the
+original capture and investigate the original values.
 
 Replay outcomes are finalized after all result sets are consumed. A fetch or
 later-result error records one failed event and one failed query-statistics
