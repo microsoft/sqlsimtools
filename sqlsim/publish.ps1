@@ -228,7 +228,7 @@ try {
         --css="$cssPath" `
         --resource-path="$scriptDir" `
         --embed-resources `
-        --metadata pagetitle="SQLSIM - SQL Server Workload Simulator v1.0.0"
+        --metadata pagetitle="SQLSIM - SQL Server Workload Simulator v1.1.0"
     
     # Inject logo into HTML after the opening <body> tag
     $logoPath = Join-Path $assetsPath "sqlsim-logo.svg"

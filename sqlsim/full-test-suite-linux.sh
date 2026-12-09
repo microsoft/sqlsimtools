@@ -831,7 +831,7 @@ rm -f "$TEST_DIR/test_json_output.json"
 with_secret "$SQLSIM" "${BASE[@]}" "${AUTH[@]}" -Q "SELECT 1" -json -o "$TEST_DIR/test_json_output.json" -q >/dev/null 2>&1
 if [ -f "$TEST_DIR/test_json_output.json" ]; then
   jf="$(cat "$TEST_DIR/test_json_output.json")"
-  if [ "$(json_field "$jf" '.version')" = "1.0.0" ] \
+  if [ "$(json_field "$jf" '.version')" = "1.1.0" ] \
     && [ "$(json_field "$jf" '.configuration.threads')" = "1" ] \
     && [ "$(json_field "$jf" '.success')" = "true" ]; then
     _pass

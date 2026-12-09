@@ -123,7 +123,7 @@ try {
             [Runtime.InteropServices.Architecture]::Arm64) { 'Private Preview' } else { 'Public Preview' }
         if ($healthJson.status -ne 'ok' -or
             $healthJson.application -ne 'sqlsim Studio' -or
-            $healthJson.version -ne '1.0.0' -or
+            $healthJson.version -ne '1.1.0' -or
             $healthJson.releaseStage -ne $expectedReleaseStage) {
             throw 'Authenticated health payload is invalid.'
         }

@@ -1537,7 +1537,7 @@ Test-Command -Name "JSON Output to File" -Description "Verify -json -o writes va
             try {
                 $json = $content | ConvertFrom-Json
                 # Non-verbose JSON: check basic structure (no query_execution_operations without -v)
-                if ($json.version -eq "1.0.0" -and $json.configuration.threads -eq 1 -and $json.success -eq $true) {
+                if ($json.version -eq "1.1.0" -and $json.configuration.threads -eq 1 -and $json.success -eq $true) {
                     Remove-Item $jsonFile -ErrorAction SilentlyContinue
                     "JSON file created with valid content"
                 } else {
