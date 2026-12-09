@@ -240,6 +240,10 @@ TEST_NAMES=(
   "Replay Stress: Replay Summary"
   "Replay Prepared: Fast"
   "Replay Prepared: Stress"
+  "Replay Raw Temporal: Fast"
+  "Replay Raw Temporal: Stress"
+  "Replay Temporal Text Error: Fast"
+  "Replay Temporal Text Error: Stress"
   "Replay Late Error: Fast"
   "Replay Late Error: Stress"
   "Replay Late Error: Fast Stop"
@@ -1243,6 +1247,10 @@ replay_outcome_test() {
 
 replay_outcome_test "Replay Prepared: Fast" prepared-replay.xml fast 54 0 1 3 0
 replay_outcome_test "Replay Prepared: Stress" prepared-replay.xml stress 72 0 2 3 0
+replay_outcome_test "Replay Raw Temporal: Fast" raw-temporal-replay.xml fast 18 0 1 3 0
+replay_outcome_test "Replay Raw Temporal: Stress" raw-temporal-replay.xml stress 30 0 2 3 0
+replay_outcome_test "Replay Temporal Text Error: Fast" temporal-text-error.xml fast 1 1 1 1 0
+replay_outcome_test "Replay Temporal Text Error: Stress" temporal-text-error.xml stress 1 1 1 1 0
 replay_outcome_test "Replay Late Error: Fast" replay-late-error.xml fast 2 1 1 1 0
 replay_outcome_test "Replay Late Error: Stress" replay-late-error.xml stress 2 1 1 1 0
 replay_outcome_test "Replay Late Error: Fast Stop" replay-late-error.xml fast 1 1 1 1 1

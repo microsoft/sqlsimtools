@@ -21,6 +21,32 @@ Do not commit to `main`.
 
 ## Private raw-temporal replay experiment (2026-12-09)
 
+### Reporter confirmation and PR preparation
+
+- John confirmed candidate `903ec64` in
+  https://github.com/microsoft/sqlsimtools/issues/53#issuecomment-7564135310.
+  The privately supplied detailed JSON was independently parsed: fast mode,
+  one iteration, two captured sessions, 7,372/7,372 successful events, zero
+  errors/aborts/warnings. Per-query execution/failure totals reconcile, and
+  all ten metadata calls are retained. SQL Server version: 17.0.5045.3.
+  The JSON alone does not establish database-state equivalence.
+- The candidate is now publicly available as a non-Latest experimental
+  prerelease, after successful same-commit release dry run 48367561863:
+  https://github.com/microsoft/sqlsimtools/releases/tag/issue53-raw-temporal-903ec64.
+  Its build-time "private"/not-pushed receipt describes its original preparation
+  state, not current availability. The stable release is unchanged.
+- The current follow-up adds wholly synthetic temporal fixtures to both
+  Windows and Linux full suites (four new checks); no reporter input is added
+  to Git. The user requested a PR into `1.1.0` and will perform the merge.
+  Do not merge or close #53 automatically.
+- Follow-up validation: Windows full suite **261/261** with `-SkipScale`,
+  including all four new checks; the new positive fixture produces four
+  failures with the unchanged rollback binary. Native Ubuntu build and parser
+  regressions (including the new fixture) pass, as do Bash syntax, PowerShell
+  analyzer error checks and suite-inventory parity. Linux live full-suite
+  execution was not performed on this host; no Linux SQL authentication was
+  configured. The engine sources are unchanged from the tested candidate.
+
 This section supersedes the older "waiting on raw capture" status below.
 The user authorized a reversible fix and a private Windows test build, not a
 merge, tag, public release, or public upload of the reporter's files.

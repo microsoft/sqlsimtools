@@ -118,6 +118,10 @@ bash ./smoke-test-linux.sh --skip-build --server HOST --database DB --token-file
 
 **Full Test Suite** - Comprehensive validation, typically a few minutes against a local server:
 Runs smoke-test.ps1 first, then extended tests.
+Both Windows and Linux full suites include four synthetic temporal replay
+checks: fast/stress raw-value recovery with exact SQL assertions and
+fast/stress rejection of malformed temporal text without raw evidence.
+These fixtures contain no private reporter data.
 ```powershell
 .\full-test-suite.ps1
 

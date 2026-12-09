@@ -2585,6 +2585,10 @@ function Test-ReplayOutcome {
 
 Test-ReplayOutcome -Name "Replay Prepared: Fast" -Fixture "prepared-replay.xml" -Mode fast -Events 54 -Iterations 3
 Test-ReplayOutcome -Name "Replay Prepared: Stress" -Fixture "prepared-replay.xml" -Mode stress -Events 72 -Threads 2 -Iterations 3
+Test-ReplayOutcome -Name "Replay Raw Temporal: Fast" -Fixture "raw-temporal-replay.xml" -Mode fast -Events 18 -Iterations 3
+Test-ReplayOutcome -Name "Replay Raw Temporal: Stress" -Fixture "raw-temporal-replay.xml" -Mode stress -Events 30 -Threads 2 -Iterations 3
+Test-ReplayOutcome -Name "Replay Temporal Text Error: Fast" -Fixture "temporal-text-error.xml" -Mode fast -Events 1 -Errors 1
+Test-ReplayOutcome -Name "Replay Temporal Text Error: Stress" -Fixture "temporal-text-error.xml" -Mode stress -Events 1 -Errors 1
 Test-ReplayOutcome -Name "Replay Late Error: Fast" -Fixture "replay-late-error.xml" -Mode fast -Events 2 -Errors 1
 Test-ReplayOutcome -Name "Replay Late Error: Stress" -Fixture "replay-late-error.xml" -Mode stress -Events 2 -Errors 1
 Test-ReplayOutcome -Name "Replay Late Error: Fast Stop" -Fixture "replay-late-error.xml" -Mode fast -Events 1 -Errors 1 -StopOnError
