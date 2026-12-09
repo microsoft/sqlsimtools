@@ -29,6 +29,35 @@ still subject to final acceptance.
   tagging or publishing. Version stamping and RC testing can proceed while
   awaiting that feedback.
 
+### Candidate validation evidence (2026-12-09)
+
+- [RC1 packaging](https://github.com/microsoft/sqlsimtools/actions/runs/48406250216)
+  passed at `be6c89d`; all five public archives were downloaded and inspected.
+  Windows packaged native full regression passed 261/261 with `-SkipScale`.
+  Packaged Python smoke passed 53/53, full passed 92 with one normal
+  local-default skip, and unit tests passed 32/32 using `mssql-python` 1.19.0.
+  Packaged Studio smoke and full regression passed, including 110/110 full
+  checks, both engines, file/workload/replay modes, and cancellation.
+- Browser interface/configuration/A-B checks passed 70 with one live-only
+  skip; responsive checks passed 44 across Edge, Firefox, and WebKit.
+  The separate real-backend GUI walkthrough, converted replay, and two-source
+  Live A/B stop/isolation/cleanup checks passed against the downloaded bundle.
+  Four stale GUI assertions were aligned with the existing UI; application
+  behavior was not changed. Twelve packaged tutorial CLI cases passed.
+- A fresh transitive NuGet audit was clean. Managed assemblies extracted from
+  the shipped Studio executable matched the installed package/runtime bytes:
+  `Microsoft.Data.SqlClient` 7.1.2 and
+  `System.Security.Cryptography.Pkcs` 10.0.15.
+- [macOS source/tester-kit checks](https://github.com/microsoft/sqlsimtools/actions/runs/48408118948)
+  and [fresh-runner Homebrew bottle install/uninstall/reinstall checks](https://github.com/microsoft/sqlsimtools/actions/runs/48408757408)
+  passed at `be6c89d`. This was offline macOS validation, not a fresh live
+  database run or human desktop acceptance.
+- No fresh Linux, macOS, or Windows ARM64 live SQL/authentication matrix was
+  run for RC1, and no new Azure resources were provisioned. Prior platform
+  evidence remains historical. Real-Mac feedback and final release sign-off
+  remain outstanding; do not tag or publish automatically. Any subsequent
+  release commit still requires a passing dry run on that exact commit.
+
 ## Resume on another computer (2026-12-05 UTC handoff)
 
 - Check out and pull branch `1.1.0`. Completed work is committed through

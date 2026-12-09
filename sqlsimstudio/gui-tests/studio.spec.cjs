@@ -152,7 +152,7 @@ test('exercises sqlsim Studio GUI workflows', async ({ page }) => {
       // down kills whatever workload is running.
       await page.locator('#shutdown-studio').click();
       await expect(page.locator('#shutdown-dialog')).toBeVisible();
-      await expect(page.locator('#shutdown-dialog')).toContainText('Any running workload will be terminated');
+      await expect(page.locator('#shutdown-dialog')).toContainText('All running workloads will be terminated, including both Live A/B sources.');
       // Nothing is running here, so the workload warning stays hidden.
       await expect(page.locator('#shutdown-run-warning')).toBeHidden();
       await page.locator('#cancel-shutdown').click();
@@ -165,7 +165,7 @@ test('exercises sqlsim Studio GUI workflows', async ({ page }) => {
       const initialTheme = await page.locator('html').getAttribute('data-theme');
       await page.locator('#open-app-settings').click();
       await expect(page.locator('#app-settings-dialog')).toBeVisible();
-      await expect(page.locator('#app-settings-dialog .settings-note')).toContainText('does not change sqlsim workload settings');
+      await expect(page.locator('#app-settings-dialog .settings-note').filter({ hasText: 'Applies only to sqlsim Studio' })).toContainText('does not change sqlsim workload settings');
       await page.locator('#app-theme').selectOption('dark');
       await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
       expect(await page.locator('body').evaluate(element => getComputedStyle(element).backgroundColor)).toBe('rgb(8, 15, 24)');
@@ -232,7 +232,7 @@ test('exercises sqlsim Studio GUI workflows', async ({ page }) => {
       for (const selector of ['#execution-engine', '#server', '#database', '#authentication', '#query-text', '#telemetry-mode']) {
         await expect(page.locator(selector)).toHaveAttribute('required', '');
       }
-      await expect(page.locator('.required-legend')).toContainText('Required fields');
+      await expect(page.locator('.required-legend')).toHaveText('* Required');
       await expect(page.locator('#server').locator('xpath=preceding-sibling::span').locator('.required-mark')).toBeVisible();
       await expect(page.locator('#database').locator('xpath=preceding-sibling::span').locator('.required-mark')).toBeVisible();
       expect(await page.locator('.cli-option').allTextContents()).toEqual(['-n', '-r', '-n', '-r', '-r', '-n', '-q']);
@@ -302,7 +302,7 @@ test('exercises sqlsim Studio GUI workflows', async ({ page }) => {
 
       const canvas = await page.locator('body').evaluate(element => getComputedStyle(element).backgroundColor);
       const resolvedTheme = await page.locator('html').getAttribute('data-theme');
-      expect(canvas).toBe(resolvedTheme === 'dark' ? 'rgb(8, 15, 24)' : 'rgb(245, 246, 248)');
+      expect(canvas).toBe(resolvedTheme === 'dark' ? 'rgb(8, 15, 24)' : 'rgb(230, 237, 245)');
       const fieldLabelSize = await page.locator('#database').locator('xpath=preceding-sibling::span').evaluate(element => getComputedStyle(element).fontSize);
       expect(fieldLabelSize).toBe('12px');
     });
