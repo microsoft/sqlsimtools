@@ -403,7 +403,7 @@ to exercise disk spill). This test-only command validates both fast preparation
 and stress flattening and prints event counts, not captured SQL.
 The PowerShell and Bash full suites add six deterministic live checks using
 `testing/prepared-replay.xml` and `testing/replay-late-error.xml`: repeated
-fast/stress prepared execution and late-result failure accounting, with and
+fast/stress prepared execution, named `sp_executesql` inputs, and late-result failure accounting, with and
 without stop-on-error. They verify final JSON and query-statistics counts.
 
 For a real-driver capture regression (SQL Server, Windows or SQL authentication,
@@ -415,7 +415,8 @@ and server XEvent permissions required), run:
 
 This creates one uniquely named, application-filtered, bounded ring-buffer
 session. Two real ODBC connections issue `sp_prepexec`, `sp_prepare`,
-`sp_execute`, and `sp_unprepare`. The test requires the captured inline
+`sp_execute`, `sp_unprepare`, and `sp_executesql` with arbitrary parameter names.
+The test requires the captured inline
 assignment/trailing-SELECT wrapper, exports the original event XML, and replays
 it in fast and stress modes. It checks exact JSON/query-statistics counts and
 verifies session deletion even after a failure. The evidence includes raw XML,

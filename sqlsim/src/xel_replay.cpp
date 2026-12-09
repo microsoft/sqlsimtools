@@ -125,8 +125,8 @@ struct PreparedReplaySession {
 
 // Only executable tokens participate: strings, comments and quoted identifiers
 // must not manufacture handle assignments or split an RPC at a trailing SELECT.
-std::vector<std::string> normalizePreparedReplay(ReplayEvent& event, PreparedReplaySession& state,
-                                                size_t& stateBytes, size_t budget) {
+std::vector<std::string> normalizeReplayRpc(ReplayEvent& event, PreparedReplaySession& state,
+                                          size_t& stateBytes, size_t budget) {
     const auto charge = [&](size_t bytes) {
         if (bytes > budget - stateBytes)
             throw std::runtime_error("Replay prepared-statement metadata exceeds memory budget");
@@ -137,13 +137,15 @@ std::vector<std::string> normalizePreparedReplay(ReplayEvent& event, PreparedRep
         return {};
     }
     const bool batch = event.eventType == ReplayEventType::SqlBatchCompleted;
+    const bool executeSql = event.eventType == ReplayEventType::RpcExecuteSql;
     if (batch && event.statementText.find('@') == std::string::npos) return {};
     const auto tokens = replayTokens(event.statementText);
     size_t procedure = tokens.size();
     if (!batch) {
         for (size_t i = 0; i < tokens.size(); ++i) {
             if (tokens[i].literal || (tokens[i].text != "sp_prepare" && tokens[i].text != "sp_prepexec" &&
-                tokens[i].text != "sp_execute" && tokens[i].text != "sp_unprepare")) continue;
+                tokens[i].text != "sp_execute" && tokens[i].text != "sp_unprepare" &&
+                tokens[i].text != "sp_executesql")) continue;
             size_t prefix = i;
             while (prefix >= 2 && tokens[prefix - 1].text == ".") prefix -= 2;
             if (prefix == 0 || tokens[prefix - 1].text == "exec" || tokens[prefix - 1].text == "execute") {
@@ -197,17 +199,19 @@ std::vector<std::string> normalizePreparedReplay(ReplayEvent& event, PreparedRep
     }
     const auto last = trimReplaySql(event.statementText.substr(start, end - start));
     if (!last.empty()) args.push_back(last);
-    if (args.empty()) throw std::runtime_error("Missing prepared RPC handle");
-    const auto handleTokens = replayTokens(replayArgumentValue(args[0]));
-    if (handleTokens.empty() || handleTokens.size() > 2 ||
-        (handleTokens.size() == 2 && handleTokens[1].text != "output" && handleTokens[1].text != "out"))
-        throw std::runtime_error("Unsupported prepared RPC handle expression");
-    const auto& handleText = handleTokens[0].text;
-    if (handleText.rfind("@", 0) == 0) {
-        const auto found = state.variables.find(handleText);
-        if (found == state.variables.end()) throw std::runtime_error("Unresolved captured prepared-handle variable " + handleText);
-        event.prepareHandle = found->second;
-    } else event.prepareHandle = replayHandleNumber(handleText);
+    if (args.empty()) throw std::runtime_error(executeSql ? "Missing sp_executesql SQL" : "Missing prepared RPC handle");
+    if (!executeSql) {
+        const auto handleTokens = replayTokens(replayArgumentValue(args[0]));
+        if (handleTokens.empty() || handleTokens.size() > 2 ||
+            (handleTokens.size() == 2 && handleTokens[1].text != "output" && handleTokens[1].text != "out"))
+            throw std::runtime_error("Unsupported prepared RPC handle expression");
+        const auto& handleText = handleTokens[0].text;
+        if (handleText.rfind("@", 0) == 0) {
+            const auto found = state.variables.find(handleText);
+            if (found == state.variables.end()) throw std::runtime_error("Unresolved captured prepared-handle variable " + handleText);
+            event.prepareHandle = found->second;
+        } else event.prepareHandle = replayHandleNumber(handleText);
+    }
 
     const auto eraseHandle = [&]() {
         const auto found = state.handles.find(event.prepareHandle);
@@ -222,13 +226,14 @@ std::vector<std::string> normalizePreparedReplay(ReplayEvent& event, PreparedRep
     }
 
     size_t valuesStart = 1;
-    if (event.eventType == ReplayEventType::RpcPrepare || event.eventType == ReplayEventType::RpcPrepExec) {
-        if (args.size() < 3) throw std::runtime_error("Missing prepared RPC definitions or SQL");
+    PreparedReplaySql immediate;
+    if (executeSql || event.eventType == ReplayEventType::RpcPrepare || event.eventType == ReplayEventType::RpcPrepExec) {
+        if (!executeSql && args.size() < 3) throw std::runtime_error("Missing prepared RPC definitions or SQL");
         if (event.eventType == ReplayEventType::RpcPrepare && args.size() > 4)
             throw std::runtime_error("Unexpected sp_prepare arguments");
         PreparedReplaySql definition;
-        const auto definitions = replayArgumentValue(args[1]);
-        const auto sql = replayArgumentValue(args[2]);
+        const auto definitions = args.size() > 1 ? replayArgumentValue(args[1]) : "NULL";
+        const auto sql = replayArgumentValue(args[executeSql ? 0 : 2]);
         const auto sqlTokens = replayTokens(sql);
         const auto isString = [](const std::vector<SqlToken>& value) {
             return (value.size() == 1 && value[0].literal) ||
@@ -257,26 +262,33 @@ std::vector<std::string> normalizePreparedReplay(ReplayEvent& event, PreparedRep
             }
         }
         for (size_t i = 0; i < definition.names.size(); ++i) definition.sql += ", ?";
-        eraseHandle(); charge(definition.bytes());
-        state.handles.emplace(event.prepareHandle, std::move(definition));
-        valuesStart = 3;
+        if (executeSql) immediate = std::move(definition);
+        else {
+            eraseHandle(); charge(definition.bytes());
+            state.handles.emplace(event.prepareHandle, std::move(definition));
+        }
+        valuesStart = executeSql ? std::min(size_t(2), args.size()) : 3;
     }
-    const auto found = state.handles.find(event.prepareHandle);
-    if (found == state.handles.end())
-        throw std::runtime_error("Unresolved captured prepared handle " + std::to_string(event.prepareHandle) +
-            " in session " + std::to_string(event.sessionId));
-    event.parameterizedSql = found->second.sql;
+    const PreparedReplaySql* definition = &immediate;
+    if (!executeSql) {
+        const auto found = state.handles.find(event.prepareHandle);
+        if (found == state.handles.end())
+            throw std::runtime_error("Unresolved captured prepared handle " + std::to_string(event.prepareHandle) +
+                " in session " + std::to_string(event.sessionId));
+        definition = &found->second;
+    }
+    event.parameterizedSql = definition->sql;
     if (event.eventType == ReplayEventType::RpcPrepare) return {};
-    if (args.size() - valuesStart != found->second.names.size())
+    if (args.size() - valuesStart != definition->names.size())
         throw std::runtime_error("Prepared RPC parameter count does not match captured definitions");
-    std::vector<std::string> values(found->second.names.size());
+    std::vector<std::string> values(definition->names.size());
     for (size_t i = valuesStart; i < args.size(); ++i) {
         const auto valueTokens = replayTokens(args[i]);
         size_t position = i - valuesStart;
         if (valueTokens.size() > 2 && valueTokens[0].text.rfind("@", 0) == 0 && valueTokens[1].text == "=") {
-            const auto name = std::find(found->second.names.begin(), found->second.names.end(), valueTokens[0].text);
-            if (name == found->second.names.end()) throw std::runtime_error("Unknown named prepared RPC parameter");
-            position = static_cast<size_t>(name - found->second.names.begin());
+            const auto name = std::find(definition->names.begin(), definition->names.end(), valueTokens[0].text);
+            if (name == definition->names.end()) throw std::runtime_error("Unknown named prepared RPC parameter");
+            position = static_cast<size_t>(name - definition->names.begin());
         }
         if (!values[position].empty()) throw std::runtime_error("Duplicate prepared RPC parameter");
         values[position] = replayArgumentValue(args[i]);
@@ -709,12 +721,13 @@ bool XelReplayParser::parseStream(std::istream& input, std::string& errorMsg, si
     if (!chronological) data_.allEvents = data_.allEvents.chronologicalSequence();
     for (auto it = data_.allEvents.begin(); it != data_.allEvents.end(); ++it) {
         auto event = *it;
-        const bool prepared = event.eventType == ReplayEventType::RpcPrepExec ||
+        const bool parameterized = event.eventType == ReplayEventType::RpcExecuteSql ||
+            event.eventType == ReplayEventType::RpcPrepExec ||
             event.eventType == ReplayEventType::RpcPrepare || event.eventType == ReplayEventType::RpcExecute ||
             event.eventType == ReplayEventType::RpcUnprepare;
-        if (prepared || event.eventType == ReplayEventType::SqlBatchCompleted ||
+        if (parameterized || event.eventType == ReplayEventType::SqlBatchCompleted ||
             event.eventType == ReplayEventType::RpcResetConnection) {
-            const auto values = normalizePreparedReplay(event, preparedSessions[event.sessionId], preparedBytes, memoryBytes / 8);
+            const auto values = normalizeReplayRpc(event, preparedSessions[event.sessionId], preparedBytes, memoryBytes / 8);
             for (const auto& value : values) {
                 const auto type = inferParamType(value);
                 // Preserve numeric literals for conversion by the captured SQL declaration.
@@ -724,7 +737,7 @@ bool XelReplayParser::parseStream(std::istream& input, std::string& errorMsg, si
                 if (type == ReplayParamType::Binary) parameterValue.erase(0, 2);
                 event.parameters.emplace_back(bindingType, parameterValue, type == ReplayParamType::Null);
             }
-            if (prepared) data_.allEvents.replace(it.id(), event);
+            if (parameterized) data_.allEvents.replace(it.id(), event);
         }
         if (event.eventType == ReplayEventType::Skipped) continue;
         const auto sessionId = event.sessionId;
@@ -836,9 +849,6 @@ ReplayEvent XelReplayParser::processEventElement(const XmlElement& element) {
         // Process based on RPC type
         switch (event.eventType) {
             case ReplayEventType::RpcExecuteSql:
-                parseExecuteSqlParams(event);
-                break;
-                
             case ReplayEventType::RpcPrepExec:
             case ReplayEventType::RpcPrepare:
             case ReplayEventType::RpcExecute:
@@ -988,31 +998,6 @@ std::string XelReplayParser::stripQuotes(const std::string& value, bool isNvarch
     return value;
 }
 
-std::string XelReplayParser::replaceParamMarkers(const std::string& sql) {
-    // Replace @P1, @P2, ... and @pN with ? markers
-    std::string result;
-    result.reserve(sql.size());
-    
-    for (size_t i = 0; i < sql.size(); ++i) {
-        if (sql[i] == '@' && i + 1 < sql.size() && 
-            (sql[i + 1] == 'P' || sql[i + 1] == 'p')) {
-            // Check if this is @P<digits> or @p<digits>
-            size_t j = i + 2;
-            while (j < sql.size() && std::isdigit(static_cast<unsigned char>(sql[j]))) {
-                ++j;
-            }
-            if (j > i + 2) {
-                // Replace @P<n> with ?
-                result += '?';
-                i = j - 1;
-                continue;
-            }
-        }
-        result += sql[i];
-    }
-    return result;
-}
-
 std::vector<std::string> XelReplayParser::splitParamValues(const std::string& paramList) {
     return splitTopLevelArgs(paramList, 0);
 }
@@ -1060,91 +1045,6 @@ std::vector<std::string> XelReplayParser::splitTopLevelArgs(const std::string& t
     }
     
     return args;
-}
-
-void XelReplayParser::parseExecuteSqlParams(ReplayEvent& event) {
-    // sp_executesql statement text from XEvent trace looks like:
-    //   exec sp_executesql N'SELECT @p1 AS val',N'@p1 INT',42
-    //   exec sp_executesql N'SELECT @p1 AS val, @p2 AS label',N'@p1 INT, @p2 NVARCHAR(50)',99,N'replay_test'
-    //
-    // Structure: exec sp_executesql <inner_sql>, <param_defs>, <val1>, <val2>, ...
-    // All three components are top-level comma-separated, but commas inside N'...' must be skipped.
-    //
-    // We need to:
-    // 1. Extract the inner SQL (first N'...' argument)
-    // 2. Replace @p1, @p2, ... with ? markers
-    // 3. Skip the param definitions (second N'...' argument)
-    // 4. Extract the remaining values as parameters
-    
-    if (event.statementText.empty()) return;
-    
-    const std::string& text = event.statementText;
-    
-    // Find "sp_executesql " (case-insensitive) to locate where args begin
-    std::string lower = text;
-    std::transform(lower.begin(), lower.end(), lower.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    
-    size_t spPos = lower.find("sp_executesql ");
-    if (spPos == std::string::npos) {
-        // Can't parse — leave as SQLExecDirect fallback
-        event.parameterizedSql = event.statementText;
-        return;
-    }
-    
-    size_t argsStart = spPos + 14; // length of "sp_executesql "
-    
-    // Split the arguments at top-level commas (not inside quotes)
-    std::vector<std::string> args = splitTopLevelArgs(text, argsStart);
-    
-    if (args.empty()) {
-        event.parameterizedSql = event.statementText;
-        return;
-    }
-    
-    // First arg: inner SQL (e.g., N'SELECT @p1 AS val')
-    std::string innerSql = args[0];
-    // Strip N'...' wrapping
-    if (innerSql.size() >= 3 && (innerSql[0] == 'N' || innerSql[0] == 'n') && innerSql[1] == '\'') {
-        innerSql = innerSql.substr(2, innerSql.size() - 3);
-        // Unescape doubled single quotes
-        std::string unescaped;
-        unescaped.reserve(innerSql.size());
-        for (size_t i = 0; i < innerSql.size(); ++i) {
-            unescaped += innerSql[i];
-            if (innerSql[i] == '\'' && i + 1 < innerSql.size() && innerSql[i + 1] == '\'') {
-                ++i; // skip doubled quote
-            }
-        }
-        innerSql = unescaped;
-    }
-    
-    // Replace @p1, @p2, @P1, @P2, etc. with ? markers
-    event.parameterizedSql = replaceParamMarkers(innerSql);
-    
-    // If we only have 1 arg (no params), we're done — just execute the inner SQL directly
-    if (args.size() <= 1) {
-        return;
-    }
-    
-    // Second arg is param definitions (e.g., N'@p1 INT, @p2 NVARCHAR(50)') — skip it
-    // Remaining args are the actual parameter values
-    if (args.size() > 2) {
-        for (size_t i = 2; i < args.size(); ++i) {
-            std::string val = args[i];
-            // Trim whitespace
-            size_t start = val.find_first_not_of(" \t\r\n");
-            size_t end = val.find_last_not_of(" \t\r\n");
-            if (start != std::string::npos) {
-                val = val.substr(start, end - start + 1);
-            }
-            
-            ReplayParamType ptype = inferParamType(val);
-            bool isNull = (ptype == ReplayParamType::Null);
-            std::string pval = stripQuotes(val, ptype == ReplayParamType::WVarChar);
-            event.parameters.emplace_back(ptype, pval, isNull);
-        }
-    }
 }
 
 void XelReplayParser::parseProcParams(ReplayEvent& event) {

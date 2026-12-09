@@ -144,6 +144,10 @@ mode resolves prepared SQL before flattening; captured server handles are not
 reused on new connections. Replay outcomes include fetch/later-result errors,
 not just the initial execute result.
 
+Direct `sp_executesql` RPCs retain SQL and declarations, including arbitrary
+parameter names, repeated references, and named argument assignments. Invalid
+captured temporal text is not silently truncated to manufacture success.
+
 `-maxruntime` starts before connections and ramp-up. It cancels active
 statement work rather than waiting for the current iteration as workload
 JSON `duration_seconds` does. It does not replace `-t` (per-query timeout).

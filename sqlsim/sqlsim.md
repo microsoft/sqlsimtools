@@ -2102,7 +2102,8 @@ Reset boundaries clear prepared state; they do not issue a server-side connectio
 reset or restore every original session setting.
 
 Captured SQL and parameter declarations are retained in a parameterized
-`sys.sp_executesql` wrapper. This preserves repeated/reordered parameter names,
+`sys.sp_executesql` wrapper, including direct `sp_executesql` RPCs with arbitrary
+parameter names and named argument assignments. This preserves repeated/reordered parameter names,
 quoted SQL, and declared conversions without replacing variable names inside
 strings or comments. Input values are bound separately, preserving decimal
 literal precision. This normalization adds client/server work and is not an
@@ -2115,6 +2116,12 @@ counts, nonliteral input expressions, and prepared output parameters fail
 preparation with an explicit diagnostic rather than falling back to stale-handle
 SQL. Capture the complete prepared lifecycle. The parser recognizes captured
 constant assignments; it is not a general T-SQL interpreter.
+
+Replay does not repair invalid parameter text in a capture. In particular,
+datetime conversion failures can originate in the XEvent statement rendering
+even when the captured typed RPC succeeded. Replay does not silently truncate
+fractional seconds to make these events succeed; retain the original capture
+and investigate the original typed values.
 
 Replay outcomes are finalized after all result sets are consumed. A fetch or
 later-result error records one failed event and one failed query-statistics

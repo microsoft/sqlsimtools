@@ -238,13 +238,11 @@ private:
     ReplayEventType classifyRpcEvent(const std::string& objectName);
     
     // Parameter parsing
-    void parseExecuteSqlParams(ReplayEvent& event);
     void parseProcParams(ReplayEvent& event);
     ReplayParamType inferParamType(const std::string& value);
     std::string stripQuotes(const std::string& value, bool isNvarchar);
     
     // SQL parameterization
-    std::string replaceParamMarkers(const std::string& sql);
     std::vector<std::string> splitParamValues(const std::string& paramList);
     std::vector<std::string> splitTopLevelArgs(const std::string& text, size_t startPos);
     

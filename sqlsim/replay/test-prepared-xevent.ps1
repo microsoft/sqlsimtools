@@ -105,6 +105,10 @@ WITH(MAX_MEMORY=2048 KB,MAX_DISPATCH_LATENCY=1 SECONDS);
         Invoke-PreparedRpc $connection sp_execute @($handle)
         Invoke-PreparedRpc $connection sp_unprepare @($handle)
 
+        Invoke-PreparedRpc $connection sp_executesql @(
+            "IF @_msparam_0<>42 OR @label<>N'O''Brien' THROW 51000,'Captured named values changed',1; SELECT @_msparam_0,@_msparam_0,N'@p1 ?',@label",
+            "@_msparam_0 int, @label nvarchar(50)", 42, "O'Brien")
+
         $handle = Invoke-PreparedRpc $connection sp_prepexec @($null, "@value int",
             "IF @value<>42 THROW 51000,'Captured integer changed',1; SELECT @value,@value", 42) -OutputHandle
         Invoke-PreparedRpc $connection sp_execute @($handle, 42)
@@ -125,15 +129,15 @@ JOIN sys.dm_xe_sessions AS session ON target.event_session_address=session.addre
 WHERE session.name=N'$identity' AND target.target_name=N'ring_buffer'
 "@ -Scalar
         $capture = [xml]$snapshot
-        if (@($capture.RingBufferTarget.event).Count -ge 20) { break }
+        if (@($capture.RingBufferTarget.event).Count -ge 22) { break }
         Start-Sleep -Milliseconds 200
     }
     $events = @($capture.RingBufferTarget.event)
     [IO.File]::WriteAllText((Join-Path $outputPath "capture-target.xml"), $snapshot)
     $replayFile = Join-Path $outputPath "captured-replay.xml"
     [IO.File]::WriteAllText($replayFile, "<replay>`n" + (($events | ForEach-Object OuterXml) -join "`n") + "`n</replay>")
-    if ($capture.RingBufferTarget.truncated -eq "1" -or [int]$capture.RingBufferTarget.droppedCount -ne 0 -or $events.Count -ne 20) {
-        throw "Expected exactly 20 real RPC events without dropped/truncated capture data; found $($events.Count)"
+    if ($capture.RingBufferTarget.truncated -eq "1" -or [int]$capture.RingBufferTarget.droppedCount -ne 0 -or $events.Count -ne 22) {
+        throw "Expected exactly 22 real RPC events without dropped/truncated capture data; found $($events.Count)"
     }
     $counts = @{}
     $inlinePrepexec = $false
@@ -146,7 +150,7 @@ WHERE session.name=N'$identity' AND target.target_name=N'ring_buffer'
             $inlinePrepexec = $true
         }
     }
-    foreach ($procedure in @("sp_prepexec", "sp_prepare", "sp_execute", "sp_unprepare")) {
+    foreach ($procedure in @("sp_prepexec", "sp_prepare", "sp_execute", "sp_unprepare", "sp_executesql")) {
         if (-not $counts[$procedure]) { throw "Actual capture did not contain $procedure" }
     }
     if (-not $inlinePrepexec) { throw "Actual capture did not reproduce the reported inline sp_prepexec wrapper" }
@@ -158,7 +162,7 @@ WHERE session.name=N'$identity' AND target.target_name=N'ring_buffer'
         $output = if ($Username) { $Password | & $exe @arguments } else { & $exe @arguments }
         $exitCode = $LASTEXITCODE
         $result = ($output -join "`n") | ConvertFrom-Json
-        $expected = if ($mode -eq "fast") { 40 } else { 48 }
+        $expected = if ($mode -eq "fast") { 44 } else { 56 }
         if ($exitCode -ne 0 -or -not $result.success -or $result.metrics.errors.total -ne 0 -or
             $result.replay_summary.result.events -ne $expected -or $result.replay_summary.result.ok -ne $expected -or
             $result.replay_summary.result.error -ne 0 -or $result.replay_summary.result.abort -ne 0 -or

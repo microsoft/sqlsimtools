@@ -248,7 +248,12 @@ int main(int argc, char* argv[]) {
             rpc(88, "sp_prepexec", "DECLARE @p1 int=3; EXEC sys.sp_prepexec @p1 OUTPUT,NULL,N'SELECT 88'; SELECT @p1") +
             rpc(87, "sp_execute", "exec sp_execute 3,42") +
             rpc(88, "sp_execute", "exec sp_execute 3") +
-            rpc(87, "sp_unprepare", "exec sp_unprepare 3");
+            rpc(87, "sp_unprepare", "exec sp_unprepare 3") +
+            rpc(87, "sp_executesql", "EXEC [sys].[sp_executesql]\n"
+                "N'SELECT @_msparam_0, @_msparam_0, N''@p1 ?'', @text, @amount /* @p2 */',"
+                "N'@_msparam_0 int, @text nvarchar(50), @amount decimal(30,8)',"
+                "@amount=1234567890123456789012.12345678,@text=N'O''Brien, @p1 ?',@_msparam_0=42;") +
+            rpc(88, "sp_executesql", "EXEC sp_executesql N'SELECT 1'");
         for (int i = 0; i < 20; ++i)
             preparedXml += "<event name='sql_batch_completed'><data name='batch_text'><value>SELECT 1 /*" +
                 std::string(4000, 'x') + "*/</value></data></event>";
@@ -270,11 +275,23 @@ int main(int argc, char* argv[]) {
                     (*first).parameters[0].value == "42", "Prepared execution lost its handle or parameters");
             require((*first).parameterizedSql.find("SELECT @value") != std::string::npos,
                     "Prepared execution did not resolve its SQL");
+            ++first; ++first;
+            require((*first).eventType == ReplayEventType::RpcExecuteSql &&
+                    (*first).parameterizedSql.find("SELECT @_msparam_0, @_msparam_0, N''@p1 ?''") != std::string::npos &&
+                    (*first).parameters.size() == 3 && (*first).parameters[0].value == "42" &&
+                    (*first).parameters[1].value == "O'Brien, @p1 ?" &&
+                    (*first).parameters[2].value == "1234567890123456789012.12345678" &&
+                    (*first).parameters[2].type == ReplayParamType::WVarChar,
+                    "sp_executesql changed SQL tokens, named argument order, or decimal precision");
             auto second = prepared.getReplayData().sessions[1].events.begin(); ++second;
             require((*second).parameterizedSql.find("SELECT 88") != std::string::npos,
                     "Prepared handles leaked between sessions");
+            ++second;
+            require((*second).parameters.empty() &&
+                    (*second).parameterizedSql == "EXEC sys.sp_executesql N'SELECT 1'",
+                    "Parameterless sp_executesql did not retain its captured SQL");
             prepared.buildStressSequence();
-            require(prepared.getReplayData().allEvents.size() == 24, "Stress lifecycle filtering changed");
+            require(prepared.getReplayData().allEvents.size() == 26, "Stress lifecycle filtering changed");
             for (const auto& event : prepared.getReplayData().allEvents) {
                 if (event.eventType == ReplayEventType::SqlBatchCompleted) continue;
                 require(event.eventType == ReplayEventType::RpcExecuteSql &&

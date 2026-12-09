@@ -126,8 +126,11 @@ archive inspection, and the real-Mac feedback gate remain tracked in the
   before handle resolution: XEvent file buffers can place executions after
   their later unprepare, or before their earlier preparation. Equal timestamps
   retain XML input order; large captures use bounded external sorting.
-  The reporter's full HammerDB
-  trace remains a separate validation gate.
+  Direct `sp_executesql` RPCs share the same declaration-preserving normalization,
+  fixing arbitrary parameter names, repeated references, and named assignments.
+  Database-backed reporter captures also expose invalid temporal text in the
+  original XEL statement rendering. Replay does not truncate those values;
+  faithful full-workload replay remains an open validation gate.
 - **Native file paths -- [#34](https://github.com/microsoft/sqlsimtools/issues/34):**
   remove arbitrary application input/replay path-length caps and report the
   operating system's file-open reason. Windows long paths still depend on OS,

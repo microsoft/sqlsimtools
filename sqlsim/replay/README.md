@@ -249,6 +249,11 @@ parameters produce explicit preparation errors. Captured SQL/declarations use
 a bound `sys.sp_executesql` wrapper; preparation costs are not identical to the
 original client. A reset boundary clears prepared state, not all server session
 settings. Outcomes are recorded after result consumption, including late errors.
+Direct `sp_executesql` RPCs use the same declaration-preserving normalization,
+including arbitrary names and reordered named arguments. Invalid captured
+timestamp text is not silently repaired or truncated.
+The fidelity comparison unwraps the generated declaration-preserving SQL
+wrapper before comparing underlying query shapes.
 See the [replay limits and execution methods](../sqlsim.md#supported-event-types).
 
 ## Comparing Two Replay Runs

@@ -1,6 +1,6 @@
 # Session handoff: 1.1.0 and sqlsim Studio
 
-Updated: 2026-12-07 UTC. Continue on branch `1.1.0` in
+Updated: 2026-12-09 UTC (December 8 evening US Central). Continue on branch `1.1.0` in
 `microsoft/sqlsimtools`; its upstream is `origin/1.1.0`.
 This is a portable conversation handoff, not a full chat transcript.
 Private session files, credentials, connection history, browser bootstrap
@@ -17,6 +17,106 @@ git pull --ff-only origin 1.1.0
 Ask the next agent to read this file and the repository instructions before
 continuing. The user has not requested a release, tag, pull request, or merge.
 Do not commit to `main`.
+
+## Current priority: replay issue #53 (2026-12-09 UTC)
+
+This section supersedes older pending-status statements below for this issue.
+The user requested committing/pushing the current work and preserving the
+conversation so work can continue on another computer.
+
+### Implemented and validated
+
+- [Issue #53](https://github.com/microsoft/sqlsimtools/issues/53) concerns
+  captured prepared RPC replay. `84c15d0` implemented prepared-handle lifecycle
+  normalization; `63cda61` restores XEvent timestamp order before resolving
+  handles. File-buffer order can differ from execution order within a session.
+- The change saved with this handoff also routes direct `sp_executesql` RPCs
+  through the shared declaration-preserving normalization in
+  [`sqlsim/src/xel_replay.cpp`](sqlsim/src/xel_replay.cpp). It fixes arbitrary
+  parameter names, repeated references, and reordered named assignments without
+  rewriting names inside quoted SQL/comments or rounding decimal literals.
+  Four isolated failures from the supplied capture now pass 4/4.
+- Windows x64 and ARM64 builds passed. This is cross-compilation, not a new
+  native ARM64 execution claim. Native Ubuntu build/parser checks passed.
+  The complete Windows suite passed **259/259**, including a nonempty
+  original/replay XEvent comparison: 14 events each, 8/8 query shapes matched.
+- [`sqlsim/replay/test-prepared-xevent.ps1`](sqlsim/replay/test-prepared-xevent.ps1)
+  now captures 22 actual RPC events, including direct `sp_executesql` with
+  arbitrary names. Its exact-outcome checks passed **44/44 fast** and
+  **56/56 stress**, with zero errors and verified owned-session cleanup.
+  Synthetic parser regressions cover RAM and forced-spill storage.
+
+### Full reporter workload is NOT green
+
+The supplied backup was verified and restored to a new, isolated HammerDB
+database using backup set 11. Both complete traces were then executed with the
+corrected local build on SQL Server 2025, version 17.0.5065.9:
+
+| Capture | Attempted | Successful | Failed |
+|---|---:|---:|---:|
+| Small | 16,303 | 10,555 | 5,748 |
+| Large | 321,327 | 211,164 | 110,163 |
+
+- Prepared-handle resolution succeeds for both complete inputs, including
+  preparation at a 16 MiB parser budget. Small input has 16,502 total events,
+  of which 199 are skipped; large input has 321,327 total/replayable events.
+- Remaining failures include malformed temporal literals already present in
+  the original XEvent statement rendering, not introduced by XML export.
+  The small capture has 5,722 such failing events; the large diagnosis
+  accounts for 110,133 temporal events plus 30 other failures.
+- The restricted test login deliberately could not run server monitoring or
+  capture-control SQL. Do not grant broad privileges merely to make replay
+  green. The large trace also contains a syntax failure already present in
+  its original results. Keep these distinctions separate from replay defects.
+- Both supplied XML exports have empty `data_stream` fields for every RPC.
+  The original small XEL was independently checked with the same result.
+  Do not guess the original typed values or truncate fractional seconds to
+  manufacture successful execution. The precise upstream source of the
+  malformed rendering is not established.
+
+### Waiting on a small raw-RPC capture
+
+- The authoritative, updated instructions are in
+  [this issue comment](https://github.com/microsoft/sqlsimtools/issues/53#issuecomment-7538092954).
+  They retain login/logout, RPC, and SQL-batch events; enable
+  `collect_data_stream=(1)` on `rpc_completed`; preserve sequence/causality;
+  and check dropped counters before stopping and nonempty raw data afterward.
+- All four events use the application name observed in the supplied capture,
+  with a live-name preflight. There is no database predicate that would omit
+  setup before switching to HammerDB. Fresh connections, a fresh file prefix,
+  and a short one-user workload are requested. Raw XEL must be shared privately.
+  No new database backup is needed.
+- The revised event-file capture and verification queries were exercised
+  locally: one synthetic RPC, one saved RPC with nonempty raw data, zero
+  dropped events/buffers, and owned-session/file cleanup. Do not assume raw
+  data text starts with `0x`; test for nonempty content.
+- If an earlier diagnostic capture already exists, inspect it before asking
+  for another run solely because the instructions were refined.
+- Next: obtain the diagnostic privately, inspect the original typed temporal
+  bytes, and choose a faithful repair with a real temporal RPC regression.
+  Native replay does not yet decode this raw stream. Do not close #53 or
+  describe complete HammerDB replay as fixed.
+
+### Published build, private evidence, and local cleanup
+
+- The earlier downloadable test executable is
+  [CI artifact 16230952689](https://github.com/microsoft/sqlsimtools/actions/runs/48190541285/artifacts/16230952689),
+  built from `63cda61`. It contains the ordering fix, **not** the newer named
+  `sp_executesql` fix saved with this handoff. GitHub sign-in is required;
+  the artifact expires December 22, 2026. A push alone does not publish an
+  updated executable or an official release.
+- The restored HammerDB remains ONLINE on the original computer. Temporary
+  SQL user/login, encrypted replay credential, and owned backup/XEL staging
+  copies were removed. All owned diagnostic XEvent sessions were removed.
+  Original input files were not changed.
+- Original backups, traces, detailed replay JSON, and the private conversation
+  export are **not in Git** and will not appear after pulling on another
+  computer. Transfer only needed private inputs through an approved private
+  channel. Never commit or publicly attach them.
+- Read this handoff after pulling `1.1.0`; rebuild through the tool's own
+  scripts if a new executable is needed. No tag, release, merge, or PR was
+  requested. Final version stamping, stamped RC validation, and human Mac
+  acceptance remain separate release gates.
 
 ## Ubuntu runner and scale follow-up (2026-12-04)
 

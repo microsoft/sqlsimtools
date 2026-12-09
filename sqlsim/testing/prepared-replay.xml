@@ -27,8 +27,13 @@ select @p1]]></value></data>
     <data name="statement"><value>exec sp_unprepare 3</value></data>
     <action name="session_id"><value>87</value></action>
   </event>
-  <event name="sql_batch_completed">
-    <data name="batch_text"><value>SELECT 1</value></data>
+  <event name="rpc_completed">
+    <data name="object_name"><value>sp_executesql</value></data>
+    <data name="statement"><value><![CDATA[EXEC sys.sp_executesql
+N'IF @_msparam_0<>42 OR @text<>N''O''''Brien, @p1 ?'' OR @amount<>1234567890123456789012.12345678 THROW 51000, ''sp_executesql values changed'', 1;
+SELECT @_msparam_0,@_msparam_0,N''@p1 ?'',@text /* @p2 */',
+N'@_msparam_0 int, @text nvarchar(50), @amount decimal(30,8)',
+@amount=1234567890123456789012.12345678,@text=N'O''Brien, @p1 ?',@_msparam_0=42;]]></value></data>
     <action name="session_id"><value>87</value></action>
   </event>
   <event name="rpc_completed">
