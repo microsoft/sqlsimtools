@@ -7,6 +7,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <charconv>
+#include <iomanip>
 
 namespace {
 struct SqlToken {
@@ -123,6 +124,98 @@ struct PreparedReplaySession {
     size_t bytes = 0;
 };
 
+// XEvent data_stream is a trace RPC record envelope, not a TDS network packet.
+// Only datetime2 payloads are interpreted; other values retain the existing
+// declaration-preserving text path.
+std::vector<std::string> rawReplayTemporalValues(const std::string& hex,
+                                                const std::string& procedure, size_t arguments) {
+    if (hex.empty()) return {};
+    const auto invalid = []() { throw std::runtime_error("Invalid or unsupported replay RPC data_stream"); };
+    const size_t prefix = hex.compare(0, 2, "0x") == 0 || hex.compare(0, 2, "0X") == 0 ? 2 : 0;
+    if ((hex.size() - prefix) % 2 != 0) invalid();
+    const auto digit = [&](char value) -> unsigned {
+        if (value >= '0' && value <= '9') return value - '0';
+        if (value >= 'a' && value <= 'f') return value - 'a' + 10;
+        if (value >= 'A' && value <= 'F') return value - 'A' + 10;
+        invalid(); return 0;
+    };
+    std::vector<unsigned char> data;
+    data.reserve((hex.size() - prefix) / 2);
+    for (size_t i = prefix; i < hex.size(); i += 2)
+        data.push_back(static_cast<unsigned char>((digit(hex[i]) << 4) | digit(hex[i + 1])));
+    const auto number = [&](size_t offset, size_t bytes) -> uint32_t {
+        if (offset > data.size() || bytes > data.size() - offset) invalid();
+        uint32_t value = 0;
+        for (size_t i = 0; i < bytes; ++i) value |= static_cast<uint32_t>(data[offset + i]) << (8 * i);
+        return value;
+    };
+    const auto text = [&](size_t offset, size_t bytes) {
+        if (bytes % 2 || offset > data.size() || bytes > data.size() - offset) invalid();
+        std::string result;
+        for (size_t i = 0; i < bytes; i += 2) {
+            const auto c = number(offset + i, 2);
+            if (c < 32 || c > 126) invalid();
+            result += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        }
+        return result;
+    };
+    if (number(0, 4) != 0 || number(4, 4) != arguments + 1) invalid();
+    const size_t nameBytes = number(8, 2);
+    const auto name = text(10, nameBytes);
+    const auto dot = name.find_last_of('.');
+    if (name.substr(dot == std::string::npos ? 0 : dot + 1) != procedure) invalid();
+    size_t offset = 10 + nameBytes;
+    std::vector<std::string> values(arguments);
+    for (size_t i = 0; i <= arguments; ++i) {
+        const size_t size = number(offset, 4);
+        if (offset > data.size() || size > data.size() - offset || size < 10) invalid();
+        const auto flags = number(offset + 4, 2);
+        const size_t labelBytes = number(offset + 6, 2);
+        const auto type = number(offset + 8, 2);
+        if (labelBytes > size - 10) invalid();
+        const auto label = text(offset + 10, labelBytes);
+        const size_t payload = offset + 10 + labelBytes;
+        const size_t payloadBytes = size - 10 - labelBytes;
+        if (i == arguments) {
+            if (type != 0x438 || flags != 3 || label != "int" || payloadBytes != 4) invalid();
+        } else if (type & 0x400) {
+            invalid();
+        } else if ((type & 0xff) == 0x2a) {
+            if (flags != 0x87 || (type != 0x2a && type != 0x402a) ||
+                label.size() != 12 || label.compare(0, 10, "datetime2(") != 0 ||
+                label[10] < '0' || label[10] > '7' || label[11] != ')') invalid();
+            if (type == 0x402a) {
+                if (payloadBytes != 0) invalid();
+                values[i] = "NULL";
+            } else {
+                if (payloadBytes != 16) invalid();
+                const auto year = number(payload, 2), month = number(payload + 2, 2);
+                const auto day = number(payload + 4, 2), hour = number(payload + 6, 2);
+                const auto minute = number(payload + 8, 2), second = number(payload + 10, 2);
+                const auto fraction = number(payload + 12, 4);
+                const bool leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+                const unsigned days[] = {31, leap ? 29U : 28U, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+                const unsigned scale = label[10] - '0';
+                uint32_t unit = 1;
+                for (unsigned place = scale; place < 9; ++place) unit *= 10;
+                if (year < 1 || year > 9999 || month < 1 || month > 12 || day < 1 ||
+                    day > days[month - 1] || hour > 23 || minute > 59 || second > 59 ||
+                    fraction >= 1000000000 || fraction % unit != 0) invalid();
+                std::ostringstream value;
+                value << '\'' << std::setfill('0') << std::setw(4) << year << '-'
+                    << std::setw(2) << month << '-' << std::setw(2) << day << 'T'
+                    << std::setw(2) << hour << ':' << std::setw(2) << minute << ':' << std::setw(2) << second;
+                if (scale) value << '.' << std::setw(static_cast<int>(scale)) << fraction / unit;
+                value << '\'';
+                values[i] = value.str();
+            }
+        }
+        offset += size;
+    }
+    if (offset != data.size()) invalid();
+    return values;
+}
+
 // Only executable tokens participate: strings, comments and quoted identifiers
 // must not manufacture handle assignments or split an RPC at a trailing SELECT.
 std::vector<std::string> normalizeReplayRpc(ReplayEvent& event, PreparedReplaySession& state,
@@ -200,6 +293,8 @@ std::vector<std::string> normalizeReplayRpc(ReplayEvent& event, PreparedReplaySe
     const auto last = trimReplaySql(event.statementText.substr(start, end - start));
     if (!last.empty()) args.push_back(last);
     if (args.empty()) throw std::runtime_error(executeSql ? "Missing sp_executesql SQL" : "Missing prepared RPC handle");
+    const auto temporalValues = rawReplayTemporalValues(event.rpcDataStream, tokens[procedure].text, args.size());
+    std::string{}.swap(event.rpcDataStream);
     if (!executeSql) {
         const auto handleTokens = replayTokens(replayArgumentValue(args[0]));
         if (handleTokens.empty() || handleTokens.size() > 2 ||
@@ -303,6 +398,11 @@ std::vector<std::string> normalizeReplayRpc(ReplayEvent& event, PreparedReplaySe
         if (!string && !binary && !(parsed.size() == 1 && parsed[0].text == "null") &&
             !replayNumberLiteral(values[position]))
             throw std::runtime_error("Prepared RPC values must be captured literals, not variables or expressions");
+        if (!temporalValues.empty() && !temporalValues[i].empty()) {
+            if (!string && !(parsed.size() == 1 && parsed[0].text == "null"))
+                throw std::runtime_error("Raw replay datetime2 parameter does not match captured argument");
+            values[position] = temporalValues[i];
+        }
     }
     return values;
 }
@@ -802,6 +902,7 @@ ReplayEvent XelReplayParser::processEventElement(const XmlElement& element) {
         if (child.tag == "data") {
             if (nameAttr == "object_name") dataObjectName = valueText;
             else if (nameAttr == "statement") dataStatement = valueText;
+            else if (nameAttr == "data_stream") event.rpcDataStream = valueText;
             else if (nameAttr == "batch_text") dataBatchText = valueText;
             else if (nameAttr == "result") {
                 // Result field: 0=OK, 1=Error, 2=Abort
@@ -867,6 +968,10 @@ ReplayEvent XelReplayParser::processEventElement(const XmlElement& element) {
     else {
         event.eventType = ReplayEventType::Skipped;
     }
+    if (event.eventType != ReplayEventType::RpcExecuteSql && event.eventType != ReplayEventType::RpcPrepExec &&
+        event.eventType != ReplayEventType::RpcPrepare && event.eventType != ReplayEventType::RpcExecute &&
+        event.eventType != ReplayEventType::RpcUnprepare)
+        std::string{}.swap(event.rpcDataStream);
     
     return event;
 }

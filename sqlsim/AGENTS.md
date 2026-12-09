@@ -147,6 +147,10 @@ not just the initial execute result.
 Direct `sp_executesql` RPCs retain SQL and declarations, including arbitrary
 parameter names, repeated references, and named argument assignments. Invalid
 captured temporal text is not silently truncated to manufacture success.
+For prepared RPCs with `rpc_completed.collect_data_stream=(1)`, supported raw
+trace records recover exact `datetime2(0..7)` values, scale and NULLs instead
+of trusting displayed fractions. Invalid/unsupported raw envelopes fail
+preparation; other types and text-only captures retain their existing path.
 
 `-maxruntime` starts before connections and ramp-up. It cancels active
 statement work rather than waiting for the current iteration as workload

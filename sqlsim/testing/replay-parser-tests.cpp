@@ -85,6 +85,110 @@ struct Fixture {
         require(static_cast<bool>(output), "Cannot write generated fixture");
     }
 };
+void checkRawTemporalReplay() {
+    const auto little = [](uint32_t value, size_t bytes) {
+        std::string result;
+        for (size_t i = 0; i < bytes; ++i) result += static_cast<char>((value >> (8 * i)) & 255);
+        return result;
+    };
+    const auto wide = [](const std::string& value) {
+        std::string result;
+        for (char c : value) { result += c; result += '\0'; }
+        return result;
+    };
+    const auto record = [&](uint32_t type, const std::string& label, const std::string& payload) {
+        return little(static_cast<uint32_t>(10 + 2 * label.size() + payload.size()), 4) +
+            little((type & 255) == 0x2a ? 0x87 : 3, 2) +
+            little(static_cast<uint32_t>(2 * label.size()), 2) + little(type, 2) + wide(label) + payload;
+    };
+    const auto timestamp = [&](unsigned month, uint32_t fraction) {
+        return little(2026, 2) + little(month, 2) + little(3, 2) +
+            little(4, 2) + little(5, 2) + little(6, 2) + little(fraction, 4);
+    };
+    const auto stream = [&](const std::string& procedure, const std::string& label,
+                            const std::string& payload, bool nullValue = false, bool named = false) {
+        std::string bytes = little(0, 4) + little(named ? 5 : 4, 4) +
+            little(static_cast<uint32_t>(2 * procedure.size()), 2) + wide(procedure);
+        bytes += record(0x20e7, "nvarchar(max)", little(0, 4));
+        bytes += record(0x20e7, "nvarchar(max)", little(0, 4));
+        if (named) bytes += record(0x38, "int", little(42, 4));
+        bytes += record(nullValue ? 0x402a : 0x2a, label, payload);
+        bytes += record(0x438, "int", little(0, 4));
+        std::string hex = "0x";
+        constexpr char digits[] = "0123456789abcdef";
+        for (unsigned char c : bytes) { hex += digits[c >> 4]; hex += digits[c & 15]; }
+        return hex;
+    };
+    const auto event = [](const std::string& raw, const std::string& value = "'2026-02-03 04:05:06.1991286848'") {
+        return "<event name='rpc_completed'><data name='object_name'><value>sp_executesql</value></data>"
+            "<data name='statement'><value><![CDATA[exec sp_executesql N'SELECT @v,@v',N'@v datetime2(7)',@v=" +
+            value + "]]></value></data><data name='data_stream'><value>" + raw +
+            "</value></data><action name='session_id'><value>1</value></action></event>";
+    };
+    Fixture fixture;
+    for (bool spill : {false, true}) {
+        const auto whole = stream("sys.sp_executesql", "datetime2(0)", timestamp(2, 0));
+        const auto fractional = stream("sp_executesql", "datetime2(7)", timestamp(2, 123456700));
+        const auto millis = stream("sp_executesql", "datetime2(3)", timestamp(2, 123000000));
+        const auto nullValue = stream("sp_executesql", "datetime2(7)", "", true);
+        std::string xml = "<replay>" + event(whole) + event(fractional, "'2026-02-03 04:05:06.0000000'") +
+            event(millis) + event(nullValue, "NULL");
+        if (spill) {
+            for (int i = 0; i < 30; ++i)
+                xml += "<event name='sql_batch_completed'><data name='batch_text'><value>SELECT 1 /*" +
+                    std::string(4000, 'x') + "*/</value></data></event>";
+        }
+        fixture.write(xml + "</replay>");
+        XelReplayParser parser;
+        std::string error;
+        require(parser.parseFile(fixture.path.string(), error, spill ? 65536 : 1024 * 1024), error);
+        require(parser.getReplayData().allEvents.diskBacked() == spill, "Raw temporal storage path not exercised");
+        auto it = parser.getReplayData().sessions[0].events.begin();
+        for (const auto& expected : {"2026-02-03T04:05:06", "2026-02-03T04:05:06.1234567",
+                                     "2026-02-03T04:05:06.123", "NULL"}) {
+            const auto& captured = *it;
+            require(captured.parameters.size() == 1 && captured.parameters[0].value == expected &&
+                captured.parameters[0].isNull == (std::string(expected) == "NULL") && captured.rpcDataStream.empty(),
+                "Raw datetime2 value, scale, NULL or stream cleanup changed");
+            ++it;
+        }
+        parser.buildStressSequence();
+        require((*parser.getReplayData().allEvents.begin()).parameters[0].value == "2026-02-03T04:05:06",
+                "Stress preparation lost recovered datetime2");
+    }
+    const auto valid = stream("sp_executesql", "datetime2(7)", timestamp(2, 123456700));
+    auto invalidHex = valid; invalidHex.back() = 'z';
+    auto badCount = valid; badCount.replace(10, 8, "05000000");
+    for (const auto& raw : {invalidHex, badCount, valid.substr(0, valid.size() - 2), valid + "00",
+            stream("sp_execute", "datetime2(7)", timestamp(2, 0)),
+            stream("sp_executesql", "datetime2(7)", timestamp(13, 0)),
+            stream("sp_executesql", "datetime2(3)", timestamp(2, 123456700)),
+            stream("sp_executesql", "datetime2(8)", timestamp(2, 0)),
+            stream("sp_executesql", "datetime2(7)", timestamp(2, 0), true)}) {
+        fixture.write("<replay>" + event(raw) + "</replay>");
+        XelReplayParser parser;
+        std::string error;
+        require(!parser.parseFile(fixture.path.string(), error) && error.find("data_stream") != std::string::npos &&
+            parser.getReplayData().totalEvents == 0, "Invalid raw temporal data was accepted or silently ignored");
+    }
+    fixture.write("<replay>" + event("", "'2026-02-03 04:05:06.1234567'") + "</replay>");
+    XelReplayParser textOnly;
+    std::string error;
+    require(textOnly.parseFile(fixture.path.string(), error), error);
+    require((*textOnly.getReplayData().sessions[0].events.begin()).parameters[0].value == "2026-02-03 04:05:06.1234567",
+            "Text-only replay compatibility changed");
+    auto namedEvent = event(stream("sp_executesql", "datetime2(7)", timestamp(2, 123456700), false, true));
+    const auto declaration = namedEvent.find("@v datetime2(7)',@v=");
+    namedEvent.replace(declaration, std::string("@v datetime2(7)',@v=").size(),
+        "@v datetime2(7), @id int',@id=42,@v=");
+    fixture.write("<replay>" + namedEvent + "</replay>");
+    XelReplayParser named;
+    require(named.parseFile(fixture.path.string(), error), error);
+    const auto parameters = (*named.getReplayData().sessions[0].events.begin()).parameters;
+    require(parameters.size() == 2 && parameters[0].value == "2026-02-03T04:05:06.1234567" &&
+        parameters[1].value == "42", "Raw temporal recovery changed reordered named-argument mapping");
+    std::cout << "Raw datetime2 recovery, exact fractions, NULL, validation and spill checks passed\n";
+}
 void checkSessions(const ReplayData& data, size_t count) {
     require(data.totalEvents == count && data.replayableEvents == count && data.skippedEvents == 0,
             "Incorrect capture counts");
@@ -235,6 +339,7 @@ int main(int argc, char* argv[]) {
             runLarge(140000, 16384); return 0;
         }
         checkBufferedAppends();
+        checkRawTemporalReplay();
         Fixture fixture;
         const auto rpc = [](int session, const std::string& procedure, const std::string& statement,
                             const std::string& timestamp = "") {

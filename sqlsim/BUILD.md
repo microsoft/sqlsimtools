@@ -396,15 +396,26 @@ RPC handles, session isolation, handle reuse/reset, exact parameter values,
 missing/unsupported lifecycle diagnostics, and RAM/forced-spill preservation.
 Out-of-order timestamp regressions cover preparation, execution, unprepare,
 handle reuse, and stable timestamp ties before fast/stress preparation.
+Raw-RPC regressions cover exact `datetime2` fractions and NULLs, malformed
+payload rejection, reordered named inputs, text-only compatibility, and
+RAM/forced-spill parity. The live RPC test also verifies recovery from a
+deliberately malformed display fraction without changing its raw value.
 To validate a private capture without connecting to SQL Server or executing
 its SQL, use `.\build\x64\Release\replay-parser-tests.exe --file C:\temp\trace.xml`.
 An optional final argument sets the memory budget in MiB (for example, `16`
 to exercise disk spill). This test-only command validates both fast preparation
 and stress flattening and prints event counts, not captured SQL.
-The PowerShell and Bash full suites add six deterministic live checks using
-`testing/prepared-replay.xml` and `testing/replay-late-error.xml`: repeated
-fast/stress prepared execution, named `sp_executesql` inputs, and late-result failure accounting, with and
-without stop-on-error. They verify final JSON and query-statistics counts.
+The PowerShell and Bash full suites include ten deterministic live replay
+checks using `testing/prepared-replay.xml`, `testing/replay-late-error.xml`,
+`testing/raw-temporal-replay.xml`, and `testing/temporal-text-error.xml`.
+They verify repeated fast/stress prepared execution, named `sp_executesql`
+inputs, and late-result failure accounting with and without stop-on-error.
+The wholly synthetic raw-temporal fixture checks exact whole seconds,
+seven-digit fractions, NULL transitions, named input order and prepared reuse;
+its displayed values deliberately differ from the raw values. Valid text-only
+timestamps remain supported, but ten-digit text without raw evidence must fail.
+Both suites verify final JSON and query-statistics counts. No private reporter
+capture, SQL, backup or credential is needed.
 
 For a real-driver capture regression (SQL Server, Windows or SQL authentication,
 and server XEvent permissions required), run:

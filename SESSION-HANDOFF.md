@@ -1,6 +1,7 @@
 # Session handoff: 1.1.0 and sqlsim Studio
 
-Updated: 2026-12-09 UTC (December 8 evening US Central). Continue on branch `1.1.0` in
+Updated: 2026-12-09 UTC. The current isolated replay experiment is on
+`fix/issue53-raw-temporal-private`; the release branch remains `1.1.0` in
 `microsoft/sqlsimtools`; its upstream is `origin/1.1.0`.
 This is a portable conversation handoff, not a full chat transcript.
 Private session files, credentials, connection history, browser bootstrap
@@ -18,7 +19,79 @@ Ask the next agent to read this file and the repository instructions before
 continuing. The user has not requested a release, tag, pull request, or merge.
 Do not commit to `main`.
 
-## Current priority: replay issue #53 (2026-12-09 UTC)
+## Private raw-temporal replay experiment (2026-12-09)
+
+### Reporter confirmation and PR preparation
+
+- John confirmed candidate `903ec64` in
+  https://github.com/microsoft/sqlsimtools/issues/53#issuecomment-7564135310.
+  The privately supplied detailed JSON was independently parsed: fast mode,
+  one iteration, two captured sessions, 7,372/7,372 successful events, zero
+  errors/aborts/warnings. Per-query execution/failure totals reconcile, and
+  all ten metadata calls are retained. SQL Server version: 17.0.5045.3.
+  The JSON alone does not establish database-state equivalence.
+- The candidate is now publicly available as a non-Latest experimental
+  prerelease, after successful same-commit release dry run 48367561863:
+  https://github.com/microsoft/sqlsimtools/releases/tag/issue53-raw-temporal-903ec64.
+  Its build-time "private"/not-pushed receipt describes its original preparation
+  state, not current availability. The stable release is unchanged.
+- The current follow-up adds wholly synthetic temporal fixtures to both
+  Windows and Linux full suites (four new checks); no reporter input is added
+  to Git. The user requested a PR into `1.1.0` and will perform the merge.
+  Do not merge or close #53 automatically.
+- Follow-up validation: Windows full suite **261/261** with `-SkipScale`,
+  including all four new checks; the new positive fixture produces four
+  failures with the unchanged rollback binary. Native Ubuntu build and parser
+  regressions (including the new fixture) pass, as do Bash syntax, PowerShell
+  analyzer error checks and suite-inventory parity. Linux live full-suite
+  execution was not performed on this host; no Linux SQL authentication was
+  configured. The engine sources are unchanged from the tested candidate.
+
+This section supersedes the older "waiting on raw capture" status below.
+The user authorized a reversible fix and a private Windows test build, not a
+merge, tag, public release, or public upload of the reporter's files.
+
+- Base/rollback commit: `d59579bec33032a6fd2c8de33673a8d6071d31c8`.
+  The experiment is a separate local branch; `1.1.0` is unchanged. Switch
+  back with `git switch 1.1.0`; there is nothing to revert on that branch.
+- The new raw capture contains 7,376 events and 7,368 RPCs with raw payloads.
+  Independent inspection found 6,701 `datetime2(0)` values with zero raw
+  fractions. Displayed fractions differ for 6,699; 2,841 ten-digit display
+  values explain the reported conversion-error total. Successful truncation
+  is not proof of faithful replay.
+- The isolated fix validates the trace-RPC envelope and recovers exact
+  `datetime2(0..7)` values, including NULL, by RPC argument position before
+  named-argument reordering. SQL/declarations, chronological handle resolution,
+  parameter lifetime and result-consumption accounting are preserved.
+  Other types retain their text path; invalid raw records fail explicitly.
+- Raw data participates in memory accounting and private spool serialization
+  and is released after normalization. Parser checks cover exact seven-digit
+  fractions, NULLs, named argument order, bad framing/scale/ranges, text-only
+  compatibility and forced spill. The complete supplied input parses in RAM
+  and at a 1 MiB disk-backed budget without executing its SQL.
+- Windows x64 validation passed the full suite **257/257** with `-SkipScale`.
+  Actual typed-RPC capture checks passed **64 fast / 88 stress**; a derived
+  malformed-display fixture passed **2 fast / 4 stress**. The unchanged
+  rollback build fails that same fixture with the expected conversion error.
+  The original controlled capture is kept unmodified.
+- This host's VS2026 has only x64 tools; installed VS2022 has x64 and ARM64.
+  A separate, ignored source worktree uses a host-only build-script selection
+  adjustment to select VS2022 for both architectures. The repository build
+  script is not changed. Exact-base rollback binaries were built and saved.
+  ARM64 cross-compilation is not native execution coverage.
+- Local private delivery is staged under `release\private-issue53\`, with
+  the candidate ZIP, source/base provenance, SHA-256 receipts, side-by-side
+  instructions, and an exact-base x64 rollback executable. It is not an
+  official version-stamped release. Consult its receipt for the exact build
+  and test results. No credentials or reporter traces belong in this ZIP.
+- **Still open:** full original HammerDB replay and database-effect comparison
+  on an isolated restored fixture. The prior fixture/backup is on the other
+  computer; no original business workload was executed on this computer.
+  Give the private candidate to the reporter through an approved private
+  channel, retain original raw XEL/XML, and do not close #53 on parser or
+  zero-error counts alone.
+
+## Earlier priority: replay issue #53 (2026-12-09 UTC)
 
 This section supersedes older pending-status statements below for this issue.
 The user requested committing/pushing the current work and preserving the

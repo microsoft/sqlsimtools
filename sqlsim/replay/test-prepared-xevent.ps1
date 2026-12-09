@@ -62,12 +62,20 @@ function Invoke-PreparedRpc {
         $command.CommandTimeout = 10
         $command.CommandText = "{CALL sys.$Procedure(" + ((@("?") * $Values.Count) -join ",") + ")}"
         for ($i = 0; $i -lt $Values.Count; $i++) {
-            $type = if (($OutputHandle -and $i -eq 0) -or $Values[$i] -is [int]) {
+            $temporal = $Values[$i] -is [hashtable]
+            $type = if ($temporal) { [System.Data.Odbc.OdbcType]::DateTime }
+            elseif (($OutputHandle -and $i -eq 0) -or $Values[$i] -is [int]) {
                 [System.Data.Odbc.OdbcType]::Int
             } else { [System.Data.Odbc.OdbcType]::NVarChar }
             $parameter = $command.Parameters.Add("p$i", $type)
             if ($type -eq [System.Data.Odbc.OdbcType]::NVarChar) { $parameter.Size = 4000 }
-            $parameter.Value = if ($null -eq $Values[$i]) { [DBNull]::Value } else { $Values[$i] }
+            if ($temporal) {
+                $parameter.Precision = 27
+                $parameter.Scale = $Values[$i].Scale
+                $parameter.Value = $Values[$i].Timestamp
+            } else {
+                $parameter.Value = if ($null -eq $Values[$i]) { [DBNull]::Value } else { $Values[$i] }
+            }
             if ($OutputHandle -and $i -eq 0) { $parameter.Direction = [System.Data.ParameterDirection]::Output }
         }
         [void]$command.ExecuteNonQuery()
@@ -86,6 +94,7 @@ try {
     Invoke-CaptureSql @"
 CREATE EVENT SESSION [$identity] ON SERVER
 ADD EVENT sqlserver.rpc_completed(
+    SET collect_data_stream=(1)
     ACTION(sqlserver.session_id,sqlserver.database_name)
     WHERE sqlserver.client_app_name=N'$identity')
 ADD TARGET package0.ring_buffer(SET MAX_EVENTS_LIMIT=100,MAX_MEMORY=1024)
@@ -118,6 +127,19 @@ WITH(MAX_MEMORY=2048 KB,MAX_DISPATCH_LATENCY=1 SECONDS);
             "IF @label<>N'O''Brien' OR @number<>42 THROW 51000,'Captured values changed',1; SELECT @number,@label,N'@number'") -OutputHandle
         Invoke-PreparedRpc $connection sp_execute @($handle, "O'Brien", 42)
         Invoke-PreparedRpc $connection sp_unprepare @($handle)
+
+        Invoke-PreparedRpc $connection sp_executesql @(
+            "IF @v IS NULL OR @v<>CONVERT(datetime2(0),'2026-02-03T04:05:06',126) THROW 51000,'Captured whole seconds changed',1; SELECT @v,@v",
+            "@v datetime2(0)", @{Timestamp = [datetime]'2026-02-03T04:05:06'; Scale = 0})
+        # System.Data.Odbc sends DateTime values at millisecond precision even
+        # with scale 7. Assert the actual transmitted value, not discarded ticks.
+        $fractional = @{Timestamp = ([datetime]'2026-02-03T04:05:06').AddMilliseconds(123); Scale = 7}
+        $handle = Invoke-PreparedRpc $connection sp_prepexec @($null, "@v datetime2(7), @isNull int",
+            "IF (@isNull=1 AND @v IS NOT NULL) OR (@isNull=0 AND (@v IS NULL OR @v<>CONVERT(datetime2(7),'2026-02-03T04:05:06.1230000',126))) THROW 51000,'Captured fractional seconds or NULL changed',1; SELECT @v,@v",
+            $fractional, 0) -OutputHandle
+        Invoke-PreparedRpc $connection sp_execute @($handle, $fractional, 0)
+        Invoke-PreparedRpc $connection sp_execute @($handle, @{Timestamp = [DBNull]::Value; Scale = 7}, 1)
+        Invoke-PreparedRpc $connection sp_unprepare @($handle)
     }
     foreach ($connection in $connections) { $connection.Close() }
     $snapshot = ""
@@ -129,21 +151,24 @@ JOIN sys.dm_xe_sessions AS session ON target.event_session_address=session.addre
 WHERE session.name=N'$identity' AND target.target_name=N'ring_buffer'
 "@ -Scalar
         $capture = [xml]$snapshot
-        if (@($capture.RingBufferTarget.event).Count -ge 22) { break }
+        if (@($capture.RingBufferTarget.event).Count -ge 32) { break }
         Start-Sleep -Milliseconds 200
     }
     $events = @($capture.RingBufferTarget.event)
     [IO.File]::WriteAllText((Join-Path $outputPath "capture-target.xml"), $snapshot)
     $replayFile = Join-Path $outputPath "captured-replay.xml"
     [IO.File]::WriteAllText($replayFile, "<replay>`n" + (($events | ForEach-Object OuterXml) -join "`n") + "`n</replay>")
-    if ($capture.RingBufferTarget.truncated -eq "1" -or [int]$capture.RingBufferTarget.droppedCount -ne 0 -or $events.Count -ne 22) {
-        throw "Expected exactly 22 real RPC events without dropped/truncated capture data; found $($events.Count)"
+    if ($capture.RingBufferTarget.truncated -eq "1" -or [int]$capture.RingBufferTarget.droppedCount -ne 0 -or $events.Count -ne 32) {
+        throw "Expected exactly 32 real RPC events without dropped/truncated capture data; found $($events.Count)"
     }
     $counts = @{}
     $inlinePrepexec = $false
     foreach ($event in $events) {
         $procedure = $event.SelectSingleNode("data[@name='object_name']/value").InnerText
         $statement = $event.SelectSingleNode("data[@name='statement']/value").InnerText
+        if (-not $event.SelectSingleNode("data[@name='data_stream']/value").InnerText) {
+            throw "Actual capture omitted raw RPC data_stream"
+        }
         if (-not $counts.ContainsKey($procedure)) { $counts[$procedure] = 0 }
         $counts[$procedure]++
         if ($procedure -eq "sp_prepexec" -and $statement -match '(?is)\bset\s+@\w+\s*=\s*\d+.*\bexec\b.*sp_prepexec.*\bselect\s+@\w+') {
@@ -154,23 +179,41 @@ WHERE session.name=N'$identity' AND target.target_name=N'ring_buffer'
         if (-not $counts[$procedure]) { throw "Actual capture did not contain $procedure" }
     }
     if (-not $inlinePrepexec) { throw "Actual capture did not reproduce the reported inline sp_prepexec wrapper" }
+    $wholeEvent = @($events | Where-Object {
+        $_.SelectSingleNode("data[@name='statement']/value").InnerText.Contains("Captured whole seconds changed")
+    })[0].CloneNode($true)
+    $statementNode = $wholeEvent.SelectSingleNode("data[@name='statement']/value")
+    $originalStatement = $statementNode.InnerText
+    $statementNode.InnerText = [regex]::Replace($originalStatement,
+        ",[Nn]?'2026-02-03 04:05:06(?:\.\d+)?'\s*$", ",'2026-02-03 04:05:06.1991286848'")
+    if ($statementNode.InnerText -eq $originalStatement) { throw "Could not construct malformed-display regression" }
+    $malformedFile = Join-Path $outputPath "malformed-display-replay.xml"
+    [IO.File]::WriteAllText($malformedFile, "<replay>" + $wholeEvent.OuterXml + "</replay>")
+    # Only the display literal changes; the actual typed payload and SQL assertion
+    # remain unchanged. A text-only/truncating implementation must not pass.
+    $inputs = @(
+        @{ label = ""; file = $replayFile; fast = 64; stress = 88 },
+        @{ label = "malformed-display-"; file = $malformedFile; fast = 2; stress = 4 }
+    )
     $runs = @()
+    foreach ($inputCase in $inputs) {
     foreach ($mode in @("fast", "stress")) {
         $arguments = @("-S", $Server, "-d", $Database) + $auth +
-            @("-replay", $mode, "-replayfile", $replayFile, "-r", "2", "-json", "-querystats", "-l", "5", "-t", "10")
+            @("-replay", $mode, "-replayfile", $inputCase.file, "-r", "2", "-json", "-querystats", "-l", "5", "-t", "10")
         if ($mode -eq "stress") { $arguments += @("-n", "2") }
         $output = if ($Username) { $Password | & $exe @arguments } else { & $exe @arguments }
         $exitCode = $LASTEXITCODE
         $result = ($output -join "`n") | ConvertFrom-Json
-        $expected = if ($mode -eq "fast") { 44 } else { 56 }
+        $expected = $inputCase[$mode]
         if ($exitCode -ne 0 -or -not $result.success -or $result.metrics.errors.total -ne 0 -or
             $result.replay_summary.result.events -ne $expected -or $result.replay_summary.result.ok -ne $expected -or
             $result.replay_summary.result.error -ne 0 -or $result.replay_summary.result.abort -ne 0 -or
             $result.query_stats.totals.executions -ne $expected -or $result.query_stats.totals.failures -ne 0) {
             throw "Actual XEvent $mode replay failed: $($output -join [Environment]::NewLine)"
         }
-        [IO.File]::WriteAllText((Join-Path $outputPath "$mode-results.json"), ($output -join "`n"))
-        $runs += @{ mode = $mode; events = $expected; errors = 0 }
+        [IO.File]::WriteAllText((Join-Path $outputPath "$($inputCase.label)$mode-results.json"), ($output -join "`n"))
+        $runs += @{ mode = $inputCase.label + $mode; events = $expected; errors = 0 }
+    }
     }
     $receipt = @{
         status = "passed"; server_version = $version; captured_events = $events.Count
