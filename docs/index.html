@@ -286,6 +286,7 @@
     .section-head h2 { margin: 0 0 6px; font-size: 28px; letter-spacing: -0.03em; }
     .section-head p { margin: 0; color: var(--cp-text-muted); font-size: 15px; line-height: 1.4; }
     .ways { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+    .release-highlights { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
     .card {
       min-height: 188px;
       padding: 16px;
@@ -349,13 +350,13 @@
     .footer-links a { color: var(--cp-text-muted); text-decoration: none; }
     @media (max-width: 920px) {
       .hero, .platform-grid, .quickstart { grid-template-columns: 1fr; }
-      .ways { grid-template-columns: repeat(2, 1fr); }
+      .ways, .release-highlights { grid-template-columns: repeat(2, 1fr); }
       .hero { padding-top: 32px; }
       .nav-links a { display: none; }
     }
     @media (max-width: 580px) {
       .shell { width: min(100% - 24px, 1280px); }
-      .ways { grid-template-columns: 1fr; }
+      .ways, .release-highlights { grid-template-columns: 1fr; }
       .footer-row { align-items: flex-start; flex-direction: column; }
       h1 { font-size: 38px; }
     }
@@ -368,6 +369,7 @@
         <img class="brand-logo" src="assets/sqlsimtools-logo.svg" alt="sqlsimtools - SQL Workload Simulation Tools">
       </a>
       <div class="nav-links">
+        <a href="#whats-new">What's new</a>
         <a href="#ways">Tools</a>
         <a href="#quickstart">Get started</a>
         <a href="#platforms">Platforms</a>
@@ -388,6 +390,7 @@
           <a class="button" href="#quickstart">Run your first workload</a>
         </div>
         <p class="download-note">v1.0.0 · Windows x64 · Includes Studio and both CLIs.<br>Requires ODBC Driver 18 and access to a SQL database. No .NET install needed. <a href="https://github.com/microsoft/sqlsimtools/blob/main/INSTALL.md#install-sqlsim-studio">Installation guide</a></p>
+        <p class="cli-link"><a href="#whats-new">See what's coming in 1.1.0</a> · Release candidate, not published yet.</p>
         <p class="cli-link">Prefer the command line? <a href="#ways">Explore sqlsim and sqlpysim</a>, including Linux options.</p>
       </div>
       <figure class="demo" id="demo">
@@ -399,6 +402,43 @@
         <figcaption>Configure a workload, watch live monitoring, then review and compare results. <a href="https://github.com/microsoft/sqlsimtools/blob/main/sqlsimstudio/README.md">Read the Studio walkthrough →</a></figcaption>
       </figure>
     </div>
+
+    <section id="whats-new" class="shell" aria-labelledby="whats-new-title">
+      <div class="section-head">
+        <h2 id="whats-new-title">What's new in 1.1.0</h2>
+        <p>Coming next: clearer comparisons, more control over your runs, and stronger replay support. Version 1.1.0 is a release candidate, not a published release. Downloads above remain version 1.0.0.</p>
+      </div>
+      <div class="release-highlights">
+        <article class="card">
+          <h3>Compare two sources live</h3>
+          <p>Studio Live A/B runs a shared workload against two independently configured targets using the same engine. Watch side-by-side charts and diagnostics, stop either source, and reuse recent connections without saving credentials.</p>
+        </article>
+        <article class="card">
+          <h3>Set a whole-run deadline</h3>
+          <p>Use <code>-maxruntime</code> in sqlsim or sqlpysim, or set the deadline in Studio. Active work is cancelled when time runs out, with cancellations identified in results. Cleanup can take longer; native replay is excluded.</p>
+        </article>
+        <article class="card">
+          <h3>Replay larger captures</h3>
+          <p>Native sqlsim removes its old 100 MiB and 100,000-event input caps, with a configurable memory budget and disk-backed preparation. Prepared-RPC replay fixes improve captured parameter and timestamp handling. Studio's upload limits are unchanged.</p>
+        </article>
+        <article class="card">
+          <h3>Learn with real workloads</h3>
+          <p>Follow hands-on tutorials for setup, workload design, diagnostics, streaming, cancellation, replay, and controlled comparisons. Shared SQL scripts, workloads, and replay examples ship with the tools.</p>
+          <a href="https://github.com/microsoft/sqlsimtools/blob/1.1.0/tutorials/README.md">Explore the new tutorials</a>
+        </article>
+        <article class="card">
+          <h3>Updated Python and Studio drivers</h3>
+          <p>sqlpysim moves to mssql-python 1.19.0 for active-query cancellation. Studio updates Microsoft.Data.SqlClient to 7.1.2 and ships patched dependencies. Native sqlsim continues to use ODBC Driver 18.</p>
+        </article>
+        <article class="card">
+          <h3>More reliable runs and results</h3>
+          <p>Fixes address interleaved native output, final query-statistics snapshots, worker startup stalls, and application file-path limits. Studio also improves Live A/B rendering and responsive layouts.</p>
+        </article>
+      </div>
+      <div class="actions">
+        <a class="button" href="https://github.com/microsoft/sqlsimtools/blob/1.1.0/RELEASE-NOTES.md#whats-new-in-110-unreleased">Read the full 1.1.0 release notes</a>
+      </div>
+    </section>
 
     <section id="ways" class="shell">
       <div class="section-head">
@@ -437,10 +477,10 @@
       <section class="shell platform-grid">
         <div class="section-head">
           <h2>One toolkit, every SQL Server target</h2>
-          <p>Use the same workload patterns across local development, Azure, and Microsoft Fabric.</p>
+          <p>Use the same workload patterns across local development, Azure, and Microsoft Fabric. Earlier SQL Server versions are expected to work but are not fully tested and verified for 1.1.0.</p>
         </div>
         <div class="checks">
-          <div class="check"><span class="check-icon">✓</span><span>SQL Server 2019, 2022, and 2025</span></div>
+          <div class="check"><span class="check-icon">✓</span><span>SQL Server 2025 fully tested and validated for 1.1.0</span></div>
           <div class="check"><span class="check-icon">✓</span><span>Azure SQL Database and Managed Instance</span></div>
           <div class="check"><span class="check-icon">✓</span><span>SQL database in Microsoft Fabric</span></div>
           <div class="check"><span class="check-icon">✓</span><span>Windows and Ubuntu Public Preview paths</span></div>
