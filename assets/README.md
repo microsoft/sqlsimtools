@@ -75,7 +75,29 @@ python .\gui-tests\assemble-demo-gif.py `
   ..\assets\sqlsimstudio-demo.gif
 ```
 
-The capture runs real query, SQL file, workload, replay, monitoring, results,
-comparison, console-output, and PowerShell scenarios. It also shows Studio
-themes and closes with the Agent Plugins and installed-skills workflow. Review
-the generated GIF before committing it.
+The capture opens a separate Edge window with isolated Studio settings and
+uses Windows integrated authentication against `lpc:localhost`, database
+`tempdb`. It executes only synthetic, read-only SQL with at most four concurrent
+connections. It first dry-runs and verifies the scenario, then captures current
+system light/dark appearance, an accent theme, maximum runtime configuration,
+live monitoring, successful results, Live A/B, and XEvent replay. Both A/B sources
+deliberately use the same local target; their measurements are not a benchmark.
+The replay chapter uses the repository's read-only comparison fixture, not a
+private capture. It shows selecting a converted XML file, inspecting captured
+events and SPIDs, choosing session order or load stress, enabling per-query
+diagnostics, running one replay pass, and comparing original sample metrics
+with actual replay measurements. The replay's maximum runtime is cleared because
+that option is not supported for replay.
+
+The frame directory must be empty. Pass another directory as the first argument
+to `capture-demo.cjs` to preserve an earlier capture. An optional second argument
+records a WebM with Playwright's screencast API and a separate `-replay.webm`
+chapter, each under a minute; keep recordings outside the repository. The landing
+GIF includes both chapters. `frames.json` supplies its frame order and timings.
+Studio loads converted replay XML, not raw `.xel` files; use
+[`convert-xel.ps1`](../sqlsim/replay/convert-xel.ps1) first, as described in the
+[replay guide](../sqlsim/sqlsim.md#step-2-convert-xel-to-replay-xml).
+
+Copy the generated `poster.png` to `assets/sqlsimstudio-blog-hero.png`, then copy
+both the poster and GIF to `docs/assets/`. Review the generated media before
+committing it. No terminal windows, plugin installations, or results are mocked.

@@ -1,14 +1,11 @@
 from pathlib import Path
 import math
+import json
 import sys
 
 from PIL import Image
 
 
-DURATIONS = [
-    1500, 1500, 1700, 1900, 1300, 1600, 1400, 1400, 1900,
-    2300, 1600, 2600, 450, 900, 2700, 1900, 2700,
-]
 OUTPUT_SIZE = (1440, 900)
 
 
@@ -18,9 +15,11 @@ def main() -> None:
 
     frame_directory = Path(sys.argv[1])
     output_path = Path(sys.argv[2])
-    frame_paths = sorted(frame_directory.glob("*.png"))
-    if len(frame_paths) != len(DURATIONS):
-        raise SystemExit(f"Expected {len(DURATIONS)} frames, found {len(frame_paths)}")
+    manifest = json.loads((frame_directory / "frames.json").read_text(encoding="utf-8"))
+    if not manifest or any(frame["duration"] <= 0 for frame in manifest):
+        raise SystemExit("Expected captured frames with positive durations")
+    frame_paths = [frame_directory / frame["file"] for frame in manifest]
+    durations = [frame["duration"] for frame in manifest]
 
     resampling = Image.Resampling.LANCZOS
     images = []
@@ -52,7 +51,7 @@ def main() -> None:
         output_path,
         save_all=True,
         append_images=frames[1:],
-        duration=DURATIONS,
+        duration=durations,
         loop=0,
         disposal=2,
         optimize=False,

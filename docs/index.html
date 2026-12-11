@@ -41,7 +41,7 @@
       "url": "https://microsoft.github.io/sqlsimtools/",
       "image": "https://microsoft.github.io/sqlsimtools/assets/sqlsimtools-social-preview.png",
       "applicationCategory": "DeveloperApplication",
-      "operatingSystem": "Windows, Linux",
+      "operatingSystem": "Windows, Linux, macOS",
       "license": "https://opensource.org/licenses/MIT",
       "isAccessibleForFree": true,
       "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
@@ -286,7 +286,48 @@
     .section-head h2 { margin: 0 0 6px; font-size: 28px; letter-spacing: -0.03em; }
     .section-head p { margin: 0; color: var(--cp-text-muted); font-size: 15px; line-height: 1.4; }
     .ways { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
-    .release-highlights { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+    #whats-new { padding-top: 16px; padding-bottom: 16px; }
+    .release-banner {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 16px;
+      padding: 20px 24px;
+      border: 1px solid var(--cp-border);
+      border-left: 4px solid var(--cp-link);
+      border-radius: 16px;
+      background: var(--cp-surface);
+      box-shadow: var(--cp-shadow);
+    }
+    #whats-new h2 { margin: 0; font-size: 22px; letter-spacing: -0.03em; }
+    .release-features { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; margin: 0; padding: 4px; list-style: none; }
+    .release-features li { display: flex; min-width: 0; justify-content: center; }
+    .release-features a {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      max-width: 84px;
+      aspect-ratio: 1;
+      padding: 4px;
+      border: 1px solid var(--cp-border);
+      border-radius: 50%;
+      background: linear-gradient(145deg, var(--cp-surface), var(--cp-surface-soft));
+      box-shadow: inset 2px 2px 2px var(--cp-sheen), inset -2px -2px 3px var(--cp-border), 0 3px 0 var(--cp-border-strong);
+      font-size: clamp(8px, 1.1vw, 11px);
+      font-weight: 600;
+      line-height: 1.2;
+      text-align: center;
+      text-decoration: none;
+    }
+    .release-features a:hover { border-color: var(--cp-link); background: var(--cp-accent-soft); color: var(--cp-link); }
+    .release-features a:focus-visible { outline: 2px solid var(--cp-link); outline-offset: 4px; }
+    .release-features a:active { transform: translateY(2px); box-shadow: inset 2px 2px 3px var(--cp-border), inset -1px -1px 2px var(--cp-sheen), 0 1px 0 var(--cp-border-strong); }
+    .release-cta { flex-shrink: 0; }
+    @media (max-width: 700px) {
+      .release-banner { grid-template-columns: minmax(0, 1fr); padding: 16px; }
+      .release-cta { justify-self: start; }
+    }
     .card {
       min-height: 188px;
       padding: 16px;
@@ -350,13 +391,13 @@
     .footer-links a { color: var(--cp-text-muted); text-decoration: none; }
     @media (max-width: 920px) {
       .hero, .platform-grid, .quickstart { grid-template-columns: 1fr; }
-      .ways, .release-highlights { grid-template-columns: repeat(2, 1fr); }
+      .ways { grid-template-columns: repeat(2, 1fr); }
       .hero { padding-top: 32px; }
       .nav-links a { display: none; }
     }
     @media (max-width: 580px) {
       .shell { width: min(100% - 24px, 1280px); }
-      .ways, .release-highlights { grid-template-columns: 1fr; }
+      .ways { grid-template-columns: 1fr; }
       .footer-row { align-items: flex-start; flex-direction: column; }
       h1 { font-size: 38px; }
     }
@@ -390,7 +431,7 @@
           <a class="button" href="#quickstart">Run your first workload</a>
         </div>
         <p class="download-note">v1.0.0 · Windows x64 · Includes Studio and both CLIs.<br>Requires ODBC Driver 18 and access to a SQL database. No .NET install needed. <a href="https://github.com/microsoft/sqlsimtools/blob/main/INSTALL.md#install-sqlsim-studio">Installation guide</a></p>
-        <p class="cli-link"><a href="#whats-new">See what's coming in 1.1.0</a> · Release candidate, not published yet.</p>
+        <p class="cli-link"><a href="#whats-new">See what's new in 1.1.0 →</a></p>
         <p class="cli-link">Prefer the command line? <a href="#ways">Explore sqlsim and sqlpysim</a>, including Linux options.</p>
       </div>
       <figure class="demo" id="demo">
@@ -398,45 +439,23 @@
           <span>See sqlsim Studio in action</span>
           <button class="demo-toggle" id="demo-toggle" type="button" aria-controls="studio-demo" aria-pressed="false" hidden>Play walkthrough</button>
         </div>
-        <img id="studio-demo" src="assets/sqlsimstudio-blog-hero.png" alt="sqlsim Studio workload configuration and live monitoring interface" width="1440" height="900">
-        <figcaption>Configure a workload, watch live monitoring, then review and compare results. <a href="https://github.com/microsoft/sqlsimtools/blob/main/sqlsimstudio/README.md">Read the Studio walkthrough →</a></figcaption>
+        <img id="studio-demo" src="assets/sqlsimstudio-blog-hero.png" alt="sqlsim Studio 1.1.0 query configuration with runtime duration controls" width="1440" height="900">
+        <figcaption>Explore themes, runtime duration, Live A/B, and XEvent replay. For XEvents, <a href="https://github.com/microsoft/sqlsimtools/blob/main/sqlsim/sqlsim.md#step-2-convert-xel-to-replay-xml">convert .xel to replay XML</a>, load the capture, choose a replay mode, and run. <a href="https://github.com/microsoft/sqlsimtools/blob/main/sqlsimstudio/README.md">Read the Studio walkthrough →</a></figcaption>
       </figure>
     </div>
 
     <section id="whats-new" class="shell" aria-labelledby="whats-new-title">
-      <div class="section-head">
+      <div class="release-banner">
         <h2 id="whats-new-title">What's new in 1.1.0</h2>
-        <p>Coming next: clearer comparisons, more control over your runs, and stronger replay support. Version 1.1.0 is a release candidate, not a published release. Downloads above remain version 1.0.0.</p>
-      </div>
-      <div class="release-highlights">
-        <article class="card">
-          <h3>Compare two sources live</h3>
-          <p>Studio Live A/B runs a shared workload against two independently configured targets using the same engine. Watch side-by-side charts and diagnostics, stop either source, and reuse recent connections without saving credentials.</p>
-        </article>
-        <article class="card">
-          <h3>Set a whole-run deadline</h3>
-          <p>Use <code>-maxruntime</code> in sqlsim or sqlpysim, or set the deadline in Studio. Active work is cancelled when time runs out, with cancellations identified in results. Cleanup can take longer; native replay is excluded.</p>
-        </article>
-        <article class="card">
-          <h3>Replay larger captures</h3>
-          <p>Native sqlsim removes its old 100 MiB and 100,000-event input caps, with a configurable memory budget and disk-backed preparation. Prepared-RPC replay fixes improve captured parameter and timestamp handling. Studio's upload limits are unchanged.</p>
-        </article>
-        <article class="card">
-          <h3>Learn with real workloads</h3>
-          <p>Follow hands-on tutorials for setup, workload design, diagnostics, streaming, cancellation, replay, and controlled comparisons. Shared SQL scripts, workloads, and replay examples ship with the tools.</p>
-          <a href="https://github.com/microsoft/sqlsimtools/blob/1.1.0/tutorials/README.md">Explore the new tutorials</a>
-        </article>
-        <article class="card">
-          <h3>Updated Python and Studio drivers</h3>
-          <p>sqlpysim moves to mssql-python 1.19.0 for active-query cancellation. Studio updates Microsoft.Data.SqlClient to 7.1.2 and ships patched dependencies. Native sqlsim continues to use ODBC Driver 18.</p>
-        </article>
-        <article class="card">
-          <h3>More reliable runs and results</h3>
-          <p>Fixes address interleaved native output, final query-statistics snapshots, worker startup stalls, and application file-path limits. Studio also improves Live A/B rendering and responsive layouts.</p>
-        </article>
-      </div>
-      <div class="actions">
-        <a class="button" href="https://github.com/microsoft/sqlsimtools/blob/1.1.0/RELEASE-NOTES.md#whats-new-in-110-unreleased">Read the full 1.1.0 release notes</a>
+        <a class="button primary release-cta" href="https://github.com/microsoft/sqlsimtools/blob/1.1.0/RELEASE-NOTES.md#whats-new-in-110-unreleased">Explore 1.1.0 on GitHub →</a>
+        <ul class="release-features" aria-label="1.1.0 highlights">
+          <li><a aria-label="macOS ARM64 support via Homebrew" href="https://github.com/microsoft/sqlsimtools/blob/1.1.0/RELEASE-NOTES.md#whats-new-in-110-unreleased">macOS<br>ARM64</a></li>
+          <li><a aria-label="Live A/B comparisons" href="https://github.com/microsoft/sqlsimtools/blob/1.1.0/RELEASE-NOTES.md#whats-new-in-110-unreleased">Live<br>A/B</a></li>
+          <li><a aria-label="Runtime duration" href="https://github.com/microsoft/sqlsimtools/blob/1.1.0/RELEASE-NOTES.md#whats-new-in-110-unreleased">Runtime<br>duration</a></li>
+          <li><a aria-label="Larger replay captures" href="https://github.com/microsoft/sqlsimtools/blob/1.1.0/RELEASE-NOTES.md#whats-new-in-110-unreleased">Larger<br>replays</a></li>
+          <li><a aria-label="New hands-on tutorials" href="https://github.com/microsoft/sqlsimtools/blob/1.1.0/tutorials/README.md">New<br>tutorials</a></li>
+          <li><a aria-label="Updated driver support" href="https://github.com/microsoft/sqlsimtools/blob/1.1.0/RELEASE-NOTES.md#driver-updates">Updated<br>driver<br>support</a></li>
+        </ul>
       </div>
     </section>
 
@@ -484,6 +503,7 @@
           <div class="check"><span class="check-icon">✓</span><span>Azure SQL Database and Managed Instance</span></div>
           <div class="check"><span class="check-icon">✓</span><span>SQL database in Microsoft Fabric</span></div>
           <div class="check"><span class="check-icon">✓</span><span>Windows and Ubuntu Public Preview paths</span></div>
+          <div class="check"><span class="check-icon">✓</span><span>macOS ARM64 support via Homebrew</span></div>
         </div>
       </section>
     </div>
@@ -529,8 +549,8 @@
       const playing = demoToggle.getAttribute("aria-pressed") !== "true";
       studioDemo.src = playing ? "assets/sqlsimstudio-demo.gif" : demoPoster;
       studioDemo.alt = playing
-        ? "Studio walkthrough showing workloads, live monitoring, results, and comparisons"
-        : "sqlsim Studio workload configuration and live monitoring interface";
+        ? "Studio 1.1.0 walkthrough showing system themes, runtime duration, Live A/B, and XEvent replay from capture selection to results"
+        : "sqlsim Studio 1.1.0 query configuration with runtime duration controls";
       demoToggle.setAttribute("aria-pressed", String(playing));
       demoToggle.textContent = playing ? "Stop walkthrough" : "Play walkthrough";
     });

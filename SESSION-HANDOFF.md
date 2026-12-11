@@ -1,8 +1,9 @@
 # Session handoff: 1.1.0 and sqlsim Studio
 
-Updated: 2026-12-09 UTC. The current isolated replay experiment is on
-`fix/issue53-raw-temporal-private`; the release branch remains `1.1.0` in
-`microsoft/sqlsimtools`; its upstream is `origin/1.1.0`.
+Updated: 2026-12-11 UTC (December 10 evening locally). Current work is on
+`1.1.0` in `microsoft/sqlsimtools`, tracking `origin/1.1.0`.
+The website and walkthrough refresh described below is being committed and
+pushed with this handoff, following base commit `b49250e`.
 This is a portable conversation handoff, not a full chat transcript.
 Private session files, credentials, connection history, browser bootstrap
 URLs, binaries, virtual environments, and local test captures are not included.
@@ -18,6 +19,115 @@ git pull --ff-only origin 1.1.0
 Ask the next agent to read this file and the repository instructions before
 continuing. The user has not requested a release, tag, pull request, or merge.
 Do not commit to `main`.
+
+## Current work: 1.1.0 landing page and Studio walkthrough
+
+The user requested saving the current conversation context and committing and
+pushing the completed work so it can continue on another computer. This file is
+the Git-portable continuation record. The original chat is retained by the local
+chat host; Git does not transfer native chat history, session-local recordings,
+settings, build outputs, or private files. A separate readable conversation
+export is kept outside the repository, not published with these changes.
+
+### Landing page decisions to preserve
+
+- Preview [`docs/index.html`](docs/index.html) locally. The deployed
+  <https://microsoft.github.io/sqlsimtools/> still reflects `main`, not this
+  release branch. Do not deploy or merge automatically.
+- "What's new in 1.1.0" is a compact banner with six actual circular links on
+  one row, with small fonts, bevelled/raised button edges, pressed states, and
+  keyboard focus indicators. There must be no horizontal scrolling.
+- Final circle labels: **macOS ARM64**, **Live A/B**, **Runtime duration**,
+  **Larger replays**, **New tutorials**, and **Updated driver support**.
+  Tutorials and updated driver support are separate features.
+- Keep the release-notes link. Do not restore "coming soon", RC labels,
+  "whole-run deadlines", or "runtime limits" in this feature banner.
+- The user explicitly intends macOS ARM64/Homebrew to be supported in 1.1.0.
+  It is included in the landing-page platform coverage and structured metadata.
+  This wording does not establish that real-Mac release acceptance has passed.
+- The stable download button/version intentionally remains at **1.0.0** until
+  the final release update. No 1.1.0 tag or release was created by this work.
+
+### Refreshed media and XEvent replay
+
+- Replaced the outdated poster and GIF with screenshots of the current
+  locally built Studio 1.1.0, using isolated preferences, local integrated
+  authentication, and read-only sample SQL. No reporter data or private captures
+  were used.
+- The walkthrough covers system light/dark appearance, an accent theme,
+  runtime duration, live monitoring/results, Live A/B setup and measurements,
+  and XEvent replay. Both A/B sources deliberately use the same local test
+  target; the displayed differences are not a benchmark.
+- The replay chapter shows loading converted XML, reviewing SQL/event/SPID
+  summaries, choosing load stress or session order, enabling per-query
+  diagnostics, running a replay, and viewing original-versus-replay results.
+  It uses [`replay-comparison.xml`](sqlsimstudio/gui-tests/fixtures/replay-comparison.xml),
+  a source-only read-only sample fixture, not a private capture.
+- Studio accepts converted replay **XML**, not raw `.xel`. The page links to
+  the required conversion step. Maximum runtime is cleared for replay because
+  the engine does not support that option in replay mode.
+- Preserve the canonical/mirrored pairs:
+  [`assets/sqlsimstudio-demo.gif`](assets/sqlsimstudio-demo.gif) and
+  [`docs/assets/sqlsimstudio-demo.gif`](docs/assets/sqlsimstudio-demo.gif);
+  [`assets/sqlsimstudio-blog-hero.png`](assets/sqlsimstudio-blog-hero.png) and
+  [`docs/assets/sqlsimstudio-blog-hero.png`](docs/assets/sqlsimstudio-blog-hero.png).
+- Final GIF: **17 frames, 1440 x 900, 47.2-second loop, 1,273,288 bytes**.
+  Poster: **162,124 bytes**. Mirror SHA-256 hashes match.
+- [`capture-demo.cjs`](sqlsimstudio/gui-tests/capture-demo.cjs) now captures real
+  current UI interactions only; the old fabricated terminal/plugin/skill
+  scenes were removed. It dry-runs/asserts the scenario before recording,
+  refuses a nonempty frame directory, isolates settings, and shuts down its
+  owned Studio instance.
+- [`assemble-demo-gif.py`](sqlsimstudio/gui-tests/assemble-demo-gif.py) reads
+  frame order/timing from `frames.json` instead of assuming a fixed frame list.
+  See [`assets/README.md`](assets/README.md#rebuilding-the-studio-demo-gif) for
+  the current reproduction steps. Native sqlsim and Studio must be built with
+  their own repository build scripts first.
+- Optional WebM recording produces two chapters, each under a minute. Their
+  verified durations were **55.56 seconds** (general) and **50.04 seconds**
+  (replay). These recordings and the one-command recording launcher are local
+  session artifacts; they are not required to preview the committed GIF.
+
+### Validation completed for this work
+
+- Native Windows x64/ARM64 builds and Studio win-x64 build passed. ARM64
+  cross-compilation is not native execution coverage.
+- Both the dry run and recorded run asserted **40 query executions**, **60 per
+  Live A/B source**, and **4 replay events across 2 captured sessions**, all
+  with **zero errors**. Replay produced three populated original-versus-replay
+  comparison rows. This is focused media validation, not a fresh full release
+  or cross-platform test matrix.
+- Inspected actual replay screenshots and corrected scrolling so the mode
+  selector and diagnostics checkbox are visible, not hidden under the footer.
+- All 17 GIF frames decoded with the expected order, dimensions, and timings;
+  both WebMs played to completion in Edge.
+- Landing-page Play/Stop restored the poster correctly. Six circles stayed
+  circular, on one line, without clipped text or horizontal overflow at
+  1280/900/700/390-pixel widths. Light/dark bevel styles were checked; final
+  replay-caption changes were rechecked at desktop and phone widths.
+- Capture JavaScript syntax and `git diff --check` passed. No dependencies
+  were added. Task-owned browser/Studio capture processes were cleaned up.
+
+### Release status and next-computer continuation
+
+[`RELEASE-PLAN-1.1.0.md`](RELEASE-PLAN-1.1.0.md#current-candidate-2026-12-09) is the
+release authority. The earlier raw-temporal experiment below is historical:
+its fix and regressions are already merged into `1.1.0` through PR #55
+(`b8e9110`), and the reporter confirmed the expected successful replay.
+Do not treat the old experiment's branch/state or waiting-on-capture notes as
+current instructions.
+
+Versions are stamped 1.1.0 and prior RC packaging evidence is recorded in the
+release plan. Real-Mac acceptance, final sign-off, and an exact-final-commit RC
+dry run still gate the release; this website task did not satisfy those gates.
+Issues #52 and #54 remain deferred beyond 1.1.0 as recorded there. Read the
+current candidate section before continuing release preparation, and do not
+tag, merge, publish, or provision infrastructure without a new request.
+
+## Historical replay investigation notes
+
+Everything below preserves earlier investigation context and may describe
+superseded branch state. Use the current section and release plan above first.
 
 ## Private raw-temporal replay experiment (2026-12-09)
 
