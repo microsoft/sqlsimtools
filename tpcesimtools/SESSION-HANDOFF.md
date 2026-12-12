@@ -1,6 +1,7 @@
 # TPCE session handoff
 
-Saved 2026-12-12. Read this first when continuing on another computer.
+Saved 2026-12-12. For original SQL authoring, read [FRESH-START.md](FRESH-START.md) instead of this
+historical record or the transcript.
 The accompanying [CHAT-TRANSCRIPT.md](CHAT-TRANSCRIPT.md) contains the exported
 user/assistant conversation, without hidden instructions, tool payloads, or
 nested-agent traffic.
@@ -33,14 +34,14 @@ without explicit authorization.
 ## Workspace and portability
 
 - Original checkout: `C:\sqlsimtools`, branch `1.1.0`.
-- All TPCE work lives in `tpcesimtools`. Only this handoff and the exported
-  transcript are being committed for portability. The implementation remains
-  **untracked/uncommitted** because redistribution rights for imported SQL are
-  unresolved and the GitHub remote is public.
-- A git clone/pull brings the saved conversation, NOT the working tool sources.
-  Copy the full working folder separately through an authorized private transfer
-  before attempting to build or continue source changes on another computer.
-  No tags, release packages, or public tool-source publication were requested.
+- All TPCE work lives in `tpcesimtools`. The source scaffold is now being
+  committed WITHOUT imported procedure folders, EGen source, generated binaries,
+  or inactive legacy transaction implementation/generator source files.
+- A git clone/pull brings the C++ scaffold and offline tests, NOT a runnable
+  workload. Use a fresh clone for original SQL authoring; do not copy the
+  original computer's working directory, which still contains ignored imports.
+- The user authorized publishing the procedure-free scaffold for continuation.
+  No tags or release packages were requested.
 - The tools are an isolated invitation-only Windows x64 preview candidate, NOT
   part of the existing five public sqlsimtools release assets.
 - Existing local SQL databases and the separately downloaded EGen kit do not
