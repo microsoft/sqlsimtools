@@ -1,5 +1,0 @@
-/artifacts/
-/tpcesimbuild/sql/
-/tpcesimbuild/sql-readcommitted/
-/tpcesim/src/tpce_transactions.cpp
-/tpcesim/src/tpce_transaction_generator.cpp
