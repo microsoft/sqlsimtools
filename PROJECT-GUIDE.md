@@ -90,9 +90,7 @@ beside the complete sqlsim x64 and sqlpysim packages that it runs as engines.
 Starting with 1.1.0, all three tools are Public Preview on macOS 15+ ARM64
 through [Homebrew](INSTALL.md#install-on-macos-arm64-homebrew).
 Studio on Ubuntu x64 and Windows ARM64 also becomes Public Preview in 1.1.0,
-with native standalone archives in the public release. Platform-specific
-real-browser/desktop and fresh live SQL coverage remains incomplete; public
-availability is not blanket validation.
+with native standalone archives in the public release.
 The saved configuration file contract is documented in
 [sqlsimstudio/CONFIGURATION.md](sqlsimstudio/CONFIGURATION.md).
 

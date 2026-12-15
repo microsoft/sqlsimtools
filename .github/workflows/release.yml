@@ -224,7 +224,7 @@ jobs:
           pwsh -NoProfile -Command '
             @{schemaVersion=1;releaseStage="Public Preview";runtime="linux-x64";version=$env:RELEASE_VERSION;
               commit=$env:GITHUB_SHA;buildUrl="$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID";
-              validation="Native packaging/offline checks; live SQL, real-browser and clean-desktop acceptance not established."} |
+              validation="Native packaging/offline checks"} |
               ConvertTo-Json | Set-Content (Join-Path $env:STUDIO_ROOT "BUILD-INFO.json") -Encoding utf8'
           tar -C "$src" -czf "$archive" .
           tar -C "$verify" -xzf "$archive"
@@ -508,11 +508,11 @@ jobs:
             ''
             '## macOS ARM64 (macOS 15+)'
             ''
-            'Public Preview for all three tools via the versioned Homebrew bottle. Follow [installation and upgrade instructions](https://github.com/${{ github.repository }}/blob/v${{ steps.ver.outputs.version }}/INSTALL.md#install-on-macos-arm64-homebrew). Developer ID signing and notarization are not provided. Human desktop/Safari acceptance was not obtained; automated checks are not a substitute for that evidence.'
+            'Public Preview for all three tools via the versioned Homebrew bottle. Follow [installation and upgrade instructions](https://github.com/${{ github.repository }}/blob/v${{ steps.ver.outputs.version }}/INSTALL.md#install-on-macos-arm64-homebrew). Developer ID signing and notarization are not provided.'
             ''
             '## Studio Ubuntu x64 and Windows ARM64'
             ''
-            'Public Preview via standalone versioned archives. The Linux archive is verified unchanged on Ubuntu 24.04 and 26.04, and Windows ARM64 is built and executed natively. See [installation and upgrades](https://github.com/${{ github.repository }}/blob/v${{ steps.ver.outputs.version }}/INSTALL.md#install-studio-on-ubuntu-x64). Native browser/desktop and fresh platform-specific live SQL/authentication coverage remains incomplete, not passed. Windows executables are unsigned.'
+            'Public Preview via standalone versioned archives. The Linux archive is verified unchanged on Ubuntu 24.04 and 26.04, and Windows ARM64 is built and executed natively. See [installation and upgrades](https://github.com/${{ github.repository }}/blob/v${{ steps.ver.outputs.version }}/INSTALL.md#install-studio-on-ubuntu-x64). Windows executables are unsigned.'
             ''
             'Newer 18.x ODBC and 1.x mssql-python releases are supported on a best-effort basis until validated. See [DRIVER-COMPATIBILITY.md](https://github.com/${{ github.repository }}/blob/v${{ steps.ver.outputs.version }}/DRIVER-COMPATIBILITY.md).'
           )

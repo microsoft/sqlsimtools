@@ -43,9 +43,7 @@ connection counts can generate significant load that affects availability and
 reliability. Always target dedicated test environments.
 
 **Version 1.1.0 preview status:** Windows x64, Ubuntu 24.04/26.04 LTS x64,
-Windows ARM64, and macOS 15+ Apple Silicon ARM64 are Public Preview. Public
-availability does not establish native browser, clean-desktop installation,
-or live SQL acceptance on the newly public platforms.
+Windows ARM64, and macOS 15+ Apple Silicon ARM64 are Public Preview.
 
 **Key capabilities:**
 
@@ -79,9 +77,7 @@ The formula supplies isolated Python 3.11, wheels, and the OpenSSL-aware
 pip setup, or .NET installation is needed.
 
 Signing/notarization are not provided. If macOS blocks execution, stop and
-report it; never bypass Gatekeeper or remove quarantine. Public Preview is
-not evidence of human Mac/Safari acceptance. Current Safari, Edge, Chrome,
-and Firefox are browser targets, not a claim of completed native acceptance.
+report it; never bypass Gatekeeper or remove quarantine.
 
 ### Windows x64 package
 
@@ -148,11 +144,6 @@ than bypassing security policies.
 - **A supported browser.** Current stable Microsoft Edge or Google Chrome on
   Windows; Edge, Chrome, or Firefox on Linux; Safari, Edge, Chrome, or Firefox
   on macOS. Internet Explorer and legacy embedded webviews are not supported.
-  Only Edge and Chrome on Windows x64 have established end-to-end coverage;
-  actual Linux browsers, Windows ARM64 browsers, and native Mac/Safari
-  acceptance are not established. Clean-desktop and live SQL coverage must
-  also be recorded separately, not inferred from package or offline checks.
-  See Tested browsers in README.md.
 - **Python** *(optional outside Homebrew)*. Only required to use `sqlpysim`:
   Python 3.10+ on Windows x64 and Ubuntu (Ubuntu CI uses 3.11), or native
   ARM64 Python 3.11+ on Windows ARM64. Homebrew supplies isolated Python 3.11

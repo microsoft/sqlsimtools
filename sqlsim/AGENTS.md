@@ -40,8 +40,7 @@ and [macOS guide](MACOS-PRIVATE-PREVIEW.md). Install Microsoft's ODBC Driver 18
 manually first. The formula also provides `sqlpysim` and `sqlsimstudio`,
 isolated Python 3.11 and wheels, and an OpenSSL-aware `libexec/python`
 launcher for CLI and Studio; no user-created venv is needed.
-Signing/notarization are not provided; never bypass Gatekeeper. Public Preview
-does not establish human Mac/Safari acceptance.
+Signing/notarization are not provided; never bypass Gatekeeper.
 
 After extracting the release archive into your project root:
 

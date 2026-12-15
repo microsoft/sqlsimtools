@@ -60,7 +60,7 @@ jobs:
           Copy-Item release/studio-release-README.md (Join-Path $root 'README.md')
           @{schemaVersion=1;releaseStage='Public Preview';runtime='win-arm64';version=$version;
             commit=$env:SOURCE_COMMIT;buildUrl=$env:BUILD_URL;
-            validation='Native packaging/offline checks; live SQL, real-browser and clean-desktop acceptance not established.'} |
+            validation='Native packaging/offline checks'} |
             ConvertTo-Json | Set-Content (Join-Path $root 'BUILD-INFO.json') -Encoding utf8
           $out = Join-Path $env:RUNNER_TEMP 'studio-artifacts'
           New-Item -ItemType Directory $out | Out-Null

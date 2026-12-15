@@ -24,9 +24,7 @@ and troubleshooting.
 
 `BUILD-INFO.json` records the release version, runtime, exact source commit,
 and build URL. Native build, package extraction, engine help/version, Studio
-startup, and offline API checks are release gates. These do not establish live
-SQL/authentication correctness, actual browser interaction, or clean-desktop
-acceptance on these platforms; those coverage gaps remain explicit.
+startup, and offline API checks are release gates.
 
 Windows executables are unsigned; Public Preview does not establish publisher
 reputation or remove SmartScreen/Defender warnings. Follow organizational

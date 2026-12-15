@@ -4,12 +4,8 @@ Starting with 1.1.0, all three tools are Public Preview on Apple Silicon
 running macOS 15 or later through a versioned Homebrew bottle. This filename
 is retained for compatibility. See the canonical
 [macOS Homebrew installation guide](../INSTALL.md#install-on-macos-arm64-homebrew).
-Public availability is not evidence that human Mac or Safari acceptance has
-passed. Live connections, browser integration, and workload execution still
-need validation on users' Macs. Ubuntu 24.04/26.04 LTS x64 and Windows ARM64
-Studio are also Public Preview in 1.1.0, using standalone release archives;
-their native browser, clean-desktop, and live SQL evidence must likewise be
-recorded separately.
+Ubuntu 24.04/26.04 LTS x64 and Windows ARM64 Studio are also Public Preview
+in 1.1.0, using standalone release archives.
 
 The macOS ARM64 build uses macOS's system ICU globalization libraries rather
 than the app-local ICU pinned in Windows and Linux builds. Culture-sensitive

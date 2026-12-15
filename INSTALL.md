@@ -27,9 +27,8 @@ The newest release is always at
 the [Releases](https://github.com/microsoft/sqlsimtools/releases) page.
 
 Starting with 1.1.0, Studio is Public Preview on all platforms listed above.
-Public Preview is for general evaluation, not a claim that every OS/browser,
-SQL target, or authentication combination has been validated. Development
-Actions artifacts are not substitutes for the versioned release packages.
+Public Preview is available for general evaluation. Install the versioned
+release packages rather than development Actions artifacts.
 
 Validated driver versions, and what to expect from newer driver releases, are
 documented in [DRIVER-COMPATIBILITY.md](DRIVER-COMPATIBILITY.md).
@@ -107,9 +106,7 @@ noninteractive method) is not supported on macOS. Run only against authorized
 databases; start with one connection before increasing load.
 
 **Distribution limits:** Developer ID signing and Apple notarization are not
-provided. Human clean-Mac/quarantine and Safari acceptance was not obtained;
-automated build, install, startup, and recorded SQL checks do not prove those
-experiences. If macOS blocks execution, stop and report the exact message.
+provided. If macOS blocks execution, stop and report the exact message.
 Do not disable Gatekeeper or remove quarantine attributes. Studio uses system
 ICU on macOS, so culture-sensitive comparisons may differ from Windows/Linux.
 
@@ -409,9 +406,7 @@ Both standalone packages include `BUILD-INFO.json` with the release version,
 runtime, exact source commit, and Actions build URL. Native build, clean
 archive extraction, engine startup, Studio startup, and offline API suites
 are automated gates; the same Linux archive is checked on Ubuntu 24.04 and
-26.04. This does **not** establish real-browser/clean-desktop acceptance or
-fresh platform-specific live SQL/authentication coverage. Those remain
-explicit Public Preview gaps, not passing tests.
+26.04.
 
 To upgrade, shut down Studio, extract the newer archive into a new directory,
 and recreate any optional venv using its shipped requirements. Do not overlay

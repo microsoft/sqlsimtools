@@ -91,8 +91,7 @@ or [macOS guide](MACOS-PRIVATE-PREVIEW.md). The `sqlsimtools` formula installs
 the public commands `sqlsim`, `sqlpysim`, and `sqlsimstudio`, isolated Python
 3.11 plus wheels, and the OpenSSL-aware `libexec/python` launcher used by both
 CLI and Studio. Install Microsoft's ODBC Driver 18 manually for sqlsim.
-Signing/notarization are not provided; never bypass Gatekeeper. Public
-Preview does not imply human Mac/Safari acceptance.
+Signing/notarization are not provided; never bypass Gatekeeper.
 
 `mssql-python` also publishes wheels for Linux ARM64 and
 musl-based distributions. Those combinations may work but are untested and

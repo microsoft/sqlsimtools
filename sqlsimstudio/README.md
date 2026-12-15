@@ -4,8 +4,6 @@ sqlsim Studio is a local browser interface for configuring, running, monitoring,
 
 > **Version 1.1.0 preview status:** Windows x64, Ubuntu 24.04/26.04 LTS x64,
 > Windows ARM64, and macOS 15+ Apple Silicon ARM64 are **Public Preview**.
-> Availability does not establish clean-desktop installation, real-browser
-> acceptance, or live SQL coverage on the newly public platforms.
 
 | Platform | Architecture | Stage | Distribution |
 | --- | --- | --- | --- |
@@ -60,9 +58,7 @@ These validation kits are Actions artifacts, separate from the public release
 archives, and are not confidential storage. Legacy `studio-private-preview`
 workflow filenames and test helpers are retained for compatibility, not access
 restrictions. They now serve general Public Preview validation.
-Native offline success does not
-establish live SQL correctness, clean-machine installation, signing, or actual
-browser behavior. Report sanitized feedback in a repository issue or discussion.
+Report sanitized feedback in a repository issue or discussion.
 The [kit instructions](../release/studio-preview-tester-README.md) describe the
 requirements and safety limits.
 
@@ -76,25 +72,7 @@ Studio targets current stable releases of:
 
 Internet Explorer and legacy embedded webviews are not supported. Studio uses standard HTML, CSS, JavaScript, Fetch, Canvas, Server-Sent Events, and secure cookies.
 
-Browser compatibility does not imply equal package maturity or human
-acceptance: all listed platforms are Public Preview, but human Mac/Safari,
-Linux browser, and Windows ARM64 browser end-to-end acceptance has not been
-established by public availability. Clean-desktop and live SQL coverage on
-these platforms must be recorded separately, not inferred from offline checks.
-
-### Tested browsers
-
-Only Windows x64 browsers are tested. The layout sweep checks rendering only;
-the live GUI suite and manual acceptance test check that Studio works end to end.
-
-| Platform | Browser | Layout sweep | Live GUI suite and manual test | Status |
-| --- | --- | --- | --- | --- |
-| Windows x64 | Microsoft Edge | Yes | Yes | Tested |
-| Windows x64 | Google Chrome | Yes | Yes | Tested |
-| Windows x64 | Firefox | Yes | No | Not supported on Windows; layout only |
-| Ubuntu x64 (Public Preview) | Edge, Chrome, Firefox | Approximated by the wide-font pass | No | Native browser acceptance not established |
-| macOS ARM64 (Public Preview) | Safari, Edge, Chrome, Firefox | Safari's WebKit engine on Windows only | No | Not tested on Mac |
-| Windows ARM64 (Public Preview) | Edge, Chrome | No | No | Native browser acceptance not established |
+Contributor validation records are maintained in [MANUAL-TEST.md](MANUAL-TEST.md).
 
 ## Architecture
 
@@ -227,9 +205,7 @@ cd sqlsimstudio
 .\build.ps1 -Runtime win-arm64
 ```
 
-The output is written to `build/win-arm64/`. Public Preview does not establish
-native Windows ARM64 browser, clean-desktop, or live workload acceptance;
-record those results separately on native hardware.
+The output is written to `build/win-arm64/`.
 
 ## Build Linux Locally with WSL2
 

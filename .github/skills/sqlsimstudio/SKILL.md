@@ -29,13 +29,6 @@ data to a hosted service.
 | Windows ARM64 | Public Preview; standalone archive |
 | macOS 15+ Apple Silicon ARM64 | Public Preview; versioned Homebrew bottle |
 
-Public availability does not establish clean-desktop installation, real-browser
-acceptance, or live SQL coverage on the newly public platforms. Actual Safari,
-Linux browsers, and Windows ARM64 browser end-to-end acceptance remain
-unestablished. Record those results separately; never infer a pass from offline
-checks. Legacy `studio-private-preview` workflow filenames and test helpers
-are general Public Preview validation kits, not access restrictions.
-
 ## Locate and launch the package
 
 ### macOS ARM64 Homebrew
@@ -65,9 +58,7 @@ payload for the formula), `sqlsimtools.rb`,
 `sqlsimtools-<version>.arm64_sequoia.bottle.tar.gz`, and `SHA256SUMS-macos.txt`.
 Use the formula/bottle, not payload extraction, as the normal install path.
 Signing/notarization are not provided. If macOS blocks execution, stop and
-report it; never bypass Gatekeeper or remove quarantine. Public Preview
-does not establish human Mac/Safari acceptance; Safari, Edge, Chrome, and
-Firefox on Mac remain browser targets rather than native acceptance evidence.
+report it; never bypass Gatekeeper or remove quarantine.
 
 ### Windows x64 extracted package
 

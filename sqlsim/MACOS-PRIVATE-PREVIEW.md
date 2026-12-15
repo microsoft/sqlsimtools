@@ -39,8 +39,7 @@ the normal install path.
 
 Signing and notarization are not provided. If macOS blocks execution, stop
 and report the exact message; never disable Gatekeeper or remove quarantine
-to bypass it. Public Preview does not mean human Mac or Safari acceptance
-has passed.
+to bypass it.
 
 Verify the driver and package:
 

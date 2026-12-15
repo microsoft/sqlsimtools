@@ -297,7 +297,6 @@ payload for the formula), `sqlsimtools.rb`,
 The bottle is the normal installation path, not manual extraction or a
 workflow artifact. Signing/notarization are not provided. If macOS blocks
 execution, stop and report it; never bypass Gatekeeper or remove quarantine.
-Public Preview does not establish human Mac/Safari acceptance.
 
 Source developers can use the secondary [macOS build path](BUILD.md#macos-apple-silicon-arm64-public-preview-110).
 

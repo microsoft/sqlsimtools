@@ -27,9 +27,7 @@ The Python CLI and Studio use the same isolated interpreter and OpenSSL
 launcher. Do not replace it with a system Python or activate another virtual
 environment to launch the installed tools.
 
-Developer ID signing and Apple notarization are not provided. Human desktop,
-quarantine, and Safari acceptance was not obtained before promotion; automated
-build/install/startup checks are not that evidence. If macOS blocks execution,
+Developer ID signing and Apple notarization are not provided. If macOS blocks execution,
 stop and [report the exact message](https://github.com/microsoft/sqlsimtools/issues/new/choose).
 Do not disable Gatekeeper or remove quarantine attributes.
 

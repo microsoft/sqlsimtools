@@ -42,7 +42,6 @@ extracted-package installation.
 
 Signing and notarization are not provided. If macOS blocks execution, stop
 and report the exact message; never bypass Gatekeeper or remove quarantine.
-Human Mac and Safari acceptance must not be inferred from Public Preview status.
 
 ## First live test
 
