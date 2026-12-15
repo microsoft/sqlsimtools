@@ -43,6 +43,15 @@ jobs:
           $ref = if ([string]::IsNullOrEmpty($env:INPUT_VERSION)) { $env:REF_NAME } else { $env:INPUT_VERSION }
           ./release/check-release-version.ps1 -Version $ref
 
+      - name: Test release asset staging
+        shell: pwsh
+        run: |
+          Install-Module Pester -MinimumVersion 5.0 -Force -Scope CurrentUser
+          $result = Invoke-Pester -Path ./scripts/tests/release-assets.Tests.ps1 -PassThru
+          if ($result.FailedCount -gt 0 -or $result.PassedCount -eq 0) {
+            throw 'Release asset staging tests failed.'
+          }
+
   # -------------------------------------------------------------------------
   # 1. Build sqlsim (multi-arch). publish.ps1 produces one install root with
   #    sqlsim/x64 and sqlsim/ARM64; split it into per-architecture ZIPs. Then
@@ -413,12 +422,42 @@ jobs:
           path: ${{ runner.temp }}/bundle-artifacts/*.zip
           if-no-files-found: error
   # -------------------------------------------------------------------------
+  build-macos:
+    needs: verify-version
+    uses: ./.github/workflows/release-macos.yml
+    with:
+      version: ${{ github.event.inputs.version || github.ref_name }}
+
+  stage-assets:
+    needs: [build-sqlsim, build-sqlsim-linux, build-sqlpysim, build-sqlsimtools, build-macos]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          path: ${{ runner.temp }}/all
+          merge-multiple: true
+      - name: Stage and verify all public release assets
+        shell: pwsh
+        env:
+          INPUT_VERSION: ${{ github.event.inputs.version || github.ref_name }}
+        run: |
+          & ./release/stage-release-assets.ps1 `
+            -ArtifactDirectory (Join-Path $env:RUNNER_TEMP 'all') `
+            -OutputDirectory (Join-Path $env:RUNNER_TEMP 'release-assets') `
+            -Version ($env:INPUT_VERSION -replace '^v', '')
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: public-release-assets
+          path: ${{ runner.temp }}/release-assets/*
+          if-no-files-found: error
+
   # 3. On tag pushes only, create the draft GitHub Release and attach all
   #    public assets. workflow_dispatch runs stop after artifact upload.
   # -------------------------------------------------------------------------
   release:
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: [build-sqlsim, build-sqlsim-linux, build-sqlpysim, build-sqlsimtools]
+    needs: stage-assets
     runs-on: windows-latest
     permissions:
       contents: write
@@ -449,8 +488,13 @@ jobs:
             '| --- | --- | --- |'
             "| sqlsim, Windows | Microsoft ODBC Driver 18 for SQL Server | $($drivers.odbcDriver18.windows) |"
             "| sqlsim, Ubuntu | Microsoft ODBC Driver 18 for SQL Server | $($drivers.odbcDriver18.ubuntu) |"
+            "| sqlsim, macOS | Microsoft ODBC Driver 18 for SQL Server | $($drivers.odbcDriver18.macos) |"
             "| sqlpysim | mssql-python | $($drivers.mssqlPython) |"
             "| sqlsim Studio Query Store collection | Microsoft.Data.SqlClient | $sqlClient |"
+            ''
+            '## macOS ARM64 (macOS 15+)'
+            ''
+            'Public Preview for all three tools via the versioned Homebrew bottle. Follow [installation and upgrade instructions](https://github.com/${{ github.repository }}/blob/v${{ steps.ver.outputs.version }}/INSTALL.md#install-on-macos-arm64-homebrew). Developer ID signing and notarization are not provided. Human desktop/Safari acceptance was not obtained; automated checks are not a substitute for that evidence.'
             ''
             'Newer 18.x ODBC and 1.x mssql-python releases are supported on a best-effort basis until validated. See [DRIVER-COMPATIBILITY.md](https://github.com/${{ github.repository }}/blob/v${{ steps.ver.outputs.version }}/DRIVER-COMPATIBILITY.md).'
           )
@@ -458,21 +502,11 @@ jobs:
           $body | Set-Content -Path $path -Encoding utf8
           Get-Content $path
 
-      - name: Download all per-tool artifacts
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - name: Download validated public assets
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          path: ${{ runner.temp }}/all
-          merge-multiple: true
-
-      - name: Stage release assets
-        shell: pwsh
-        run: |
-          # Attaches the five versioned packages; the README links to the
-          # latest release page rather than to fixed file names.
-          & ./release/stage-release-assets.ps1 `
-            -ArtifactDirectory (Join-Path $env:RUNNER_TEMP 'all') `
-            -OutputDirectory (Join-Path $env:RUNNER_TEMP 'release-assets') `
-            -Version '${{ steps.ver.outputs.version }}'
+          name: public-release-assets
+          path: ${{ runner.temp }}/release-assets
       - name: Create draft Release with auto-generated notes
         uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3
         with:

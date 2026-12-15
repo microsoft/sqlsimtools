@@ -5,6 +5,14 @@
 
 ## Prerequisites Check (Recommended First Step)
 
+For released 1.1.0+ macOS 15+ Apple Silicon use, prefer the versioned
+`sqlsimtools` Homebrew bottle:
+[installation guide](../INSTALL.md#install-on-macos-arm64-homebrew) and
+[macOS guide](MACOS-PRIVATE-PREVIEW.md). It supplies isolated Python 3.11,
+wheels, and the OpenSSL-aware `libexec/python` launcher for CLI and Studio;
+no user-created venv or manual pip setup is required. Run `sqlpysim` on PATH.
+The instructions below apply to source/standalone Python setups.
+
 Before installing, check that Python 3.10 or later is available, then after
 installing the requirements below, check that the `mssql-python` driver imports:
 

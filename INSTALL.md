@@ -18,12 +18,13 @@ Replace `<version>` with the release version shown on GitHub.
 | sqlsim | Ubuntu 24.04/26.04 LTS x64 | `sqlsim-<version>-linux-x64.tar.gz` |
 | sqlpysim | Windows or Ubuntu with Python 3.10+ | `sqlpysim-<version>-src.zip` |
 | sqlsimtools: sqlsim Studio with the complete sqlsim and sqlpysim packages | Windows x64 | `sqlsimtools-<version>-win-x64.zip` |
+| All three tools, starting with 1.1.0 | macOS 15+ ARM64 (Apple Silicon) | [Versioned Homebrew bottle](#install-on-macos-arm64-homebrew) |
 
 The newest release is always at
 <https://github.com/microsoft/sqlsimtools/releases/latest>; older versions are on
 the [Releases](https://github.com/microsoft/sqlsimtools/releases) page.
 
-sqlsim Studio on Ubuntu x64, Windows ARM64, and macOS ARM64 is a controlled
+sqlsim Studio on Ubuntu x64 and Windows ARM64 is a controlled
 Private Preview for invited testers. Those packages are not attached to the
 public GitHub Release. Do not treat a preview artifact as a supported public
 release unless its release notes say otherwise. To ask for access, open a
@@ -31,6 +32,108 @@ release unless its release notes say otherwise. To ask for access, open a
 
 Validated driver versions, and what to expect from newer driver releases, are
 documented in [DRIVER-COMPATIBILITY.md](DRIVER-COMPATIBILITY.md).
+
+## Install on macOS ARM64 (Homebrew)
+
+Starting with **1.1.0**, all three tools are **Public Preview** on Apple
+Silicon with macOS 15 or later. Intel Macs are not supported. These instructions
+apply after the selected release is published; the older 1.0.0 release does
+not include Homebrew assets.
+
+Install [Homebrew](https://brew.sh) using its official instructions. Check
+`uname -m` reports `arm64` and `brew --prefix` reports `/opt/homebrew`; do not
+install this bottle through an Intel/Rosetta Homebrew.
+
+Install Microsoft's ODBC Driver 18 (required by native sqlsim). Accept the
+driver license only if you agree to it:
+
+```bash
+brew tap microsoft/mssql-release https://github.com/Microsoft/homebrew-mssql-release
+brew trust microsoft/mssql-release
+HOMEBREW_ACCEPT_EULA=Y brew install msodbcsql18
+odbcinst -q -d -n 'ODBC Driver 18 for SQL Server'
+```
+
+Create a local tap once. If `microsoft/sqlsimtools` already appears in
+`brew tap`, skip `brew tap-new`:
+
+```bash
+brew tap-new --no-git microsoft/sqlsimtools
+```
+
+Download the formula from the **specific official release**, not from a
+development branch. Review it before trusting and installing it:
+
+```bash
+version=1.1.0
+formula="$(brew --repository microsoft/sqlsimtools)/Formula/sqlsimtools.rb"
+curl --fail --location --output "$formula" \
+  "https://github.com/microsoft/sqlsimtools/releases/download/v${version}/sqlsimtools.rb"
+cat "$formula"
+brew trust microsoft/sqlsimtools
+brew install --force-bottle microsoft/sqlsimtools/sqlsimtools
+brew test microsoft/sqlsimtools/sqlsimtools
+sqlsim --version
+sqlpysim --version
+sqlsimstudio
+```
+
+The formula pins the release version, source commit, payload SHA-256, and
+bottle SHA-256. Homebrew verifies the downloaded bottle. The release also
+includes `SHA256SUMS-macos.txt` for independent verification of its macOS
+assets. `sqlsimtools-<version>-macos-arm64.tar.gz` is the formula's prebuilt
+payload, not a standalone recommended installer or a source-build archive.
+
+Homebrew supplies Python 3.11, OpenSSL, and unixODBC, and installs the pinned
+Python driver from included wheels into an isolated environment. No separate
+Python, pip, .NET installation, or activated virtual environment is needed.
+Launch Studio through `sqlsimstudio`, so it discovers both engines and the
+same OpenSSL-aware Python launcher used by `sqlpysim`. PowerShell is only
+needed for optional PowerShell examples/test suites, not normal tool use.
+
+For a first Azure SQL query, use an access token from an authorized Azure CLI
+session, passed on stdin:
+
+```bash
+az account get-access-token --resource https://database.windows.net \
+  --query accessToken -o tsv |
+  sqlsim -S <server>.database.windows.net -d <database> -T - -N m -Q "SELECT 1"
+```
+
+Use the same arguments with `sqlpysim`. For SQL authentication use `-U` with
+`-P -` and pass the password on stdin. Entra interactive (`-A` without a
+noninteractive method) is not supported on macOS. Run only against authorized
+databases; start with one connection before increasing load.
+
+**Distribution limits:** Developer ID signing and Apple notarization are not
+provided. Human clean-Mac/quarantine and Safari acceptance was not obtained;
+automated build, install, startup, and recorded SQL checks do not prove those
+experiences. If macOS blocks execution, stop and report the exact message.
+Do not disable Gatekeeper or remove quarantine attributes. Studio uses system
+ICU on macOS, so culture-sensitive comparisons may differ from Windows/Linux.
+
+### Upgrade or uninstall the macOS package
+
+This is a release-file-backed local tap, not an automatically updated remote
+tap. `brew update` alone does not fetch a new sqlsimtools formula. Download and
+review the desired version's formula using the commands above, then:
+
+```bash
+brew upgrade --force-bottle microsoft/sqlsimtools/sqlsimtools
+brew test microsoft/sqlsimtools/sqlsimtools
+```
+
+To remove the package:
+
+```bash
+brew uninstall sqlsimtools
+brew untap microsoft/sqlsimtools
+```
+
+Uninstall does not remove Studio's per-user settings or saved results.
+If you installed the older experiment, first run `brew uninstall
+sqlsimtools-preview` to avoid its conflicting command names; the stable
+package does not overwrite that installation silently.
 
 ## Install sqlsim on Windows
 

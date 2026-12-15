@@ -2,6 +2,12 @@
 
 This guide helps new developers set up the complete development environment for sqlpysim using VS Code.
 
+For released 1.1.0+ use on macOS 15+ Apple Silicon, use the
+[Homebrew installation guide](../INSTALL.md#install-on-macos-arm64-homebrew).
+The `sqlsimtools` formula provides isolated Python 3.11 and wheels plus the
+OpenSSL-aware `libexec/python` launcher for CLI and Studio; no user-created
+venv is needed. The setup below is for source development only.
+
 **How This Tool Was Built:**
 100% of the code, scripts, and documentation for sqlpysim was developed with GitHub Copilot in Visual Studio Code using various AI models, but 100% orchestrated by Bob Ward.
 
@@ -88,7 +94,7 @@ python -m venv .venv
 # Activate (Windows)
 .\.venv\Scripts\Activate.ps1
 
-# Activate (Linux/macOS)
+# Activate (Linux/macOS source development; Homebrew users need no venv)
 source .venv/bin/activate
 ```
 

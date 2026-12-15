@@ -15,7 +15,7 @@ SQL workload engineering tools for SQL Server, Azure SQL, and SQL database in Mi
 | --- | --- | --- | --- |
 | **sqlsim** | C++ / ODBC | General-purpose SQL query / workload simulator and load tester | [`sqlsim/`](sqlsim/) |
 | **sqlpysim** | Python / mssql-python | Public Preview Python port sharing sqlsim's core query and workload interface; see [release limitations](RELEASE-NOTES.md) | [`sqlpysim/`](sqlpysim/) |
-| **sqlsim Studio** | .NET 10 / browser UI | Local browser companion for configuring, running, monitoring, replaying, and comparing workloads | [`sqlsimstudio/`](sqlsimstudio/) — _v1.0 Public Preview: Windows x64; Private Preview: Ubuntu x64 / Windows ARM64 / macOS ARM64_ |
+| **sqlsim Studio** | .NET 10 / browser UI | Local browser companion for configuring, running, monitoring, replaying, and comparing workloads | [`sqlsimstudio/`](sqlsimstudio/) — _Public Preview: Windows x64, macOS 15+ ARM64 via Homebrew from 1.1.0; Private Preview: Ubuntu x64 / Windows ARM64_ |
 
 ## Futures
 
@@ -87,7 +87,9 @@ sqlsim Studio is a self-contained loopback application. It opens the user's
 installed browser and serves embedded local assets. Its public Windows x64
 release is the sqlsimtools package, which places Studio in `sqlsimstudio/`
 beside the complete sqlsim x64 and sqlpysim packages that it runs as engines.
-Ubuntu x64, Windows ARM64, and macOS ARM64 are controlled Private Preview
+Starting with 1.1.0, all three tools are Public Preview on macOS 15+ ARM64
+through [Homebrew](INSTALL.md#install-on-macos-arm64-homebrew).
+Studio on Ubuntu x64 and Windows ARM64 remains controlled Private Preview
 platforms for invited testers and are not included in public release assets.
 The saved configuration file contract is documented in
 [sqlsimstudio/CONFIGURATION.md](sqlsimstudio/CONFIGURATION.md).

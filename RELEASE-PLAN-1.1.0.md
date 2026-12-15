@@ -7,7 +7,27 @@ for 1.1; the Studio dependency fix is required. SQL Server 2025 is the fully
 validated on-premises target. The user-facing feature scope and ship date are
 still subject to final acceptance.
 
-## Current candidate (2026-12-09)
+## macOS release decision (2026-12-14)
+
+- Target release date: 2026-12-15. The maintainer explicitly waived waiting
+  for private macOS tester replies. This supersedes older feedback gates in
+  this document and the historical support/signing plans; **human clean-Mac,
+  quarantine, and Safari acceptance was not obtained**, not passed.
+- All three tools are promoted to **Public Preview on Apple Silicon, macOS
+  15+**, through a versioned Homebrew bottle starting with 1.1.0. No Intel Mac
+  support or signed/notarized distribution is claimed. Do not bypass Gatekeeper.
+  Studio Ubuntu x64/Windows ARM64 remain Private Preview.
+- The normal release workflow now includes same-commit macOS source/kit
+  validation, bottle assembly, fresh-runner install/offline/Studio startup
+  checks, and uninstall/reinstall. It stages the payload, bottle, formula,
+  and macOS checksum manifest alongside the existing five public packages.
+- The new wiring requires an actual successful RC run before tagging; a
+  prior preview or green source-only run does not validate it. Final release
+  sign-off, dependency auditing, applicable live checks, exact-final-commit RC,
+  and post-publication public-URL checks remain separate. This change does
+  not authorize a tag, merge, or publication.
+
+## Candidate evidence recorded 2026-12-09
 
 - All five in-tree version declarations are stamped `1.1.0` for an
   Actions-only `1.1.0-rc1` dry run. This does not create a release tag,
@@ -25,9 +45,8 @@ still subject to final acceptance.
   test infrastructure without approval. Record any unavailable platform or
   authentication checks explicitly rather than treating older evidence as
   a pass on the final candidate.
-- Real-Mac Homebrew installation/launch acceptance remains required before
-  tagging or publishing. Version stamping and RC testing can proceed while
-  awaiting that feedback.
+- The former real-Mac feedback requirement was waived on 2026-12-14 as
+  recorded above. Final candidate validation remains required.
 
 ### Candidate validation evidence (2026-12-09)
 
@@ -54,8 +73,8 @@ still subject to final acceptance.
   database run or human desktop acceptance.
 - No fresh Linux, macOS, or Windows ARM64 live SQL/authentication matrix was
   run for RC1, and no new Azure resources were provisioned. Prior platform
-  evidence remains historical. Real-Mac feedback and final release sign-off
-  remain outstanding; do not tag or publish automatically. Any subsequent
+  evidence remains historical. Human Mac acceptance was not obtained; final
+  release sign-off remains outstanding. Do not tag or publish automatically. Any subsequent
   release commit still requires a passing dry run on that exact commit.
 
 ## Resume on another computer (2026-12-05 UTC handoff)
@@ -126,7 +145,7 @@ still subject to final acceptance.
 | Deferred | [#52: Local native Azure SQL connection loss](https://github.com/microsoft/sqlsimtools/issues/52) | Investigate long-lived local Windows x64 Entra connection failures after 1.1.0. Not a release blocker; preserve incomplete native full-suite coverage rather than marking it passed. |
 | Include | [On-demand live validation](#on-demand-live-validation) | Add a manually started GitHub Actions workflow and a repository skill so live suites no longer depend on the maintainer's machines. Build it one platform at a time, starting with Ubuntu x64 against SQL Server 2025. |
 | Already on main | [Changes since v1.0.0](https://github.com/microsoft/sqlsimtools/compare/v1.0.0...main) | Account for packaging and CI changes when testing. The [macOS tester kits](https://github.com/microsoft/sqlsimtools/pull/44) and [Ubuntu / Windows ARM64 Studio kits](https://github.com/microsoft/sqlsimtools/pull/45) remain Private Preview. Their availability is not a public platform launch. |
-| Release gate | [macOS Homebrew tester feedback](https://github.com/microsoft/sqlsimtools/releases/tag/homebrew-macos-preview-20261203.1) | Receive and review real-Mac feedback on the updated three-tool Homebrew preview before launching 1.1.0. Resolve reported installation/launch blockers and retest fixes; green CI alone does not satisfy this gate. |
+| Waived 2026-12-14 | [macOS Homebrew tester feedback](https://github.com/microsoft/sqlsimtools/releases/tag/homebrew-macos-preview-20261203.1) | Do not wait for replies. Human desktop/quarantine/Safari acceptance is unavailable, not passed. Same-commit automated release/bottle checks and explicit distribution limitations remain required. |
 | Deferred | [#35 XEL ordering](https://github.com/microsoft/sqlsimtools/issues/35), [#39 replay timing and ordering](https://github.com/microsoft/sqlsimtools/issues/39) | Both concern replay and are deferred beyond 1.1.0 per the 2026-12-03 scope decision. #35 covers capture/conversion ordering; #39 adds timed and cross-session replay. Neither is a prerequisite for shipping 1.1.0. |
 | Deferred | [#36 parser evaluation](https://github.com/microsoft/sqlsimtools/issues/36) | Defer the generated-parser evaluation beyond 1.1.0 per the 2026-12-03 scope decision. No specific parsing failure is identified in this issue; the architectural evaluation is not a release prerequisite. |
 | Include | [#34 path length](https://github.com/microsoft/sqlsimtools/issues/34) | Implemented: remove arbitrary input/replay path caps and report OS reasons for file-open failures, with Windows long-path guidance. Windows x64/ARM64 and WSL Ubuntu builds pass. Offline validation: 9 Windows path checks (including 4,236-character input/replay paths), 7 Linux path checks, 19 Linux smoke checks, and 15 Windows replay checks. Live SQL Server 2025 validation on 2026-12-03: 48/48 smoke and 254/254 executed full-suite checks pass with `-SkipScale` and the normal capability skips, plus six end-to-end extended-path checks; see below. |
@@ -1382,18 +1401,12 @@ Related workload ideas remain tracked in [BACKLOG.md](BACKLOG.md).
    every platform built so far on the release-candidate commit, and complete
    the manual checks it cannot cover. Tag the same tested commit only after the
    checks pass. Do not alter published 1.0.0 assets.
-4. **Review Homebrew feedback before launch.** Wait for feedback in
-   [#25](https://github.com/microsoft/sqlsimtools/issues/25) or additional
-   testers' Private Preview requests on the
-   [updated unsupported Homebrew preview](https://github.com/microsoft/sqlsimtools/releases/tag/homebrew-macos-preview-20261203.1).
-   Record installation and macOS security-prompt behavior for sqlsim, sqlpysim,
-   and Studio, browser launch, and Studio detection of both engines; distinguish
-   any live-query results from offline checks. Resolve reported installation
-   or launch blockers and obtain retest feedback before tagging or publishing
-   1.1.0. The current preview uses the `1.1.0` development sources above,
-   before final version stamping, so its feedback does not replace final
-   release-candidate validation. No reply or green CI is not acceptance,
-   and feedback does not itself promote macOS out of Private Preview.
+4. **Validate Homebrew release delivery.** The 2026-12-14 decision above
+   removes waiting for tester replies. Require the new macOS release/bottle
+   jobs to pass on the final candidate and inspect the four staged macOS
+   assets. Keep human desktop/quarantine/Safari coverage explicitly unverified.
+   After publication, follow the versioned public installation instructions
+   without a seeded cache; do not treat an unpublished URL as tested.
 
 **When to reconsider 1.0.1:** no affected Studio call path has been confirmed.
 If new evidence shows exposure in the shipped app, or the 1.1 schedule slips

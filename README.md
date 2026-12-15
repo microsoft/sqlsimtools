@@ -41,10 +41,10 @@
 
 > [!NOTE]
 > **Preview status.** sqlsim and sqlpysim are Public Preview on Windows and
-> Ubuntu x64. Their macOS ARM64 paths are invitation-only Private Preview for
-> customers and testers helping validate platform support. sqlsim Studio is
-> Public Preview on Windows x64. sqlsim Studio on Ubuntu x64, Windows ARM64,
-> and macOS ARM64 remains invitation-only Private Preview while platform
+> Ubuntu x64. Starting with 1.1.0, all three tools are also Public Preview on
+> macOS 15+ ARM64 through [Homebrew](INSTALL.md#install-on-macos-arm64-homebrew).
+> sqlsim Studio is Public Preview on Windows x64. Studio on Ubuntu x64 and
+> Windows ARM64 remains invitation-only Private Preview while platform
 > testing continues. To ask for access, open a
 > [Private Preview request](https://github.com/microsoft/sqlsimtools/issues/new?template=private-preview.yml).
 
@@ -70,6 +70,7 @@ for the complete changes since 1.0.0:
 - Studio Live A/B comparisons, recent connections, and updated Python/Studio drivers.
 - Native output, statistics, startup, and file-path fixes.
 - Shared workload examples and hands-on tutorials with Studio screenshots.
+- macOS 15+ ARM64 Public Preview for all three tools through versioned Homebrew bottles.
 
 ## Get Started
 
@@ -85,6 +86,7 @@ later.
 | Everything: sqlsim Studio plus both command-line engines, Windows x64 | `sqlsimtools-<version>-win-x64.zip` |
 | The native command-line tool | `sqlsim-<version>-win-x64.zip`, `sqlsim-<version>-win-arm64.zip`, or `sqlsim-<version>-linux-x64.tar.gz` (Ubuntu) |
 | The Python command-line tool, Windows or Ubuntu | `sqlpysim-<version>-src.zip` |
+| All three tools on Apple Silicon, macOS 15+ (1.1.0 onward) | [Homebrew installation](INSTALL.md#install-on-macos-arm64-homebrew) |
 
 `<version>` is the release number, for example `1.0.0`. Older versions are on
 the [Releases](https://github.com/microsoft/sqlsimtools/releases) page.

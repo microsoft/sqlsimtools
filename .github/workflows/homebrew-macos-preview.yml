@@ -76,6 +76,9 @@ jobs:
           ruby -rdigest -e '
             text = File.read(ARGV[0])
             replacements = {
+              "@@FORMULA_CLASS@@" => "SqlsimtoolsPreview",
+              "@@DESCRIPTION@@" => "Unsupported Apple Silicon preview of sqlsim, sqlpysim, and sqlsim Studio",
+              "@@STATUS@@" => "Unsupported Homebrew experiment for Apple Silicon, macOS 15+.",
               "@@SOURCE_URL@@" => ENV.fetch("SOURCE_URL"),
               "@@SOURCE_SHA256@@" => Digest::SHA256.file(ENV.fetch("SOURCE_ARCHIVE")).hexdigest,
               "@@SOURCE_COMMIT@@" => ENV.fetch("SOURCE_COMMIT"),

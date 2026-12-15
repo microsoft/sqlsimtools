@@ -2,17 +2,27 @@
 
 sqlsim Studio is a local browser interface for configuring, running, monitoring, and comparing sqlsimtools workloads. It is under active development.
 
-> **Version 1.0 preview status:** Windows x64 is **Public Preview**. Ubuntu x64,
-> Windows ARM64, and macOS ARM64 are **Private Preview** for invited testers
-> while platform validation and packaging are completed. Private Preview builds
-> are not attached to the public GitHub Release.
+> **Version 1.1.0 preview status:** Windows x64 and macOS 15+ Apple Silicon
+> ARM64 are **Public Preview**. Ubuntu x64 and Windows ARM64 remain **Private
+> Preview** for invited testers. Private Preview builds are not attached to
+> the public GitHub Release.
 
 | Platform | Architecture | Stage | Distribution |
 | --- | --- | --- | --- |
 | Windows | x64 | Public Preview | Public release asset |
 | Ubuntu 24.04/26.04 LTS | x64 | Private Preview | Invited testers; platform validation required |
 | Windows | ARM64 | Private Preview | Invited testers; native validation required |
-| macOS | ARM64 | Private Preview | Invited testers; signing, notarization, and native validation required |
+| macOS 15+ | ARM64 (Apple Silicon) | Public Preview | Versioned `sqlsimtools` Homebrew bottle |
+
+### Install on macOS
+
+Follow the [Homebrew installation guide](../INSTALL.md#install-on-macos-arm64-homebrew)
+or [macOS guide](MACOS-PRIVATE-PREVIEW.md). Install Microsoft's ODBC Driver 18
+manually, then the `sqlsimtools` formula, and launch `sqlsimstudio` on PATH.
+The formula also provides `sqlsim` and `sqlpysim`, isolated Python 3.11 plus
+wheels, and the OpenSSL-aware `libexec/python` launcher for CLI and Studio.
+No user-created Python venv or .NET runtime installation is needed.
+Signing/notarization are not provided; never bypass Gatekeeper.
 
 ### Invited Ubuntu and Windows ARM64 testing
 
@@ -41,9 +51,10 @@ Studio targets current stable releases of:
 
 Internet Explorer and legacy embedded webviews are not supported. Studio uses standard HTML, CSS, JavaScript, Fetch, Canvas, Server-Sent Events, and secure cookies.
 
-Browser compatibility does not imply equal package maturity: Windows x64 is
-the Public Preview platform; Ubuntu x64, Windows ARM64, and macOS ARM64 remain
-Private Preview for invited testers.
+Browser compatibility does not imply equal package maturity or human
+acceptance: Windows x64 and macOS ARM64 are Public Preview; Ubuntu x64 and
+Windows ARM64 remain Private Preview. Human Mac/Safari acceptance has not
+been established by public availability.
 
 ### Tested browsers
 
@@ -56,7 +67,7 @@ the live GUI suite and manual acceptance test check that Studio works end to end
 | Windows x64 | Google Chrome | Yes | Yes | Tested |
 | Windows x64 | Firefox | Yes | No | Not supported on Windows; layout only |
 | Ubuntu x64 (Private Preview) | Edge, Chrome, Firefox | Approximated by the wide-font pass | No | Not tested |
-| macOS ARM64 (Private Preview) | Safari, Edge, Chrome, Firefox | Safari's WebKit engine on Windows only | No | Not tested |
+| macOS ARM64 (Public Preview) | Safari, Edge, Chrome, Firefox | Safari's WebKit engine on Windows only | No | Not tested on Mac |
 | Windows ARM64 (Private Preview) | Edge, Chrome | No | No | Not tested |
 
 ## Architecture
@@ -84,7 +95,7 @@ queryStore --> target
 - **Program.cs** - Loopback host, bootstrap/session security, static assets, API endpoints, and browser launch
 - **StudioRunManager** - Validates requests, stages bounded private inputs, launches and cancels workload processes, and translates their output into Studio events and results
 - **QueryStoreCollector** - Takes optional read-only before/after Query Store snapshots through `Microsoft.Data.SqlClient`
-- **Packaged engines** - A native sqlsim binary matching the package runtime, plus sqlpysim source and requirements for users who install Python support
+- **Packaged engines** - A native sqlsim binary matching the package runtime, plus sqlpysim source and requirements; the macOS Homebrew formula supplies Python support
 
 The browser never connects directly to SQL Server. Secrets stay in server
 memory and are sent to child processes through redirected standard input, not
@@ -99,7 +110,7 @@ Origin, and loopback checks protect the local API boundary.
 | Windows | x64 | Public Preview |
 | Ubuntu 24.04/26.04 LTS | x64 | Private Preview for invited testers |
 | Windows | ARM64 | Private Preview for invited testers |
-| macOS | ARM64 | Private Preview for invited testers |
+| macOS 15+ | ARM64 (Apple Silicon) | Public Preview; Homebrew bottle from 1.1.0 |
 
 ## Current Implementation
 
@@ -124,7 +135,7 @@ The production skeleton currently provides:
 - App settings with Light, Dark, System, and six color themes, saved per user across restarts
 - Versioned local JSON configuration save/load with secrets excluded
 - Studio-owned Query Store before/after aggregate deltas with read-only preflight
-- Self-contained Windows and Linux packages with embedded browser assets and the matching native sqlsim binary
+- Self-contained Windows, Linux, and macOS packages with embedded browser assets and the matching native sqlsim binary
 
 Studio offers structured JSON telemetry for monitoring and metrics, or bounded
 console output for viewing result rows. Console mode omits `-json` and

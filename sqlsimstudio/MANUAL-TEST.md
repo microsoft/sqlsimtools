@@ -16,14 +16,23 @@ inputs it references live in
 Record these values before testing. Do not record passwords, access tokens, or
 bootstrap URLs.
 
+In 1.1.0, Windows x64 and macOS 15+ Apple Silicon ARM64 are Public Preview;
+Ubuntu Studio and Windows ARM64 remain Private Preview. macOS installation
+uses the [versioned Homebrew bottle](../INSTALL.md#install-on-macos-arm64-homebrew)
+and the `sqlsimstudio` command, with the formula's supplied Python environment
+for sqlpysim. Do not create a separate venv for that path. The Windows build
+commands below are not macOS installation steps. Public availability and
+automated checks do not mark any human Mac/Safari acceptance item as passed.
+Record native browser evidence separately; never bypass Gatekeeper.
+
 | Field | Value |
 | --- | --- |
 | Date / tester | |
 | Git commit | |
-| Version / platform stage | `1.0.0` / Public Preview or Private Preview |
-| Package path | `build/win-x64/SqlSimStudio.exe` |
+| Version / platform stage | `1.1.0` / Public Preview or Private Preview |
+| Package path / formula version | Windows: `build/win-x64/SqlSimStudio.exe`; macOS: `brew list --versions sqlsimtools` |
 | Package SHA-256 | |
-| Windows version | |
+| OS version / CPU architecture | |
 | Browser and version | |
 | SQL Server / database | |
 | ODBC driver version | |

@@ -25,6 +25,48 @@ This plugin supplies agent guidance, not the sqlpysim runtime. Install a
 [sqlpysim release](https://github.com/microsoft/sqlsimtools/releases) in the
 workspace and install its Python requirements before running a workload.
 
+For macOS, use the Homebrew installation below instead of the standalone
+Python requirements setup.
+
+### macOS ARM64 Public Preview (1.1.0+)
+
+For Apple Silicon with macOS 15+, use the versioned `sqlsimtools` Homebrew
+bottle. See the [installation guide](https://github.com/microsoft/sqlsimtools/blob/main/INSTALL.md#install-on-macos-arm64-homebrew).
+Install the manual ODBC prerequisite for the included sqlsim engine first:
+
+```bash
+brew tap microsoft/mssql-release https://github.com/Microsoft/homebrew-mssql-release
+brew trust microsoft/mssql-release
+HOMEBREW_ACCEPT_EULA=Y brew install msodbcsql18
+brew tap-new --no-git microsoft/sqlsimtools
+curl -fL https://github.com/microsoft/sqlsimtools/releases/download/v1.1.0/sqlsimtools.rb \
+  -o "$(brew --repository microsoft/sqlsimtools)/Formula/sqlsimtools.rb"
+brew trust microsoft/sqlsimtools
+brew install --force-bottle microsoft/sqlsimtools/sqlsimtools
+sqlpysim --version
+```
+
+Skip `brew tap-new` if that local tap already exists. The formula installs
+the public commands `sqlsim`, `sqlpysim`, and `sqlsimstudio`, isolated Python
+3.11 plus wheels, and the OpenSSL-aware `libexec/python` launcher for CLI and
+Studio. No user-created venv or pip setup is required. Public release assets
+are `sqlsimtools-<version>-macos-arm64.tar.gz` (binary source payload for the
+formula), `sqlsimtools.rb`,
+`sqlsimtools-<version>.arm64_sequoia.bottle.tar.gz`, and `SHA256SUMS-macos.txt`.
+Use the formula/bottle as the normal install path, not manual extraction.
+Signing/notarization are not provided; never bypass Gatekeeper or remove
+quarantine. Do not infer human Mac/Safari acceptance from Public Preview.
+Windows ARM64 and Ubuntu Studio remain Private Preview.
+
+Use the Homebrew command on PATH instead of `python sqlpysim.py`; for example:
+
+```bash
+printf '%s\n' "$SQL_TOKEN" |
+  sqlpysim -S <server>.database.windows.net -d <database> -T - -Q "SELECT 1"
+```
+
+### Standalone entry-point discovery
+
 Resolve the entry point in this order:
 1. Workspace release overlay: `python .\sqlpysim\sqlpysim.py`.
 2. An installed `sqlpysim` command on `PATH`.
@@ -86,7 +128,7 @@ python .\sqlpysim\sqlpysim.py -S localhost -E -C -Q "SELECT 1" -n 4 -r 500 -quer
 $password | python .\sqlpysim\sqlpysim.py -S localhost -U testuser -P - -Q "SELECT 1"
 ```
 
-## Installation prerequisite
+## Standalone Python installation prerequisite
 ```powershell
 python -m pip install -r .\sqlpysim\requirements.txt
 ```

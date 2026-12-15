@@ -1,6 +1,6 @@
 ---
 name: sqlsimstudio
-description: "Use when a user wants to install, launch, configure, authenticate, run, monitor, compare, or troubleshoot released sqlsim Studio, including the Windows package, browser bootstrap, sqlsim or sqlpysim workloads, JSON results, Query Store statistics, cancellation, saved configurations, themes, or A/B comparisons. DO NOT USE FOR: source builds, CI, repository manual acceptance testing, or repository load-test tier recording."
+description: "Use when a user wants to install, launch, configure, authenticate, run, monitor, compare, or troubleshoot released sqlsim Studio, including Windows packages, macOS ARM64 Homebrew bottles, browser bootstrap, sqlsim or sqlpysim workloads, JSON results, Query Store statistics, cancellation, saved configurations, themes, or A/B comparisons. DO NOT USE FOR: source builds, CI, repository manual acceptance testing, or repository load-test tier recording."
 ---
 
 # Use sqlsim Studio
@@ -22,17 +22,50 @@ data to a hosted service.
 
 ## Platform status
 
-| Platform | v1.0 status |
+| Platform | v1.1.0 status |
 | --- | --- |
 | Windows x64 | Public Preview release |
 | Ubuntu x64 | Private Preview for invited testers |
 | Windows ARM64 | Private Preview |
-| macOS ARM64 | Private Preview |
+| macOS 15+ Apple Silicon ARM64 | Public Preview; versioned Homebrew bottle |
 
 Do not direct a general user to a Private Preview package unless they already
 have access to it.
 
 ## Locate and launch the package
+
+### macOS ARM64 Homebrew
+
+See the [installation guide](https://github.com/microsoft/sqlsimtools/blob/main/INSTALL.md#install-on-macos-arm64-homebrew).
+Install Microsoft's ODBC Driver 18 prerequisite manually, then the bottle:
+
+```bash
+brew tap microsoft/mssql-release https://github.com/Microsoft/homebrew-mssql-release
+brew trust microsoft/mssql-release
+HOMEBREW_ACCEPT_EULA=Y brew install msodbcsql18
+brew tap-new --no-git microsoft/sqlsimtools
+curl -fL https://github.com/microsoft/sqlsimtools/releases/download/v1.1.0/sqlsimtools.rb \
+  -o "$(brew --repository microsoft/sqlsimtools)/Formula/sqlsimtools.rb"
+brew trust microsoft/sqlsimtools
+brew install --force-bottle microsoft/sqlsimtools/sqlsimtools
+sqlsimstudio
+```
+
+Skip `brew tap-new` if that local tap already exists. The `sqlsimtools`
+formula installs public commands `sqlsim`, `sqlpysim`, and `sqlsimstudio`.
+It supplies isolated Python 3.11, wheels, and the OpenSSL-aware
+`libexec/python` launcher for CLI and Studio. Both engines are included;
+no user-created Python venv or .NET runtime installation is needed.
+Public assets are `sqlsimtools-<version>-macos-arm64.tar.gz` (binary source
+payload for the formula), `sqlsimtools.rb`,
+`sqlsimtools-<version>.arm64_sequoia.bottle.tar.gz`, and `SHA256SUMS-macos.txt`.
+Use the formula/bottle, not payload extraction, as the normal install path.
+Signing/notarization are not provided. If macOS blocks execution, stop and
+report it; never bypass Gatekeeper or remove quarantine. Public Preview
+does not establish human Mac/Safari acceptance; Safari, Edge, Chrome, and
+Firefox on Mac remain browser targets rather than native acceptance evidence.
+
+### Windows x64 extracted package
 
 Studio's public Windows x64 release is `sqlsimtools-<version>-win-x64.zip`. It
 contains Studio plus the complete sqlsim x64 and sqlpysim packages:
@@ -75,8 +108,8 @@ Launch from the extracted sqlsimtools folder:
 .\sqlsimstudio\sqlsimstudio.exe
 ```
 
-To enable sqlpysim, create `.venv` in the sqlsimtools folder and install the
-sqlpysim requirements. Studio uses `SQLSIM_STUDIO_PYTHON_PATH`, then `.venv`
+For this Windows package, create `.venv` in the sqlsimtools folder and install
+the sqlpysim requirements. Studio uses `SQLSIM_STUDIO_PYTHON_PATH`, then `.venv`
 beside `sqlsimstudio.exe`, then `.venv` in the sqlsimtools folder, then
 `python` on `PATH`:
 
@@ -262,7 +295,7 @@ extracted sqlsimtools package, for the versioned format and limits.
 | Browser does not open | Confirm Studio is still running; relaunch from the package directory |
 | Bootstrap link fails | It is single-use; stop and relaunch Studio |
 | Engine missing | Keep the sqlsimtools layout intact and verify `sqlsim/x64/sqlsim.exe` or `sqlpysim/sqlpysim.py` |
-| sqlpysim unavailable | Create `.venv` in the sqlsimtools folder, install `sqlpysim/requirements.txt`, then refresh Studio |
+| sqlpysim unavailable | On Windows, create `.venv` in the sqlsimtools folder, install `sqlpysim/requirements.txt`, then refresh Studio. On macOS Homebrew, check the formula's supplied `libexec/python` launcher; do not create a replacement venv |
 | ODBC or TLS failure | Verify the packaged engine prerequisites, ODBC Driver 18, encryption, and certificate settings |
 | Authentication failure | Reacquire an expired token and verify the selected mode is supported on this platform |
 | Query Store unavailable | Verify it is read-write and the identity has the required performance-state permission |

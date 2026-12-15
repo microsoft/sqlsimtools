@@ -1,4 +1,4 @@
-# sqlsim Studio v1.0.0
+# sqlsim Studio v1.1.0
 
 User Manual for sqlsim Studio.
 
@@ -42,9 +42,8 @@ environments. It is **not intended for use against production systems**. High
 connection counts can generate significant load that affects availability and
 reliability. Always target dedicated test environments.
 
-**Preview status:** Windows x64 is Public Preview. Ubuntu x64, Windows ARM64,
-and macOS ARM64 are Private Preview for invited testers while platform
-validation and packaging are completed.
+**Preview status:** Windows x64 and macOS 15+ Apple Silicon ARM64 are Public
+Preview. Ubuntu x64 and Windows ARM64 remain Private Preview for invited testers.
 
 **Key capabilities:**
 
@@ -65,6 +64,24 @@ GitHub Copilot in Visual Studio Code using various AI models, but 100% orchestra
 Ward.
 
 ## Installation
+
+### macOS ARM64 (Homebrew)
+
+For 1.1.0+ on Apple Silicon with macOS 15+, follow the
+[Homebrew installation guide](../INSTALL.md#install-on-macos-arm64-homebrew)
+or [macOS guide](MACOS-PRIVATE-PREVIEW.md). Install Microsoft's ODBC Driver 18
+manually, then install the versioned bottle with the `sqlsimtools` formula.
+Launch `sqlsimstudio` on PATH; `sqlsim` and `sqlpysim` are also public commands.
+The formula supplies isolated Python 3.11, wheels, and the OpenSSL-aware
+`libexec/python` launcher for both CLI and Studio. No user-created venv,
+pip setup, or .NET installation is needed.
+
+Signing/notarization are not provided. If macOS blocks execution, stop and
+report it; never bypass Gatekeeper or remove quarantine. Public Preview is
+not evidence of human Mac/Safari acceptance. Current Safari, Edge, Chrome,
+and Firefox are browser targets, not a claim of completed native acceptance.
+
+### Windows x64 package
 
 1. Download `sqlsimtools-<version>-win-x64.zip` from the GitHub Release. It
    contains sqlsim Studio together with the complete sqlsim and sqlpysim
@@ -103,12 +120,17 @@ folders rather than carrying its own copies.
 - **A supported browser.** Current stable Microsoft Edge or Google Chrome on
   Windows; Edge, Chrome, or Firefox on Linux; Safari, Edge, Chrome, or Firefox
   on macOS. Internet Explorer and legacy embedded webviews are not supported.
-  Only Edge and Chrome on Windows x64 are tested; Linux and macOS are Private
-  Preview and their browsers are untested. See Tested browsers in README.md.
-- **Python 3.10 or later** *(optional)*. Only required to use the `sqlpysim`
-  engine. See [Enabling sqlpysim](#enabling-sqlpysim).
+  Only Edge and Chrome on Windows x64 are tested; Ubuntu remains Private
+  Preview and native macOS browser acceptance is not established.
+  See Tested browsers in README.md.
+- **Python 3.10 or later** *(optional for the Windows package)*. Only required
+  to use the `sqlpysim` engine. Homebrew supplies isolated Python 3.11 on
+  macOS. See [Enabling sqlpysim](#enabling-sqlpysim).
 
 ### Enabling sqlpysim
+
+Homebrew users skip this section: the formula provides the Python environment
+and OpenSSL-aware launcher used by CLI and Studio automatically.
 
 Create a Python environment named `.venv` in the sqlsimtools folder and install
 the sqlpysim dependencies:

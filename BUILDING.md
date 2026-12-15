@@ -112,11 +112,22 @@ Studio builds are self-contained and include the matching native sqlsim binary.
 See [sqlsimstudio/README.md](sqlsimstudio/README.md) for the supported platform
 matrix and package contents.
 
-### macOS ARM64 Private Preview candidates
+### macOS ARM64 candidates and Homebrew releases
+
+Starting with 1.1.0, all three tools are Public Preview on macOS 15+ Apple
+Silicon via [Homebrew](INSTALL.md#install-on-macos-arm64-homebrew).
+The normal release workflow calls
+[`release-macos.yml`](.github/workflows/release-macos.yml), reusing the source
+workflow below before building and fresh-runner testing the versioned bottle.
+Both RC and tag builds validate install/offline/startup/uninstall/reinstall;
+only tags create a draft release. See [release tooling](release/README.md#macos-homebrew-releases)
+for public asset names and the distinction between cached candidate checks
+and post-publication public-URL validation.
 
 The [macOS preview workflow](.github/workflows/sqlsim-macos-arm64-private-preview.yml)
 builds all three tools on a macOS 15 Apple Silicon runner using their existing
-build and publish scripts. To build an invited-tester candidate without
+build and publish scripts. Its legacy filename and internal artifact names
+retain `private-preview` for automation compatibility. To build a development candidate without
 creating a tag or public release:
 
 ```powershell
@@ -136,23 +147,23 @@ The artifact also contains `SHA256SUMS` and `BUILD-INFO.txt`; each archive
 includes the same build receipt. Distribute packages from the same successful
 run to the invited cohort. Downloading Actions artifacts requires signing in
 to GitHub, and the artifacts expire according to repository retention settings.
-Private Preview describes support status, not access control: artifacts in
-this public repository are not confidential.
+Development artifacts in this public repository are not confidential.
 
 The workflow extracts each archive before validation, runs CLI help/version
 and layout checks, verifies Studio and its native engine are ARM64, and runs
 Studio's offline startup smoke test. This does not validate live SQL
 connectivity, workload execution, Finder launch, signing, or notarization.
-Testers should follow the packaged preview guides and report sanitized results
-in their existing request issues. macOS candidates are not public release assets.
+Use public Homebrew instructions for releases and report sanitized issues.
+These unversioned development candidate archives are not public release assets.
 
 The tester kit extracts into a new folder and does not require a checkout.
 Its [README](release/macos-tester-README.md) documents dependencies, offline
 checks, explicit live/load-test consent, and reports. CI runs the offline tier
 from the extracted kit, not from source-tree paths. Relevant pull requests also
-run the macOS workflow. The long-term live-testing backend is deliberately
-undecided; see [MACOS-SUPPORT-PLAN.md](MACOS-SUPPORT-PLAN.md) for the maintained
-platform plan and promotion gates.
+run the macOS workflow. Prior hosted live SQL evidence and remaining human
+Mac/browser gaps are recorded in [RELEASE-PLAN-1.1.0.md](RELEASE-PLAN-1.1.0.md).
+See [MACOS-SUPPORT-PLAN.md](MACOS-SUPPORT-PLAN.md) for current maintenance policy
+and the superseded historical promotion proposal.
 
 ### Studio Ubuntu x64 and Windows ARM64 Private Preview kits
 

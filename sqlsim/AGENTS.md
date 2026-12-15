@@ -13,8 +13,9 @@ discovered automatically by skill-aware agents.
 
 sqlsim is a single-binary SQL workload simulator for SQL Server, Azure SQL
 Database, Azure SQL Managed Instance, and SQL database in Microsoft Fabric.
-It supports Windows x64/ARM64 and Ubuntu x64, multi-threaded execution, and
-JSON output for automation.
+It supports Windows x64, Ubuntu x64, and macOS 15+ Apple Silicon ARM64 in
+Public Preview, multi-threaded execution, and JSON output for automation.
+Windows ARM64 remains Private Preview.
 
 ## When to invoke sqlsim
 
@@ -31,6 +32,16 @@ JSON output for automation.
   generate schemas)
 
 ## Binary location
+
+On macOS 15+ Apple Silicon, prefer the 1.1.0+ versioned `sqlsimtools`
+Homebrew bottle and invoke `sqlsim` on PATH. See the
+[Homebrew installation guide](../INSTALL.md#install-on-macos-arm64-homebrew)
+and [macOS guide](MACOS-PRIVATE-PREVIEW.md). Install Microsoft's ODBC Driver 18
+manually first. The formula also provides `sqlpysim` and `sqlsimstudio`,
+isolated Python 3.11 and wheels, and an OpenSSL-aware `libexec/python`
+launcher for CLI and Studio; no user-created venv is needed.
+Signing/notarization are not provided; never bypass Gatekeeper. Public Preview
+does not establish human Mac/Safari acceptance.
 
 After extracting the release archive into your project root:
 
