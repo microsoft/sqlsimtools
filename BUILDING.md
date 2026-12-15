@@ -165,7 +165,14 @@ Mac/browser gaps are recorded in [RELEASE-PLAN-1.1.0.md](RELEASE-PLAN-1.1.0.md).
 See [MACOS-SUPPORT-PLAN.md](MACOS-SUPPORT-PLAN.md) for current maintenance policy
 and the superseded historical promotion proposal.
 
-### Studio Ubuntu x64 and Windows ARM64 Private Preview kits
+### Studio Ubuntu x64 and Windows ARM64 validation
+
+Both platforms become Public Preview in 1.1.0. The normal release workflow
+publishes standalone `sqlsimstudio-<version>-linux-x64.tar.gz` and
+`sqlsimstudio-<version>-win-arm64.zip` packages. It builds native Windows ARM64,
+then verifies extracted public archives on fresh Windows ARM64 and Ubuntu
+24.04/26.04 runners. The Linux archive is unchanged between Ubuntu targets.
+See [public package validation](release/README.md#public-standalone-studio-packages).
 
 For the **native Windows ARM64 engine gate** without building Studio kits:
 
@@ -249,15 +256,17 @@ Windows uses ZIP; Ubuntu uses tar.gz so executable permissions survive.
 
 The [kit README](release/studio-preview-tester-README.md) covers setup, examples,
 manual browser checks, explicit live/load consent, credential files, and reports.
-These platforms remain **Private Preview - testing only**, outside public release
-assets. Artifacts require GitHub sign-in and expire; they are not confidential.
-Use an existing Private Preview request issue for testing assistance and feedback.
+These legacy-named development validation kits are distinct from the versioned
+public packages. Actions artifacts require GitHub sign-in and expire; they are
+not confidential. Use public issues for sanitized testing feedback.
 
 Maintainers own these repeatable native build and offline package gates. Before
-promotion, separately record maintainer-controlled live smoke/full results,
+release sign-off, separately record available maintainer-controlled live smoke/full results,
 authentication/SQL-target coverage, real browser and clean-install evidence,
-and signing/distribution decisions. As with the [macOS support plan](MACOS-SUPPORT-PLAN.md),
-volunteers supplement rather than replace maintainer validation. No live backend,
+and signing/distribution limitations. Public Preview was explicitly approved
+without treating unperformed browser/desktop/live acceptance as passed. As with
+the [macOS support plan](MACOS-SUPPORT-PLAN.md), volunteers supplement rather
+than replace maintainer validation. No live backend,
 credentials, or infrastructure is selected or provisioned by this workflow.
 
 ## Prepare for source testing

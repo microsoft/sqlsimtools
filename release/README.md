@@ -34,13 +34,13 @@ as evidence that a release artifact is correct.
 | `build-macos-tester-kit.ps1` | Assembles a self-contained macOS test installation from validated candidate packages and canonical suites |
 | `run-macos-tests.ps1` | Tester-kit runner; defaults to offline checks, gates live/load testing, and writes JSON plus logs |
 | `macos-tester-README.md` | Instructions shipped as the tester kit's README |
-| `build-studio-preview-kit.ps1` | Stages Ubuntu x64/Windows ARM64 Studio Private Preview kits from existing publisher output and canonical Studio suites |
+| `build-studio-preview-kit.ps1` | Stages Ubuntu x64/Windows ARM64 Studio validation kits from existing publisher output and canonical Studio suites; legacy filename retained |
 | `run-studio-preview-tests.ps1` | Native-platform Studio tester runner with offline defaults, live/load consent, credential files, and JSON/log reports |
 | `test-studio-preview-kit.ps1` | Validates extracted Studio preview kit architecture, safety gates, failure reports, and complete offline results |
-| `studio-preview-tester-README.md` | Private Preview testing and feedback instructions shipped in both Studio kits |
+| `studio-preview-tester-README.md` | Public Preview validation/feedback instructions shipped in development kits |
 | `validate-package-layout.ps1` | Validates an extracted tool package and its documented entry points |
 | `check-release-version.ps1` | Confirms version parity across every shipped tool |
-| `stage-release-assets.ps1` | Stages five Windows/Linux/Python packages plus four macOS Homebrew assets; rejects missing/duplicate assets and invalid macOS checksums |
+| `stage-release-assets.ps1` | Stages seven Windows/Linux/Python packages plus four macOS Homebrew assets; rejects missing/duplicate assets and invalid macOS checksums |
 | `check-driver-updates.ps1` | Checks pinned and documented SQL driver versions |
 | `OverlayInstall.psm1` | Shared safe overlay-install implementation |
 | `test-overlay-install.ps1` | Windows overlay-install behavior tests |
@@ -48,6 +48,28 @@ as evidence that a release artifact is correct.
 | `sqlsimtools-bundle-README.md` | README placed in the assembled bundle |
 | `homebrew/sqlsimtools-preview.rb.in` | Shared formula template for stable `sqlsimtools` and the separate legacy preview experiment |
 | `homebrew/README.md` | Public macOS payload README |
+| `studio-release-README.md` | README for public standalone Ubuntu x64/Windows ARM64 Studio archives |
+
+## Public standalone Studio packages
+
+Starting with 1.1.0, `sqlsimstudio-<version>-linux-x64.tar.gz` and
+`sqlsimstudio-<version>-win-arm64.zip` are public release assets. Studio is at
+the archive root, beside its native engine, optional Python source/requirements,
+documentation, examples, licenses, and commit-linked `BUILD-INFO.json`.
+Windows x64 continues to use the complete sqlsimtools bundle.
+
+The normal release workflow builds Linux with the existing Ubuntu script and
+calls [`release-studio.yml`](../.github/workflows/release-studio.yml) for native
+Windows ARM64 building and fresh-runner validation. The exact Linux archive
+is extracted on both Ubuntu 24.04 and 26.04. Each verifier reuses the canonical
+kit assembler and safety/offline checks against the extracted bytes; there is
+no verifier rebuild or substitute executable. Draft creation waits for all
+three native verifiers. No live SQL target is provisioned or inferred.
+
+Public Preview is an explicit maintainer decision. Actual browser/desktop and
+fresh platform-specific live SQL/authentication coverage remains incomplete,
+not passed. Legacy workflow/helper/artifact names containing `private-preview`
+are retained for automation compatibility, not as the current support status.
 
 ## macOS Homebrew releases
 
@@ -59,7 +81,7 @@ a fresh Apple Silicon macOS 15 runner. Receipt checks require an actual bottle
 pour; CLI/Python/OpenSSL tests, the installed offline suites, Studio wrapper
 startup, and uninstall/reinstall must pass before the release job can run.
 
-Four public macOS assets join the existing five product packages:
+Four public macOS assets join the seven Windows/Linux/Python product packages:
 
 - `sqlsimtools-<version>-macos-arm64.tar.gz`: prebuilt formula payload, not source code.
 - `sqlsimtools-<version>.arm64_sequoia.bottle.tar.gz`: installable bottle.

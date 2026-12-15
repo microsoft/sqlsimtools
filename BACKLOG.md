@@ -14,7 +14,7 @@ specific item, open a
 | --- | --- | --- |
 | `sqlsim` | Windows x64, Windows ARM64, and Ubuntu x64 | Public Preview. |
 | `sqlpysim` | Source distribution validated on Windows x64 and Ubuntu 24.04 and 26.04 LTS x64 | Public Preview; compatibility work continues. |
-| `sqlsim Studio` | Public Preview on Windows x64; macOS 15+ ARM64 via Homebrew from 1.1.0 | Ubuntu x64 and Windows ARM64 remain Private Preview. All three tools gain macOS Public Preview in 1.1.0; human Mac/browser acceptance remains unverified. |
+| `sqlsim Studio` | Public Preview on Windows x64; from 1.1.0 also Ubuntu x64, Windows ARM64, and macOS 15+ ARM64 via Homebrew | Platform-specific real-browser/desktop and fresh live coverage gaps remain explicit; Public Preview is not blanket acceptance. |
 
 Platform support targets SQL Server, Azure SQL Database, Azure SQL Managed
 Instance, and SQL database in Microsoft Fabric. Starting with 1.1.0, SQL Server

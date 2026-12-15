@@ -225,11 +225,28 @@ validation claims for every service, edition, feature, or authentication mode.
 
 ### Packaging, preview platforms, and maintainer tooling
 
+- **Studio on Ubuntu 24.04/26.04 LTS x64 and Windows ARM64 becomes Public
+  Preview in 1.1.0.** The standalone public release archives are
+  `sqlsimstudio-<version>-linux-x64.tar.gz` and
+  `sqlsimstudio-<version>-win-arm64.zip`. Each includes the matching native
+  sqlsim engine, Python source/requirements, manuals, examples, and a
+  commit-linked `BUILD-INFO.json`; .NET is self-contained.
+- The release workflow validates extracted public packages on native Windows
+  ARM64 and Ubuntu 24.04/26.04, using the same unchanged Linux archive on both.
+  Engine help/version, native Python driver imports, Studio startup, and the
+  offline suite must pass before draft creation. Python remains optional for
+  normal use; Windows ARM64 requires native Python 3.11+ when enabled.
+- The maintainer explicitly chose Public Preview on 2026-12-14 without
+  waiting for private tester acceptance. Platform-specific real-browser,
+  clean-desktop, and fresh live SQL/authentication evidence remains
+  incomplete, not passed. Windows executables remain unsigned. See
+  [installation and upgrade instructions](INSTALL.md#install-studio-on-ubuntu-x64).
 - Maintain macOS ARM64 validation kits for all three tools and
-  Studio Private Preview kits for Ubuntu x64 and Windows ARM64, with canonical
+  Studio validation kits for Ubuntu x64 and Windows ARM64, with canonical
   offline tests, structured reports, and explicit consent for live/load tests.
-  The kits alone do not promote platforms; macOS promotion is the explicit
-  1.1.0 decision above. Studio Ubuntu/Windows ARM64 remain Private Preview.
+  The kits alone do not promote platforms; the explicit 1.1.0 promotion
+  decisions above do. Legacy internal workflow/artifact names may retain
+  `private-preview`; they are not access restrictions or current support labels.
 - Publish only versioned public release assets rather than additional
   unversioned aliases.
 - Add maintainer-dispatched live validation, native Windows ARM64 execution
@@ -279,8 +296,8 @@ GitHub account.
 | `sqlpysim` | Ubuntu 24.04/26.04 LTS x64 | Public Preview |
 | `sqlpysim` | macOS 15+ ARM64 | Public Preview starting with 1.1.0, via Homebrew |
 | `sqlsim Studio` | Windows x64 | Public Preview, shipped in `sqlsimtools-<version>-win-x64.zip` with the sqlsim x64 and sqlpysim packages |
-| `sqlsim Studio` | Ubuntu 24.04/26.04 LTS x64 | Private Preview for invited testers; platform validation remains incomplete |
-| `sqlsim Studio` | Windows ARM64 | Private Preview for invited testers; native validation and release packaging remain incomplete |
+| `sqlsim Studio` | Ubuntu 24.04/26.04 LTS x64 | Public Preview starting with 1.1.0, standalone archive; real-browser/desktop and fresh live coverage incomplete |
+| `sqlsim Studio` | Windows ARM64 | Public Preview starting with 1.1.0, native standalone archive; real-browser/desktop and fresh live coverage incomplete |
 | `sqlsim Studio` | macOS 15+ ARM64 | Public Preview starting with 1.1.0, via Homebrew; human Mac/browser acceptance not obtained; unsigned and not notarized |
 
 ## Known issues and limitations

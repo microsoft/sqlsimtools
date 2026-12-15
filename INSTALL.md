@@ -18,17 +18,18 @@ Replace `<version>` with the release version shown on GitHub.
 | sqlsim | Ubuntu 24.04/26.04 LTS x64 | `sqlsim-<version>-linux-x64.tar.gz` |
 | sqlpysim | Windows or Ubuntu with Python 3.10+ | `sqlpysim-<version>-src.zip` |
 | sqlsimtools: sqlsim Studio with the complete sqlsim and sqlpysim packages | Windows x64 | `sqlsimtools-<version>-win-x64.zip` |
+| sqlsim Studio with both engine payloads, starting with 1.1.0 | Ubuntu 24.04/26.04 LTS x64 | `sqlsimstudio-<version>-linux-x64.tar.gz` |
+| sqlsim Studio with both engine payloads, starting with 1.1.0 | Windows ARM64 | `sqlsimstudio-<version>-win-arm64.zip` |
 | All three tools, starting with 1.1.0 | macOS 15+ ARM64 (Apple Silicon) | [Versioned Homebrew bottle](#install-on-macos-arm64-homebrew) |
 
 The newest release is always at
 <https://github.com/microsoft/sqlsimtools/releases/latest>; older versions are on
 the [Releases](https://github.com/microsoft/sqlsimtools/releases) page.
 
-sqlsim Studio on Ubuntu x64 and Windows ARM64 is a controlled
-Private Preview for invited testers. Those packages are not attached to the
-public GitHub Release. Do not treat a preview artifact as a supported public
-release unless its release notes say otherwise. To ask for access, open a
-[Private Preview request](https://github.com/microsoft/sqlsimtools/issues/new?template=private-preview.yml).
+Starting with 1.1.0, Studio is Public Preview on all platforms listed above.
+Public Preview is for general evaluation, not a claim that every OS/browser,
+SQL target, or authentication combination has been validated. Development
+Actions artifacts are not substitutes for the versioned release packages.
 
 Validated driver versions, and what to expect from newer driver releases, are
 documented in [DRIVER-COMPATIBILITY.md](DRIVER-COMPATIBILITY.md).
@@ -240,6 +241,11 @@ sqlsim Studio is a local browser app for building, running, monitoring, and
 comparing workloads. It ships in the sqlsimtools Windows x64 package, which also
 contains the complete sqlsim and sqlpysim packages that Studio uses as its
 engines. Studio is self-contained; you do not need to install .NET.
+Starting with 1.1.0, standalone public packages also support
+[Ubuntu x64](#install-studio-on-ubuntu-x64) and
+[Windows ARM64](#install-studio-on-windows-arm64); macOS uses
+[Homebrew](#install-on-macos-arm64-homebrew).
+The following Windows x64 instructions describe the complete bundle.
 
 ### Prerequisites
 
@@ -323,6 +329,95 @@ The Markdown source is `sqlsimstudio\sqlsimstudio.md` in the package and
 [sqlsimstudio/sqlsimstudio.md](sqlsimstudio/sqlsimstudio.md) in this repository.
 See [sqlsimstudio/README.md](sqlsimstudio/README.md) for browser support,
 security behavior, and preview limitations.
+
+## Install Studio on Ubuntu x64
+
+Starting with 1.1.0, Ubuntu **24.04 and 26.04 LTS x64** are Public Preview
+platforms. Download `sqlsimstudio-<version>-linux-x64.tar.gz` after that release
+is published. Other Linux distributions and Linux ARM64 are not supported.
+
+1. Install unixODBC and Microsoft ODBC Driver 18 using Microsoft's
+   [Linux instructions](https://learn.microsoft.com/sql/connect/odbc/linux-mac/installing-the-microsoft-odbc-driver-for-sql-server).
+2. Use a graphical desktop session with current Edge, Chrome, or Firefox.
+   Studio binds to loopback; do not expose its port as a remote service.
+3. Extract the complete archive into a new directory:
+
+```bash
+mkdir sqlsimstudio-<version>
+tar -xzf sqlsimstudio-<version>-linux-x64.tar.gz -C sqlsimstudio-<version>
+cd sqlsimstudio-<version>
+./sqlsim/sqlsim --version
+./sqlsimstudio
+```
+
+Keep `sqlsim/`, `sqlpysim/`, `.github/`, examples, manuals, and native
+libraries beside Studio. No .NET installation is needed.
+
+To enable the optional Python engine, install Python 3.10+ and venv support
+using your OS package manager, then:
+
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install -r sqlpysim/requirements.txt
+export SQLSIM_STUDIO_PYTHON_PATH="$PWD/.venv/bin/python"
+./sqlsimstudio
+```
+
+See [Python platform prerequisites](sqlpysim/SETUP.md) if driver imports
+report a missing system library. Use access-token or SQL authentication;
+Entra interactive authentication is not supported on Linux.
+
+## Install Studio on Windows ARM64
+
+Starting with 1.1.0, use the native
+`sqlsimstudio-<version>-win-arm64.zip` on Windows ARM64, not the Windows x64
+bundle through emulation.
+
+1. Install **ARM64** Microsoft ODBC Driver 18 using Microsoft's
+   [download instructions](https://learn.microsoft.com/sql/connect/odbc/download-odbc-driver-for-sql-server).
+2. Use current Edge or Chrome.
+3. If you trust the official unsigned download, unblock the ZIP before
+   extraction, as in the Windows x64 instructions above. Respect managed
+   execution policy and security controls; stop and report blocked execution
+   rather than disabling protection.
+4. Extract to a new directory and launch the executable at its root:
+
+```powershell
+Unblock-File .\sqlsimstudio-<version>-win-arm64.zip
+Expand-Archive .\sqlsimstudio-<version>-win-arm64.zip -DestinationPath .\Studio-arm64
+cd .\Studio-arm64
+.\sqlsim\sqlsim.exe --version
+.\sqlsimstudio.exe
+```
+
+Keep the complete extracted directory intact. Studio and sqlsim are native
+ARM64; Studio is self-contained and does not need .NET installed.
+
+The optional Python engine requires **native ARM64 Python 3.11+**:
+
+```powershell
+python -c "import sysconfig; assert sysconfig.get_platform() == 'win-arm64', 'Install native ARM64 Python'"
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r .\sqlpysim\requirements.txt
+$env:SQLSIM_STUDIO_PYTHON_PATH = (Resolve-Path .\.venv\Scripts\python.exe).Path
+.\sqlsimstudio.exe
+```
+
+### Standalone package verification and upgrades
+
+Both standalone packages include `BUILD-INFO.json` with the release version,
+runtime, exact source commit, and Actions build URL. Native build, clean
+archive extraction, engine startup, Studio startup, and offline API suites
+are automated gates; the same Linux archive is checked on Ubuntu 24.04 and
+26.04. This does **not** establish real-browser/clean-desktop acceptance or
+fresh platform-specific live SQL/authentication coverage. Those remain
+explicit Public Preview gaps, not passing tests.
+
+To upgrade, shut down Studio, extract the newer archive into a new directory,
+and recreate any optional venv using its shipped requirements. Do not overlay
+different versions or architectures. Keep saved results and workloads outside
+the installation. To uninstall, shut down Studio and remove only its extracted
+installation directory; per-user settings and separately saved results remain.
 
 ## Install both command-line tools
 

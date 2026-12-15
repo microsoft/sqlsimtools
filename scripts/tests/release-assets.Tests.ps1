@@ -10,7 +10,8 @@ Describe 'Public release asset staging' {
         $script:macos = @('sqlsimtools-1.1.0-macos-arm64.tar.gz',
             'sqlsimtools-1.1.0.arm64_sequoia.bottle.tar.gz', 'sqlsimtools.rb')
         $script:packages = @('sqlsim-1.1.0-win-x64.zip', 'sqlsim-1.1.0-win-arm64.zip',
-            'sqlsim-1.1.0-linux-x64.tar.gz', 'sqlpysim-1.1.0-src.zip', 'sqlsimtools-1.1.0-win-x64.zip') + $script:macos
+            'sqlsim-1.1.0-linux-x64.tar.gz', 'sqlpysim-1.1.0-src.zip', 'sqlsimtools-1.1.0-win-x64.zip',
+            'sqlsimstudio-1.1.0-linux-x64.tar.gz', 'sqlsimstudio-1.1.0-win-arm64.zip') + $script:macos
         foreach ($name in $script:packages) {
             Set-Content -LiteralPath (Join-Path $script:inputRoot $name) -Value "fixture $name"
         }
@@ -21,12 +22,22 @@ Describe 'Public release asset staging' {
     }
 
     It 'stages exactly public packages and metadata, not internal preview artifacts' {
-        Set-Content (Join-Path $script:inputRoot 'sqlsimstudio-1.1.0-linux-x64.tar.gz') 'private preview'
+        Set-Content (Join-Path $script:inputRoot 'sqlsimstudio-linux-x64-private-preview-tester-kit.tar.gz') 'internal validation kit'
         & $script:stage -ArtifactDirectory $script:inputRoot -OutputDirectory $script:outputRoot -Version 1.1.0
         $actual = @(Get-ChildItem $script:outputRoot -File)
-        $actual.Count | Should -Be 9
+        $actual.Count | Should -Be 11
         @(Compare-Object ($script:packages + 'SHA256SUMS-macos.txt' | Sort-Object) ($actual.Name | Sort-Object)).Count |
             Should -Be 0
+    }
+
+    It 'requires each public Studio platform archive' -TestCases @(
+        @{ Name = 'sqlsimstudio-1.1.0-linux-x64.tar.gz' },
+        @{ Name = 'sqlsimstudio-1.1.0-win-arm64.zip' }
+    ) {
+        param($Name)
+        Remove-Item -LiteralPath (Join-Path $script:inputRoot $Name)
+        { & $script:stage -ArtifactDirectory $script:inputRoot -OutputDirectory $script:outputRoot -Version 1.1.0 } |
+            Should -Throw "*missing*$Name*"
     }
 
     It 'fails before copying when a Homebrew asset is missing' {

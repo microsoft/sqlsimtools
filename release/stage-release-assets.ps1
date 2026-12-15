@@ -3,12 +3,11 @@
     Stage public release packages and Homebrew metadata.
 
 .DESCRIPTION
-    Copies the five Windows/Linux/Python packages and four macOS Homebrew
+    Copies the seven Windows/Linux/Python packages and four macOS Homebrew
     assets from the downloaded workflow artifacts. Homebrew URLs are scoped
     to the release tag; the formula has a stable name within that release.
 
-    Fails if any expected package is missing. The Private Preview Studio Linux
-    archive is never staged.
+    Fails if any expected package is missing.
 
 .PARAMETER ArtifactDirectory
     Directory containing the downloaded workflow artifacts.
@@ -39,6 +38,8 @@ $packages = @(
     "sqlsim-$Version-linux-x64.tar.gz"
     "sqlpysim-$Version-src.zip"
     "sqlsimtools-$Version-win-x64.zip"
+    "sqlsimstudio-$Version-linux-x64.tar.gz"
+    "sqlsimstudio-$Version-win-arm64.zip"
     "sqlsimtools-$Version-macos-arm64.tar.gz"
     "sqlsimtools-$Version.arm64_sequoia.bottle.tar.gz"
     'sqlsimtools.rb'
@@ -81,7 +82,6 @@ foreach ($package in $packages) {
     Copy-Item -LiteralPath $sources[$package] -Destination (Join-Path $OutputDirectory $package)
 }
 
-Write-Output 'sqlsim Studio Linux remains an Actions artifact for Private Preview validation and is not attached to the public Release.'
 Get-ChildItem -LiteralPath $OutputDirectory -File | Sort-Object Name | ForEach-Object {
     '{0,-40} {1,12:N0} bytes' -f $_.Name, $_.Length
 }

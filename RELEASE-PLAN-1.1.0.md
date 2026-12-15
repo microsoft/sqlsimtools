@@ -7,6 +7,27 @@ for 1.1; the Studio dependency fix is required. SQL Server 2025 is the fully
 validated on-premises target. The user-facing feature scope and ship date are
 still subject to final acceptance.
 
+## Studio Ubuntu x64 and Windows ARM64 release decision (2026-12-14)
+
+- The maintainer explicitly approved applying the macOS Public Preview
+  standard to Studio on Ubuntu 24.04/26.04 LTS x64 and native Windows ARM64.
+  Both are Public Preview in 1.1.0, without waiting for private tester replies.
+  This supersedes older Private Preview status statements below.
+- Public standalone archives are `sqlsimstudio-<version>-linux-x64.tar.gz` and
+  `sqlsimstudio-<version>-win-arm64.zip`. They include native engines, optional
+  Python source/requirements, documentation, examples, and commit-linked
+  metadata. Windows x64 remains the complete sqlsimtools bundle.
+- The normal RC/tag pipeline must pass native build, archive extraction,
+  engine/Python imports and help/version, Studio startup, and offline API
+  checks on Windows ARM64 and both Ubuntu versions. The same Linux archive
+  is verified unchanged on Ubuntu 24.04 and 26.04. All eleven public assets
+  must stage successfully before draft release creation.
+- Platform-specific actual-browser, clean-desktop, and fresh live SQL/auth
+  acceptance remains incomplete, **not passed**. No platform promotion creates
+  blanket authentication/service support or signs Windows executables.
+  Final sign-off and an exact-final-commit RC remain separate; this is not
+  authorization to merge, tag, or publish.
+
 ## macOS release decision (2026-12-14)
 
 - Target release date: 2026-12-15. The maintainer explicitly waived waiting
@@ -16,11 +37,11 @@ still subject to final acceptance.
 - All three tools are promoted to **Public Preview on Apple Silicon, macOS
   15+**, through a versioned Homebrew bottle starting with 1.1.0. No Intel Mac
   support or signed/notarized distribution is claimed. Do not bypass Gatekeeper.
-  Studio Ubuntu x64/Windows ARM64 remain Private Preview.
+  Studio Ubuntu x64/Windows ARM64 promotion is recorded above.
 - The normal release workflow now includes same-commit macOS source/kit
   validation, bottle assembly, fresh-runner install/offline/Studio startup
   checks, and uninstall/reinstall. It stages the payload, bottle, formula,
-  and macOS checksum manifest alongside the existing five public packages.
+  and macOS checksum manifest alongside the seven Windows/Linux/Python packages.
 - The new wiring requires an actual successful RC run before tagging; a
   prior preview or green source-only run does not validate it. Final release
   sign-off, dependency auditing, applicable live checks, exact-final-commit RC,

@@ -1,0 +1,148 @@
+name: Studio Ubuntu and Windows ARM64 release packages
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: Release or RC version, optionally prefixed with v
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build-arm64:
+    runs-on: windows-11-arm
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.11'
+          architecture: arm64
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: '10.0.x'
+      - name: Confirm native ARM64 and install manual generator
+        run: |
+          if ([Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne 'Arm64' -or
+              [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture -ne 'Arm64') {
+            throw 'Native ARM64 Windows and PowerShell are required.'
+          }
+          $archive = Join-Path $env:RUNNER_TEMP 'pandoc.zip'
+          Invoke-WebRequest 'https://github.com/jgm/pandoc/releases/download/3.5/pandoc-3.5-windows-x86_64.zip' -OutFile $archive
+          Expand-Archive -LiteralPath $archive -DestinationPath $env:RUNNER_TEMP
+          $pandoc = Join-Path $env:RUNNER_TEMP 'pandoc-3.5'
+          if (-not (Test-Path (Join-Path $pandoc 'pandoc.exe'))) { throw 'Pandoc missing after extraction.' }
+          $pandoc | Out-File -FilePath $env:GITHUB_PATH -Append
+      - name: Build native engine
+        working-directory: sqlsim
+        run: |
+          ./build.ps1 -Clean
+          if ($LASTEXITCODE -ne 0) { throw 'Native engine build failed.' }
+      - name: Build native Studio
+        working-directory: sqlsimstudio
+        run: |
+          ./build.ps1 -Runtime win-arm64
+          if ($LASTEXITCODE -ne 0) { throw 'Native Studio build failed.' }
+      - name: Create versioned Windows ARM64 archive
+        env:
+          RELEASE_LABEL: ${{ inputs.version }}
+          SOURCE_COMMIT: ${{ github.sha }}
+          BUILD_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          $version = $env:RELEASE_LABEL -replace '^v', ''
+          $root = Join-Path $env:GITHUB_WORKSPACE 'sqlsimstudio/build/win-arm64'
+          Copy-Item release/studio-release-README.md (Join-Path $root 'README.md')
+          @{schemaVersion=1;releaseStage='Public Preview';runtime='win-arm64';version=$version;
+            commit=$env:SOURCE_COMMIT;buildUrl=$env:BUILD_URL;
+            validation='Native packaging/offline checks; live SQL, real-browser and clean-desktop acceptance not established.'} |
+            ConvertTo-Json | Set-Content (Join-Path $root 'BUILD-INFO.json') -Encoding utf8
+          $out = Join-Path $env:RUNNER_TEMP 'studio-artifacts'
+          New-Item -ItemType Directory $out | Out-Null
+          tar -a -cf (Join-Path $out "sqlsimstudio-$version-win-arm64.zip") -C $root .
+          if ($LASTEXITCODE -ne 0) { throw 'Studio ARM64 archive creation failed.' }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sqlsimstudio-windows-arm64-archive
+          path: ${{ runner.temp }}/studio-artifacts/*.zip
+          if-no-files-found: error
+
+  verify:
+    needs: build-arm64
+    name: Verify public Studio (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            runtime: linux-x64
+            python: x64
+            artifact: sqlsimstudio-linux-archive
+            extension: tar.gz
+          - os: ubuntu-26.04
+            runtime: linux-x64
+            python: x64
+            artifact: sqlsimstudio-linux-archive
+            extension: tar.gz
+          - os: windows-11-arm
+            runtime: win-arm64
+            python: arm64
+            artifact: sqlsimstudio-windows-arm64-archive
+            extension: zip
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.11'
+          architecture: ${{ matrix.python }}
+      - name: Install Linux runtime libraries
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y unixodbc libltdl7 file
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ runner.temp }}/archive
+      - name: Extract and validate exact public package
+        env:
+          RELEASE_LABEL: ${{ inputs.version }}
+          SOURCE_COMMIT: ${{ github.sha }}
+          BUILD_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          $version = $env:RELEASE_LABEL -replace '^v', ''
+          $root = Join-Path $env:RUNNER_TEMP 'public-package'
+          New-Item -ItemType Directory $root | Out-Null
+          $archive = Join-Path $env:RUNNER_TEMP "archive/sqlsimstudio-$version-${{ matrix.runtime }}.${{ matrix.extension }}"
+          tar -xf $archive -C $root
+          if ($LASTEXITCODE -ne 0) { throw 'Public Studio extraction failed.' }
+          $receipt = Get-Content (Join-Path $root 'BUILD-INFO.json') -Raw | ConvertFrom-Json
+          if ($receipt.runtime -ne '${{ matrix.runtime }}' -or $receipt.version -cne $version -or
+              $receipt.commit -cne $env:SOURCE_COMMIT -or $receipt.releaseStage -ne 'Public Preview') {
+            throw 'Public Studio package provenance mismatch.'
+          }
+          python -m pip install --only-binary=:all: -r (Join-Path $root 'sqlpysim/requirements.txt')
+          if ($LASTEXITCODE -ne 0) { throw 'Packaged Python requirements installation failed.' }
+          ./release/build-studio-preview-kit.ps1 -StudioRoot $root -Runtime '${{ matrix.runtime }}' `
+            -Commit $env:SOURCE_COMMIT -BuildUrl $env:BUILD_URL `
+            -OutputDirectory (Join-Path $env:RUNNER_TEMP 'validation-kit')
+          ./release/test-studio-preview-kit.ps1 -KitRoot (Join-Path $env:RUNNER_TEMP 'validation-kit') `
+            -ValidationDirectory (Join-Path $env:RUNNER_TEMP 'studio-validation')
+          if ($LASTEXITCODE -ne 0) { throw 'Public Studio native offline validation failed.' }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: studio-public-validation-${{ matrix.os }}
+          path: ${{ runner.temp }}/studio-validation/offline-results/
+          if-no-files-found: error
