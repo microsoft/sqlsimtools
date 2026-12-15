@@ -47,10 +47,7 @@ class @@FORMULA_CLASS@@ < Formula
       @@STATUS@@
       Source commit: @@SOURCE_COMMIT@@
       All three tools are included. Launch Studio with: sqlsimstudio
-      Developer ID signing and Apple notarization are NOT provided.
-      Automated validation does not replace human desktop acceptance.
-      If macOS blocks execution, stop and report it. Do not disable Gatekeeper
-      or remove quarantine attributes. Use only an authorized test database.
+      Use only an authorized test database.
     EOS
   end
 
