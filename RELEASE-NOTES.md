@@ -50,6 +50,10 @@ Changes below are relative to `v1.0.0`. See the
 
 #### Larger native replay captures
 
+Replay is supported only by native **sqlsim**, not **sqlpysim**. Larger
+captures and `-replaymemory` are available through the sqlsim CLI; Studio uses
+sqlsim for Replay but retains its separate upload limits below.
+
 - **sqlsim:** [#51](https://github.com/microsoft/sqlsimtools/issues/51) removes
   the old native replay input caps of 100 MiB and 100,000 events. XML is
   validated incrementally before execution; smaller captures stay in RAM and
