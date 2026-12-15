@@ -96,6 +96,7 @@ jobs:
             File.rename(tag.fetch("local_filename"), tag.fetch("filename"))
           '
           cp "$formula" sqlsimtools.rb
+          brew postinstall microsoft/sqlsimtools/sqlsimtools
           brew test microsoft/sqlsimtools/sqlsimtools
           shasum -a 256 "sqlsimtools-$VERSION-macos-arm64.tar.gz" \
             "sqlsimtools-$VERSION.arm64_sequoia.bottle.tar.gz" sqlsimtools.rb > SHA256SUMS-macos.txt
