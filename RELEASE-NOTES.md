@@ -10,13 +10,10 @@ Investigation does not commit the project to a fix or release date.
 [BACKLOG.md](BACKLOG.md) tracks planned project work and points here for
 release issues rather than duplicating their descriptions.
 
-## What's new in 1.1.0 (unreleased)
+## What's new in 1.1.0
 
-Changes below are implemented on the `1.1.0` branch relative to `v1.0.0`.
-This is not a published release. Source versions are stamped 1.1.0 for
-release-candidate validation. Candidate validation, archive inspection,
-and remaining validation gaps remain tracked in the
-[release plan](RELEASE-PLAN-1.1.0.md).
+Changes below are relative to `v1.0.0`. See the
+[installation guide](INSTALL.md) for release packages and setup instructions.
 
 ### Driver updates
 
