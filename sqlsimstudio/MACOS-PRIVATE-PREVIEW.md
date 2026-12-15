@@ -42,9 +42,7 @@ The public release assets are `sqlsimtools-<version>-macos-arm64.tar.gz`
 `sqlsimtools-<version>.arm64_sequoia.bottle.tar.gz`, and `SHA256SUMS-macos.txt`.
 Use the formula/bottle, not manual extraction, as the normal install path.
 
-Studio is self-contained; no .NET installation is required. Signing and
-notarization are not provided. If macOS blocks it, report the exact message
-and stop; never bypass Gatekeeper or remove quarantine.
+Studio is self-contained; no .NET installation is required.
 
 ## First test
 

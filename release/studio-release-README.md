@@ -19,16 +19,11 @@ Launch `./sqlsimstudio` on Ubuntu or `.\sqlsimstudio.exe` on Windows ARM64.
 Studio opens your default browser. Use Edge/Chrome/Firefox on Ubuntu and
 Edge/Chrome on Windows. The embedded manual is `sqlsimstudio.html`.
 See the repository's [installation guide](https://github.com/microsoft/sqlsimtools/blob/main/INSTALL.md)
-for prerequisites, Python setup, upgrades, Windows unsigned-download warnings,
-and troubleshooting.
+for prerequisites, Python setup, upgrades, and troubleshooting.
 
 `BUILD-INFO.json` records the release version, runtime, exact source commit,
 and build URL. Native build, package extraction, engine help/version, Studio
 startup, and offline API checks are release gates.
-
-Windows executables are unsigned; Public Preview does not establish publisher
-reputation or remove SmartScreen/Defender warnings. Follow organizational
-security policy and do not disable protection to force a blocked launch.
 
 Run workloads only against databases you are authorized to test. Start with
 one connection. Report sanitized problems through

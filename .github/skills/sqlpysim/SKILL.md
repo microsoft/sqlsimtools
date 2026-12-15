@@ -54,8 +54,7 @@ are `sqlsimtools-<version>-macos-arm64.tar.gz` (binary source payload for the
 formula), `sqlsimtools.rb`,
 `sqlsimtools-<version>.arm64_sequoia.bottle.tar.gz`, and `SHA256SUMS-macos.txt`.
 Use the formula/bottle as the normal install path, not manual extraction.
-Signing/notarization are not provided; never bypass Gatekeeper or remove
-quarantine. Windows ARM64 remains Private Preview for sqlpysim.
+Windows ARM64 remains Private Preview for sqlpysim.
 
 Use the Homebrew command on PATH instead of `python sqlpysim.py`; for example:
 

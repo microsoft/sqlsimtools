@@ -50,8 +50,6 @@ Public assets are `sqlsimtools-<version>-macos-arm64.tar.gz` (binary source
 payload for the formula), `sqlsimtools.rb`,
 `sqlsimtools-<version>.arm64_sequoia.bottle.tar.gz`, and `SHA256SUMS-macos.txt`.
 Use the formula/bottle rather than extracting the payload as the normal install.
-Signing/notarization are not provided; never bypass Gatekeeper or remove
-quarantine.
 
 On macOS, invoke the Homebrew `sqlsim` command on PATH, not Windows `.exe`
 paths. For example, with an existing token:

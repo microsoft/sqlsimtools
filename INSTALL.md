@@ -105,10 +105,8 @@ Use the same arguments with `sqlpysim`. For SQL authentication use `-U` with
 noninteractive method) is not supported on macOS. Run only against authorized
 databases; start with one connection before increasing load.
 
-**Distribution limits:** Developer ID signing and Apple notarization are not
-provided. If macOS blocks execution, stop and report the exact message.
-Do not disable Gatekeeper or remove quarantine attributes. Studio uses system
-ICU on macOS, so culture-sensitive comparisons may differ from Windows/Linux.
+Studio uses system ICU on macOS, so culture-sensitive comparisons may differ
+from Windows/Linux.
 
 ### Upgrade or uninstall the macOS package
 
@@ -256,9 +254,7 @@ The following Windows x64 instructions describe the complete bundle.
 
 1. Download `sqlsimtools-<version>-win-x64.zip` from
    [GitHub Releases](https://github.com/microsoft/sqlsimtools/releases).
-2. If you trust the download, unblock it before extracting. Studio is not code
-   signed, so a blocked download triggers a SmartScreen warning when Studio
-   starts, and PowerShell rejects the included example scripts. Right-click the
+2. If you trust the download, unblock it before extracting. Right-click the
    ZIP, choose **Properties**, select **Unblock**, and click **OK**, or run:
 
    ```powershell
@@ -373,7 +369,7 @@ bundle through emulation.
 1. Install **ARM64** Microsoft ODBC Driver 18 using Microsoft's
    [download instructions](https://learn.microsoft.com/sql/connect/odbc/download-odbc-driver-for-sql-server).
 2. Use current Edge or Chrome.
-3. If you trust the official unsigned download, unblock the ZIP before
+3. If you trust the official download, unblock the ZIP before
    extraction, as in the Windows x64 instructions above. Respect managed
    execution policy and security controls; stop and report blocked execution
    rather than disabling protection.

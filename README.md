@@ -93,10 +93,7 @@ later.
 the [Releases](https://github.com/microsoft/sqlsimtools/releases) page.
 
 > [!TIP]
-> **On Windows, unblock the ZIP before you extract it.** Windows marks
-> downloaded files as coming from the internet, and the tools are not code
-> signed, so a blocked download can trigger a SmartScreen warning for Studio and
-> stop the PowerShell examples from running. If you trust the download,
+> **On Windows, unblock the ZIP before you extract it.** If you trust the download,
 > right-click the ZIP, choose **Properties**, select **Unblock**, and click
 > **OK**, or run `Unblock-File .\sqlsimtools-<version>-win-x64.zip` in PowerShell. See
 > [INSTALL.md](INSTALL.md) if you already extracted it.

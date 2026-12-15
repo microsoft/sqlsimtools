@@ -76,9 +76,6 @@ The formula supplies isolated Python 3.11, wheels, and the OpenSSL-aware
 `libexec/python` launcher for both CLI and Studio. No user-created venv,
 pip setup, or .NET installation is needed.
 
-Signing/notarization are not provided. If macOS blocks execution, stop and
-report it; never bypass Gatekeeper or remove quarantine.
-
 ### Windows x64 package
 
 1. Download `sqlsimtools-<version>-win-x64.zip` from the GitHub Release. It

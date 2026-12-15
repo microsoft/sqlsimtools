@@ -508,11 +508,11 @@ jobs:
             ''
             '## macOS ARM64 (macOS 15+)'
             ''
-            'Public Preview for all three tools via the versioned Homebrew bottle. Follow [installation and upgrade instructions](https://github.com/${{ github.repository }}/blob/v${{ steps.ver.outputs.version }}/INSTALL.md#install-on-macos-arm64-homebrew). Developer ID signing and notarization are not provided.'
+            'Public Preview for all three tools via the versioned Homebrew bottle. Follow [installation and upgrade instructions](https://github.com/${{ github.repository }}/blob/v${{ steps.ver.outputs.version }}/INSTALL.md#install-on-macos-arm64-homebrew).'
             ''
             '## Studio Ubuntu x64 and Windows ARM64'
             ''
-            'Public Preview via standalone versioned archives. The Linux archive is verified unchanged on Ubuntu 24.04 and 26.04, and Windows ARM64 is built and executed natively. See [installation and upgrades](https://github.com/${{ github.repository }}/blob/v${{ steps.ver.outputs.version }}/INSTALL.md#install-studio-on-ubuntu-x64). Windows executables are unsigned.'
+            'Public Preview via standalone versioned archives. The Linux archive is verified unchanged on Ubuntu 24.04 and 26.04, and Windows ARM64 is built and executed natively. See [installation and upgrades](https://github.com/${{ github.repository }}/blob/v${{ steps.ver.outputs.version }}/INSTALL.md#install-studio-on-ubuntu-x64).'
             ''
             'Newer 18.x ODBC and 1.x mssql-python releases are supported on a best-effort basis until validated. See [DRIVER-COMPATIBILITY.md](https://github.com/${{ github.repository }}/blob/v${{ steps.ver.outputs.version }}/DRIVER-COMPATIBILITY.md).'
           )

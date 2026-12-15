@@ -20,7 +20,6 @@ manually, then the `sqlsimtools` formula, and launch `sqlsimstudio` on PATH.
 The formula also provides `sqlsim` and `sqlpysim`, isolated Python 3.11 plus
 wheels, and the OpenSSL-aware `libexec/python` launcher for CLI and Studio.
 No user-created Python venv or .NET runtime installation is needed.
-Signing/notarization are not provided; never bypass Gatekeeper.
 
 ### Install on Ubuntu x64 or Windows ARM64
 

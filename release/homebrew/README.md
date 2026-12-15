@@ -27,10 +27,6 @@ The Python CLI and Studio use the same isolated interpreter and OpenSSL
 launcher. Do not replace it with a system Python or activate another virtual
 environment to launch the installed tools.
 
-Developer ID signing and Apple notarization are not provided. If macOS blocks execution,
-stop and [report the exact message](https://github.com/microsoft/sqlsimtools/issues/new/choose).
-Do not disable Gatekeeper or remove quarantine attributes.
-
 Only run workloads against databases you are authorized to test. No live or
 load tests run during installation. The optional `run-tests.ps1` defaults to
 offline checks; it requires PowerShell and separate explicit consent and

@@ -216,9 +216,7 @@ validation claims for every service, edition, feature, or authentication mode.
   Homebrew supplies the isolated Python 3.11 environment and OpenSSL; users
   separately install Microsoft's ODBC Driver 18 and accept its license.
   See [installation and upgrades](INSTALL.md#install-on-macos-arm64-homebrew).
-- Developer ID signing and notarization are not provided. Do not disable
-  Gatekeeper or remove quarantine attributes to work around a blocked launch.
-  Studio uses macOS system ICU; culture-sensitive comparisons can differ.
+- Studio uses macOS system ICU; culture-sensitive comparisons can differ.
 
 ### Packaging, preview platforms, and maintainer tooling
 
@@ -233,7 +231,7 @@ validation claims for every service, edition, feature, or authentication mode.
   Engine help/version, native Python driver imports, Studio startup, and the
   offline suite must pass before draft creation. Python remains optional for
   normal use; Windows ARM64 requires native Python 3.11+ when enabled.
-- Windows executables remain unsigned. See
+- See
   [installation and upgrade instructions](INSTALL.md#install-studio-on-ubuntu-x64).
 - Maintain macOS ARM64 validation kits for all three tools and
   Studio validation kits for Ubuntu x64 and Windows ARM64, with canonical
@@ -292,7 +290,7 @@ GitHub account.
 | `sqlsim Studio` | Windows x64 | Public Preview, shipped in `sqlsimtools-<version>-win-x64.zip` with the sqlsim x64 and sqlpysim packages |
 | `sqlsim Studio` | Ubuntu 24.04/26.04 LTS x64 | Public Preview starting with 1.1.0, standalone archive |
 | `sqlsim Studio` | Windows ARM64 | Public Preview starting with 1.1.0, native standalone archive |
-| `sqlsim Studio` | macOS 15+ ARM64 | Public Preview starting with 1.1.0, via Homebrew; unsigned and not notarized |
+| `sqlsim Studio` | macOS 15+ ARM64 | Public Preview starting with 1.1.0, via Homebrew |
 
 ## Known issues and limitations
 

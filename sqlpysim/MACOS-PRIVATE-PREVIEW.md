@@ -40,9 +40,6 @@ payload for the formula), `sqlsimtools.rb`,
 Install the bottle rather than treating the source payload as the normal
 extracted-package installation.
 
-Signing and notarization are not provided. If macOS blocks execution, stop
-and report the exact message; never bypass Gatekeeper or remove quarantine.
-
 ## First live test
 
 Prefer an access token for Azure SQL and pass it through standard input:

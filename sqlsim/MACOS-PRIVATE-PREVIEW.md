@@ -37,10 +37,6 @@ The public release assets are `sqlsimtools-<version>-macos-arm64.tar.gz`
 Use the formula/bottle installation rather than extracting the payload as
 the normal install path.
 
-Signing and notarization are not provided. If macOS blocks execution, stop
-and report the exact message; never disable Gatekeeper or remove quarantine
-to bypass it.
-
 Verify the driver and package:
 
 ```bash

@@ -34,9 +34,7 @@ For macOS 15+ Apple Silicon, 1.1.0+ is Public Preview via the versioned
 Studio; do not create a user venv or install requirements for this path.
 See the [Homebrew installation guide](../INSTALL.md#install-on-macos-arm64-homebrew)
 and [macOS guide](MACOS-PRIVATE-PREVIEW.md), including the manual ODBC
-prerequisite for sqlsim. Signing/notarization are not provided; never bypass
-Gatekeeper. Windows ARM64 remains Private
-Preview.
+prerequisite for sqlsim. Windows ARM64 remains Private Preview.
 
 The following layout and Python setup apply to an extracted standalone package:
 
