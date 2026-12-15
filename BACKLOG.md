@@ -14,7 +14,7 @@ specific item, open a
 | --- | --- | --- |
 | `sqlsim` | Windows x64, Windows ARM64, and Ubuntu x64 | Public Preview. |
 | `sqlpysim` | Source distribution validated on Windows x64 and Ubuntu 24.04 and 26.04 LTS x64 | Public Preview; compatibility work continues. |
-| `sqlsim Studio` | v1.0 Public Preview on Windows x64 | Ubuntu x64, Windows ARM64, and macOS ARM64 remain Private Preview pending platform validation; the public, unsupported macOS Homebrew experiment does not promote platform support. |
+| `sqlsim Studio` | Public Preview on Windows x64; from 1.1.0 also Ubuntu x64, Windows ARM64, and macOS 15+ ARM64 via Homebrew | Platform-specific real-browser/desktop and fresh live coverage gaps remain explicit; Public Preview is not blanket acceptance. |
 
 Platform support targets SQL Server, Azure SQL Database, Azure SQL Managed
 Instance, and SQL database in Microsoft Fabric. Starting with 1.1.0, SQL Server
@@ -58,20 +58,19 @@ work but are not fully tested and verified; please
   connection investigation deferred in #52. This does not establish hosted OIDC or ARM64
   Entra coverage.
   See the [release validation decision](RELEASE-PLAN-1.1.0.md#local-entra-release-validation-decision-2026-12-07).
-- **Get real-Mac Homebrew feedback before launching 1.1.0.**
-  Receive and review the tester's feedback in
-  [#25](https://github.com/microsoft/sqlsimtools/issues/25) on installation and
-  launch of sqlsim, sqlpysim, and Studio through the Homebrew bottle. Resolve
-  reported installation/launch blockers and retest fixes before tagging or
-  publishing 1.1.0. CI success alone does not close this release gate; see the
+- **Collect real-Mac Homebrew feedback (non-blocking for 1.1.0).**
+  Waiting for private tester replies was waived by the maintainer on
+  2026-12-14. Keep human clean-Mac/quarantine/Safari acceptance explicitly
+  unverified and investigate reported launch blockers. CI success does not
+  establish human acceptance; see the
   [release plan](RELEASE-PLAN-1.1.0.md#from-plan-to-release).
 - **Maintain macOS as a tested platform, not just a volunteer preview.**
   Follow [MACOS-SUPPORT-PLAN.md](MACOS-SUPPORT-PLAN.md): continuously validate
   extracted packages and the shared tester kit on Apple Silicon; evaluate
   maintainer-owned live-testing backends before selecting or provisioning one;
-  and complete clean-install, browser, distribution-path, and release gates
-  before promoting each tool. Tester feedback supplements rather than replaces
-  a repeatable maintainer-owned validation baseline.
+  and track clean-install/browser gaps separately from the required automated
+  release/bottle checks. Tester feedback supplements rather than replaces a
+  repeatable maintainer-owned validation baseline.
 - **Close the sqlpysim workload and live-telemetry gaps.** Agreed as the next
   piece of work, in this order, because the three share plumbing and together
   restore what Studio currently disables for the Python engine:
@@ -207,12 +206,11 @@ work but are not fully tested and verified; please
 
 - **Provide a bash equivalent of `replay/convert-xel.ps1`.** Linux users cannot
   currently capture a trace for replay without PowerShell.
-- **Complete macOS ARM64 validation and decide its release path.** The native
-  Apple Silicon build, offline smoke tests, and packaging already succeed in
-  CI. Promotion to Public Preview depends on live validation against a real SQL
-  target on Apple Silicon and clean-Mac validation of the Homebrew bottle
-  installation path. Homebrew CI success alone does not establish Gatekeeper
-  acceptance on testers' Macs.
+- **Extend macOS ARM64 validation.** The 1.1.0 release path is a versioned
+  Homebrew bottle for all three tools. Keep automated source/kit/bottle gates
+  maintained and revalidate relevant runtime/driver changes. Obtain additional
+  clean-Mac and actual Safari evidence without claiming hosted CI establishes
+  Gatekeeper acceptance on testers' Macs.
 - **Publish release asset checksums.** Generating a `SHA256SUMS` file as part of
   the release workflow would let users verify downloads.
 - **Offer HTML reporting from sqlsim Studio.** Studio exports the canonical

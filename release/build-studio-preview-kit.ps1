@@ -37,9 +37,9 @@ Copy-Item -LiteralPath (Join-Path $repository 'LICENSE') -Destination $output
 [ordered]@{
     schemaVersion = 1
     runtime = $Runtime
-    releaseStage = 'Private Preview'
+    releaseStage = 'Public Preview'
     commit = $Commit
     buildUrl = $BuildUrl
     validation = 'Offline only; live SQL and real-machine browser testing remain required.'
 } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $output 'BUILD-INFO.json') -Encoding utf8
-Write-Host "Private Preview tester kit staged: $output"
+Write-Host "Studio validation kit staged: $output"

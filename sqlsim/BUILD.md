@@ -31,9 +31,12 @@ bash ./build-linux.sh --clean
 
 The build output is `build/linux-x64/sqlsim`.
 
-### macOS Apple Silicon ARM64 (Private Preview)
+### macOS Apple Silicon ARM64 (Public Preview, 1.1.0)
 
-macOS is an invitation-only Private Preview platform. To test the native Apple Silicon build on a Mac or through the manual GitHub Actions workflow:
+For normal use on macOS 15+, install the versioned Homebrew bottle; see
+[Install on macOS](../INSTALL.md#install-on-macos-arm64-homebrew) and the
+[macOS guide](MACOS-PRIVATE-PREVIEW.md). The following is the secondary
+source-development path on an Apple Silicon Mac:
 
 ```bash
 brew install cmake unixodbc
@@ -41,7 +44,10 @@ bash ./build-macos.sh --clean
 bash ./smoke-test-macos.sh --skip-build
 ```
 
-The Private Preview output is `build/macos-arm64/sqlsim`. `build-macos.sh` verifies that it is a Mach-O ARM64 executable and prints its dynamic-library dependencies. Run the `sqlsim macOS ARM64 Private Preview` workflow to produce a downloadable `sqlsim-macos-arm64-private-preview` artifact for invited customer and tester validation.
+The source build output is `build/macos-arm64/sqlsim`. `build-macos.sh`
+verifies that it is a Mach-O ARM64 executable and prints its dynamic-library
+dependencies. Source/offline success is not human Mac or Safari acceptance.
+Signing/notarization are not provided; never bypass Gatekeeper.
 
 ### Windows Option 1: PowerShell (Recommended)
 ```powershell
@@ -640,8 +646,8 @@ locally with `-PerfTag pre-release` and review the results under
 **Triggering manually:** the workflow also supports `workflow_dispatch`, so
 you can re-run it from the **Actions** tab without opening a PR.
 
-**Other tools' CI:** sqlpysim, sqlsim Studio, plugin validation, and the macOS
-Private Preview each have their own workflow under `.github/workflows/`. A new
+**Other tools' CI:** sqlpysim, sqlsim Studio, plugin validation, and macOS
+checks each have their own workflow under `.github/workflows/`. A new
 tool should follow the same pattern: copy this file to
 `.github/workflows/<tool>-ci.yml` and adjust the `paths:` filter and
 build/test commands.

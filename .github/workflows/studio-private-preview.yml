@@ -1,4 +1,4 @@
-name: Studio Ubuntu and Windows ARM64 Private Preview
+name: Studio Ubuntu and Windows ARM64 validation
 
 on:
   workflow_dispatch:
@@ -106,7 +106,7 @@ jobs:
           if ($IsWindows) { ./build.ps1 -Runtime win-arm64 }
           else { bash ./build-linux.sh linux-x64 }
           if ($LASTEXITCODE -ne 0) { throw 'Studio build failed.' }
-      - name: Assemble Private Preview tester kit
+      - name: Assemble Studio validation kit
         env:
           PREVIEW_COMMIT: ${{ github.sha }}
           PREVIEW_BUILD: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -491,7 +491,7 @@ jobs:
           if-no-files-found: ignore
 
   candidate:
-    name: Validated Private Preview candidate
+    name: Validated Studio development candidate
     needs: [build, ubuntu-26]
     runs-on: ubuntu-24.04
     steps:

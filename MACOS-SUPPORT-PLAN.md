@@ -2,11 +2,34 @@
 
 ## Objective and current status
 
+**1.1.0 decision, 2026-12-14:** all three tools become Public Preview on
+Apple Silicon macOS 15+ through the versioned Homebrew distribution. The
+maintainer waived waiting for private tester replies. Human clean-Mac,
+quarantine, and Safari acceptance was not obtained; it is not a passing
+result. Developer ID signing and notarization are not provided. Never bypass
+Gatekeeper to resolve a blocked launch.
+
+The normal [release workflow](.github/workflows/release.yml) now invokes
+[macOS release packaging](.github/workflows/release-macos.yml): same-commit
+source/kit validation, bottle assembly, fresh-runner install/receipt/offline
+checks, Studio wrapper startup, and uninstall/reinstall. All must pass before
+draft release creation. The [installation guide](INSTALL.md#install-on-macos-arm64-homebrew)
+defines the public download and upgrade path. The historical preview workflow
+filename is retained for compatibility, not as the current support status.
+
+Prior maintainer-controlled live Homebrew validation is recorded in the
+[release plan](RELEASE-PLAN-1.1.0.md#automated-macoshomebrew-follow-up-2026-12-07).
+It is historical evidence, not a fresh live check of the final candidate.
+Retain repeatable source/package/bottle validation, revalidate relevant
+driver/runtime changes, and track actual browser/quarantine evidence separately.
+
+## Historical promotion proposal (superseded where noted above)
+
 macOS must become a maintained build, packaging, and validation target, not a
 platform supported only by a one-time volunteer campaign. The initial scope is
 Apple Silicon with macOS 15 or later; Intel Macs are not in scope.
 
-All three tools remain **Private Preview**. Building a candidate or collecting
+At the time of this original proposal, all three tools were **Private Preview**. Building a candidate or collecting
 positive feedback does not promote support status. The maintainers own the
 gates below; volunteers provide additional real-machine, browser, installation,
 and SQL-environment coverage.

@@ -41,12 +41,11 @@
 
 > [!NOTE]
 > **Preview status.** sqlsim and sqlpysim are Public Preview on Windows and
-> Ubuntu x64. Their macOS ARM64 paths are invitation-only Private Preview for
-> customers and testers helping validate platform support. sqlsim Studio is
-> Public Preview on Windows x64. sqlsim Studio on Ubuntu x64, Windows ARM64,
-> and macOS ARM64 remains invitation-only Private Preview while platform
-> testing continues. To ask for access, open a
-> [Private Preview request](https://github.com/microsoft/sqlsimtools/issues/new?template=private-preview.yml).
+> Ubuntu x64. Starting with 1.1.0, all three tools are also Public Preview on
+> macOS 15+ ARM64 through [Homebrew](INSTALL.md#install-on-macos-arm64-homebrew).
+> Starting with 1.1.0, Studio is also Public Preview on Ubuntu x64 and Windows
+> ARM64 through standalone release archives. Public availability does not
+> imply complete native browser, desktop, live SQL, or authentication coverage.
 
 ## Four Ways to Work
 
@@ -70,6 +69,8 @@ for the complete changes since 1.0.0:
 - Studio Live A/B comparisons, recent connections, and updated Python/Studio drivers.
 - Native output, statistics, startup, and file-path fixes.
 - Shared workload examples and hands-on tutorials with Studio screenshots.
+- macOS 15+ ARM64 Public Preview for all three tools through versioned Homebrew bottles.
+- Studio Public Preview packages for Ubuntu x64 and native Windows ARM64.
 
 ## Get Started
 
@@ -85,15 +86,14 @@ later.
 | Everything: sqlsim Studio plus both command-line engines, Windows x64 | `sqlsimtools-<version>-win-x64.zip` |
 | The native command-line tool | `sqlsim-<version>-win-x64.zip`, `sqlsim-<version>-win-arm64.zip`, or `sqlsim-<version>-linux-x64.tar.gz` (Ubuntu) |
 | The Python command-line tool, Windows or Ubuntu | `sqlpysim-<version>-src.zip` |
+| All three tools on Apple Silicon, macOS 15+ (1.1.0 onward) | [Homebrew installation](INSTALL.md#install-on-macos-arm64-homebrew) |
+| Studio with both engine payloads, Ubuntu x64 or Windows ARM64 (1.1.0 onward) | `sqlsimstudio-<version>-linux-x64.tar.gz` or `sqlsimstudio-<version>-win-arm64.zip` |
 
 `<version>` is the release number, for example `1.0.0`. Older versions are on
 the [Releases](https://github.com/microsoft/sqlsimtools/releases) page.
 
 > [!TIP]
-> **On Windows, unblock the ZIP before you extract it.** Windows marks
-> downloaded files as coming from the internet, and the tools are not code
-> signed, so a blocked download can trigger a SmartScreen warning for Studio and
-> stop the PowerShell examples from running. If you trust the download,
+> **On Windows, unblock the ZIP before you extract it.** If you trust the download,
 > right-click the ZIP, choose **Properties**, select **Unblock**, and click
 > **OK**, or run `Unblock-File .\sqlsimtools-<version>-win-x64.zip` in PowerShell. See
 > [INSTALL.md](INSTALL.md) if you already extracted it.

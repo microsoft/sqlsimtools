@@ -66,7 +66,12 @@ bash ./smoke-test-linux.sh --skip-build
 
 **Prerequisites:** Windows uses Visual Studio 2022/2026 (or Build Tools). Ubuntu uses `build-essential`, CMake, and `unixodbc-dev`. Runtime connections require ODBC Driver 18 for SQL Server (validated on Ubuntu with 18.7.1.1).
 
-**Private Preview macOS ARM64:** The `sqlsim macOS ARM64 Private Preview` GitHub Actions workflow, which runs on pushes to `main` and on demand, builds and smoke-tests a native Apple Silicon binary, then uploads it as an invitation-only workflow artifact. macOS is not included in public releases; see [BUILD.md](BUILD.md) and [MACOS-PRIVATE-PREVIEW.md](MACOS-PRIVATE-PREVIEW.md).
+**macOS ARM64 Public Preview (1.1.0):** On Apple Silicon with macOS 15+,
+install the versioned `sqlsimtools` Homebrew bottle, then run `sqlsim`,
+`sqlpysim`, or `sqlsimstudio`. See the
+[Homebrew installation guide](../INSTALL.md#install-on-macos-arm64-homebrew)
+and [macOS guide](MACOS-PRIVATE-PREVIEW.md). ODBC Driver 18 is a manual
+prerequisite. Signing/notarization are not provided; never bypass Gatekeeper.
 
 Driver support policy and cadence are documented at [../DRIVER-COMPATIBILITY.md](../DRIVER-COMPATIBILITY.md).
 
@@ -87,7 +92,7 @@ See **[SETUP.md](SETUP.md)** for complete development environment setup.
 - **Multiple Authentication**: Windows SSPI, Linux Kerberos, Microsoft Entra (interactive on Windows, integrated, MSI, service principal, token), SQL Authentication
 - **Broad Platform Support**: SQL Server (bare metal, VM, Linux, containers, Kubernetes), Azure SQL Database, Azure SQL Managed Instance, SQL Server in Azure VMs, Microsoft Fabric, Azure Synapse Analytics
 - **Zero Installation**: Single native executable; runtime connections require ODBC Driver 18
-- **Platform Builds**: Windows x64/ARM64 and Ubuntu 24.04/26.04 LTS x64 in Public Preview; macOS ARM64 in Private Preview
+- **Platform Builds**: Windows x64, Ubuntu 24.04/26.04 LTS x64, and macOS 15+ ARM64 in Public Preview; Windows ARM64 in Private Preview
 - **Script Support**: Execute SQL files with GO batch separators
 - **Prepared Statements**: Optional prepared statement mode
 - **Performance Metrics**: Detailed connection, execution, and fetch statistics, including live NDJSON streaming
@@ -180,7 +185,7 @@ sqlsim/
 ├── BUILD.md                  # Complete build instructions
 ├── SETUP.md                  # Developer setup guide
 ├── AGENTS.md                 # Agent contract shipped in the release package
-├── MACOS-PRIVATE-PREVIEW.md  # macOS ARM64 Private Preview guide
+├── MACOS-PRIVATE-PREVIEW.md  # macOS ARM64 Public Preview Homebrew guide (legacy filename)
 └── sqlsim.md                 # Full user manual and reference
 ```
 
@@ -229,9 +234,9 @@ v1.0.0 limits. See the [manual](sqlsim.md#larger-replay-captures-110) for
 | Operating system | CPU architecture | Preview status |
 | --- | --- | --- |
 | Windows | x64 | Public Preview |
-| Windows | ARM64 | Public Preview |
+| Windows | ARM64 | Private Preview |
 | Ubuntu 24.04/26.04 LTS | x64 | Public Preview |
-| macOS | ARM64 | Private Preview for invited customers and testers; not a public release |
+| macOS 15+ | ARM64 (Apple Silicon) | Public Preview; Homebrew bottle from 1.1.0 |
 
 ### Error, Warning, and Info Message Handling
 

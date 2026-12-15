@@ -35,7 +35,7 @@ SQL Workload Simulator - Python Edition (sqlpysim) is a cross-platform Python-ba
 100% of the code, scripts, and documentation for sqlpysim was developed with GitHub Copilot in Visual Studio Code using various AI models, orchestrated by Bob Ward.
 
 **Key Capabilities:**
-- Cross-platform: Windows and Ubuntu Linux in Public Preview, with macOS ARM64 in Private Preview
+- Cross-platform: Windows x64, Ubuntu x64, and macOS 15+ ARM64 in Public Preview; Windows ARM64 in Private Preview
 - Single Python file (no installation required beyond Python and driver)
 - Native builds leverage Microsoft's official mssql-python driver
 - Familiar sqlsim-style CLI and output conventions for shared core workflows
@@ -55,7 +55,7 @@ SQL Workload Simulator - Python Edition (sqlpysim) is a cross-platform Python-ba
 
 | # | Cool Thing | Why It's Unique |
 |---|------------|-----------------|
-| **1** | **Cross-platform stress testing** | Run the same workload tests on Windows and Ubuntu Linux, or help validate macOS ARM64 through the Private Preview |
+| **1** | **Cross-platform stress testing** | Run workload tests on Windows x64, Ubuntu x64, or macOS 15+ Apple Silicon ARM64 in Public Preview; Windows ARM64 remains Private Preview |
 | **2** | **Zero compilation - just Python** | Single .py file, runs anywhere Python 3.10+ is installed |
 | **3** | **Full Entra authentication support** | Interactive, Managed Identity, Service Principal, and more |
 | **4** | **Familiar sqlsim-style output** | Use common metrics concepts across the C++ and Python tools while accounting for documented schema differences |
@@ -73,6 +73,8 @@ SQL Workload Simulator - Python Edition (sqlpysim) is a cross-platform Python-ba
 ### Prerequisites
 
 sqlpysim requires Python 3.10 or higher and the Microsoft mssql-python driver.
+On macOS, the Homebrew formula supplies its own isolated Python 3.11 and
+wheels; no user-created venv or pip setup is required.
 
 **Supported Platforms:**
 
@@ -80,11 +82,17 @@ sqlpysim targets the same platforms as sqlsim.
 
 | Platform | Architectures | Requirements |
 |----------|---------------|--------------|
-| Windows | x64, ARM64 | ARM64 requires Python 3.11 or later |
+| Windows | x64 (Public Preview), ARM64 (Private Preview) | ARM64 requires Python 3.11 or later |
 | Ubuntu 24.04 / 26.04 LTS | x64 | Python 3.10 or later |
+| macOS 15+ | Apple Silicon ARM64 (Public Preview from 1.1.0) | Versioned `sqlsimtools` Homebrew bottle |
 
-macOS ARM64 is available through the Private Preview; see `MACOS-PRIVATE-PREVIEW.md`
-in the package. `mssql-python` also publishes wheels for Linux ARM64 and
+For macOS, follow the [Homebrew installation guide](../INSTALL.md#install-on-macos-arm64-homebrew)
+or [macOS guide](MACOS-PRIVATE-PREVIEW.md). The `sqlsimtools` formula installs
+the public commands `sqlsim`, `sqlpysim`, and `sqlsimstudio`, isolated Python
+3.11 plus wheels, and the OpenSSL-aware `libexec/python` launcher used by both
+CLI and Studio. Install Microsoft's ODBC Driver 18 manually for sqlsim.
+
+`mssql-python` also publishes wheels for Linux ARM64 and
 musl-based distributions. Those combinations may work but are untested and
 unsupported, which is the same stance sqlsim takes for platforms outside its
 validated matrix.
@@ -95,6 +103,10 @@ validated matrix.
 - `examples/` - Sample SQL scripts and PowerShell examples
 
 ### Step 1: Install Python
+
+Homebrew users on macOS skip Steps 1–3 below and invoke `sqlpysim` on PATH.
+The following Python/venv instructions are for source development or
+standalone Python installations, not the normal macOS bottle install.
 
 **Windows:**
 ```powershell
@@ -2016,7 +2028,7 @@ validation rule, or output consumer.
 |--------|----------|--------|
 | **Language** | Python 3.10+ | C++ |
 | **Driver** | ODBC Driver 18 (bundled by mssql-python) | ODBC Driver 18 (system-installed) |
-| **Platform** | Windows, Ubuntu Linux | Windows, Ubuntu Linux |
+| **Platform** | Windows x64, Ubuntu x64, macOS 15+ ARM64 Public Preview; Windows ARM64 Private Preview | Windows x64, Ubuntu x64, macOS 15+ ARM64 Public Preview; Windows ARM64 Private Preview |
 | **Deployment** | Single .py file + pip install | Single .exe (xcopy deploy) |
 | **Performance** | Very good | Excellent (native code) |
 
@@ -2163,6 +2175,11 @@ alias pip=pip3
 ```
 
 **macOS: SSL/TLS errors with system Python:**
+
+For the Homebrew bottle, use the supplied `sqlpysim` command and OpenSSL-aware
+`libexec/python` launcher rather than a system Python environment. The
+following advice is for standalone Python installations only.
+
 ```
 Error: SSL: CERTIFICATE_VERIFY_FAILED
 ```
@@ -2178,6 +2195,10 @@ brew install python-tk@3.12
 ### Driver Issues
 
 **Module Not Found:**
+
+Homebrew users should use the formula's `sqlpysim` command, not a system
+Python interpreter. The manual driver install below is for standalone setups.
+
 ```
 ModuleNotFoundError: No module named 'mssql_python'
 ```

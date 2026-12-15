@@ -11,8 +11,8 @@ $root = (Resolve-Path -LiteralPath $KitRoot).Path
 if (Test-Path -LiteralPath $ValidationDirectory) { throw 'ValidationDirectory must be new.' }
 New-Item -ItemType Directory -Path $ValidationDirectory -Force | Out-Null
 $receipt = Get-Content -LiteralPath (Join-Path $root 'BUILD-INFO.json') -Raw | ConvertFrom-Json
-if ($receipt.releaseStage -ne 'Private Preview' -or $receipt.runtime -notin 'win-arm64', 'linux-x64' -or
-    $receipt.commit -notmatch '^[a-f0-9]{40}$' -or -not $receipt.buildUrl) { throw 'Invalid Private Preview receipt.' }
+if ($receipt.releaseStage -ne 'Public Preview' -or $receipt.runtime -notin 'win-arm64', 'linux-x64' -or
+    $receipt.commit -notmatch '^[a-f0-9]{40}$' -or -not $receipt.buildUrl) { throw 'Invalid Studio validation receipt.' }
 $extension = if ($receipt.runtime -eq 'win-arm64') { '.exe' } else { '' }
 foreach ($relative in @('README.md', 'LICENSE', 'run-tests.ps1', 'sqlsim/testing/replay-test-data.xml',
     'sqlsimstudio/LICENSE', 'sqlsimstudio/THIRD-PARTY-NOTICES.md', 'sqlsimstudio/sqlsimstudio.md',
@@ -104,4 +104,4 @@ foreach ($check in $report.checks) {
         if (-not (Test-Path -LiteralPath (Join-Path $reports $log))) { throw "Missing check log: $log" }
     }
 }
-Write-Host 'Extracted Studio Private Preview kit validation passed.'
+Write-Host 'Extracted Studio validation kit checks passed.'

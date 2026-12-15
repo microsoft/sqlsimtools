@@ -24,6 +24,43 @@ This plugin supplies agent guidance, not the sqlsim executable. Install a
 [sqlsim release](https://github.com/microsoft/sqlsimtools/releases) in the
 workspace or install `sqlsim` on `PATH` before running a workload.
 
+### macOS ARM64 Public Preview (1.1.0+)
+
+For Apple Silicon with macOS 15+, use the versioned Homebrew bottle.
+See the [installation guide](https://github.com/microsoft/sqlsimtools/blob/main/INSTALL.md#install-on-macos-arm64-homebrew).
+Install Microsoft's ODBC Driver 18 prerequisite manually:
+
+```bash
+brew tap microsoft/mssql-release https://github.com/Microsoft/homebrew-mssql-release
+brew trust microsoft/mssql-release
+HOMEBREW_ACCEPT_EULA=Y brew install msodbcsql18
+brew tap-new --no-git microsoft/sqlsimtools
+curl -fL https://github.com/microsoft/sqlsimtools/releases/download/v1.1.0/sqlsimtools.rb \
+  -o "$(brew --repository microsoft/sqlsimtools)/Formula/sqlsimtools.rb"
+brew trust microsoft/sqlsimtools
+brew install --force-bottle microsoft/sqlsimtools/sqlsimtools
+sqlsim --version
+```
+
+Skip `brew tap-new` if that local tap already exists. The `sqlsimtools`
+formula installs public commands `sqlsim`, `sqlpysim`, and `sqlsimstudio`.
+It supplies isolated Python 3.11, wheels, and the OpenSSL-aware
+`libexec/python` launcher for CLI and Studio; no user-created venv is needed.
+Public assets are `sqlsimtools-<version>-macos-arm64.tar.gz` (binary source
+payload for the formula), `sqlsimtools.rb`,
+`sqlsimtools-<version>.arm64_sequoia.bottle.tar.gz`, and `SHA256SUMS-macos.txt`.
+Use the formula/bottle rather than extracting the payload as the normal install.
+
+On macOS, invoke the Homebrew `sqlsim` command on PATH, not Windows `.exe`
+paths. For example, with an existing token:
+
+```bash
+printf '%s\n' "$SQL_TOKEN" |
+  sqlsim -S <server>.database.windows.net -d <database> -T - -Q "SELECT 1"
+```
+
+### Windows and Ubuntu binary discovery
+
 Resolve the executable in this order:
 1. Workspace release overlay: `.\sqlsim\x64\sqlsim.exe` or `.\sqlsim\ARM64\sqlsim.exe` on Windows; `./sqlsim/x64/sqlsim` on Ubuntu.
 2. A `sqlsim` executable already available on `PATH`.

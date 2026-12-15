@@ -15,7 +15,7 @@ release issues rather than duplicating their descriptions.
 Changes below are implemented on the `1.1.0` branch relative to `v1.0.0`.
 This is not a published release. Source versions are stamped 1.1.0 for
 release-candidate validation. Candidate validation, archive inspection,
-and the real-Mac feedback gate remain tracked in the
+and remaining validation gaps remain tracked in the
 [release plan](RELEASE-PLAN-1.1.0.md).
 
 ### Driver updates
@@ -203,13 +203,42 @@ Azure SQL Database remains validated. Azure SQL Managed Instance and SQL
 database in Microsoft Fabric remain targets; this change does not add blanket
 validation claims for every service, edition, feature, or authentication mode.
 
+### macOS ARM64 via Homebrew
+
+- Starting with 1.1.0, **sqlsim, sqlpysim, and sqlsim Studio are Public Preview
+  on Apple Silicon with macOS 15 or later**, installed together using the
+  versioned Homebrew bottle. Intel Macs are not supported.
+- The release workflow builds macOS packages from the same commit as the other
+  release assets, then validates a fresh-runner bottle installation, both CLI
+  entry points, Python/OpenSSL loading, Studio startup, offline suites, and
+  uninstall/reinstall before allowing the draft release.
+- The formula records the version, exact source commit, and SHA-256 checksums.
+  Homebrew supplies the isolated Python 3.11 environment and OpenSSL; users
+  separately install Microsoft's ODBC Driver 18 and accept its license.
+  See [installation and upgrades](INSTALL.md#install-on-macos-arm64-homebrew).
+- Studio uses macOS system ICU; culture-sensitive comparisons can differ.
+
 ### Packaging, preview platforms, and maintainer tooling
 
-- Maintain macOS ARM64 Private Preview tester kits for all three tools and
-  Studio Private Preview kits for Ubuntu x64 and Windows ARM64, with canonical
+- **Studio on Ubuntu 24.04/26.04 LTS x64 and Windows ARM64 becomes Public
+  Preview in 1.1.0.** The standalone public release archives are
+  `sqlsimstudio-<version>-linux-x64.tar.gz` and
+  `sqlsimstudio-<version>-win-arm64.zip`. Each includes the matching native
+  sqlsim engine, Python source/requirements, manuals, examples, and a
+  commit-linked `BUILD-INFO.json`; .NET is self-contained.
+- The release workflow validates extracted public packages on native Windows
+  ARM64 and Ubuntu 24.04/26.04, using the same unchanged Linux archive on both.
+  Engine help/version, native Python driver imports, Studio startup, and the
+  offline suite must pass before draft creation. Python remains optional for
+  normal use; Windows ARM64 requires native Python 3.11+ when enabled.
+- See
+  [installation and upgrade instructions](INSTALL.md#install-studio-on-ubuntu-x64).
+- Maintain macOS ARM64 validation kits for all three tools and
+  Studio validation kits for Ubuntu x64 and Windows ARM64, with canonical
   offline tests, structured reports, and explicit consent for live/load tests.
-  These kits do **not** promote any platform to Public Preview. Real-Mac
-  feedback and signing/notarization decisions remain separate gates.
+  The kits alone do not promote platforms; the explicit 1.1.0 promotion
+  decisions above do. Legacy internal workflow/artifact names may retain
+  `private-preview`; they are not access restrictions or current support labels.
 - Publish only versioned public release assets rather than additional
   unversioned aliases.
 - Add maintainer-dispatched live validation, native Windows ARM64 execution
@@ -254,14 +283,14 @@ GitHub account.
 | `sqlsim` | Windows x64 | Public Preview |
 | `sqlsim` | Windows ARM64 | Public Preview |
 | `sqlsim` | Ubuntu 24.04/26.04 LTS x64 | Public Preview |
-| `sqlsim` | macOS ARM64 | Private Preview for invited customers and testers; live SQL validation and a signing/notarization decision remain |
+| `sqlsim` | macOS 15+ ARM64 | Public Preview starting with 1.1.0, via Homebrew |
 | `sqlpysim` | Windows x64 and ARM64 | Public Preview; Windows ARM64 requires Python 3.11 or later |
 | `sqlpysim` | Ubuntu 24.04/26.04 LTS x64 | Public Preview |
-| `sqlpysim` | macOS ARM64 | Private Preview for invited customers and testers; native dependency and live SQL validation remain |
+| `sqlpysim` | macOS 15+ ARM64 | Public Preview starting with 1.1.0, via Homebrew |
 | `sqlsim Studio` | Windows x64 | Public Preview, shipped in `sqlsimtools-<version>-win-x64.zip` with the sqlsim x64 and sqlpysim packages |
-| `sqlsim Studio` | Ubuntu 24.04/26.04 LTS x64 | Private Preview for invited testers; platform validation remains incomplete |
-| `sqlsim Studio` | Windows ARM64 | Private Preview for invited testers; native validation and release packaging remain incomplete |
-| `sqlsim Studio` | macOS ARM64 | Private Preview for invited testers; native validation, signing, notarization, and release packaging remain incomplete |
+| `sqlsim Studio` | Ubuntu 24.04/26.04 LTS x64 | Public Preview starting with 1.1.0, standalone archive |
+| `sqlsim Studio` | Windows ARM64 | Public Preview starting with 1.1.0, native standalone archive |
+| `sqlsim Studio` | macOS 15+ ARM64 | Public Preview starting with 1.1.0, via Homebrew |
 
 ## Known issues and limitations
 

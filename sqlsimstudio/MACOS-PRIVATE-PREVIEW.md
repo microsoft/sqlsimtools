@@ -1,9 +1,11 @@
-# sqlsim Studio macOS ARM64 Private Preview
+# sqlsim Studio macOS ARM64 Public Preview
 
-This candidate is for invited Apple Silicon testers, not a supported public
-release. Automated checks cover packaging, engine startup, and Studio's local
-HTTP startup. Live database connections, browser integration, and workload
-execution on testers' Macs still need validation.
+Starting with 1.1.0, all three tools are Public Preview on Apple Silicon
+running macOS 15 or later through a versioned Homebrew bottle. This filename
+is retained for compatibility. See the canonical
+[macOS Homebrew installation guide](../INSTALL.md#install-on-macos-arm64-homebrew).
+Ubuntu 24.04/26.04 LTS x64 and Windows ARM64 Studio are also Public Preview
+in 1.1.0, using standalone release archives.
 
 The macOS ARM64 build uses macOS's system ICU globalization libraries rather
 than the app-local ICU pinned in Windows and Linux builds. Culture-sensitive
@@ -13,51 +15,52 @@ differences in your feedback.
 ## Requirements and launch
 
 - Apple Silicon Mac running macOS 15 or later.
-- Microsoft ODBC Driver 18 for the bundled sqlsim engine. Follow the dependency
-  instructions in the separate sqlsim package's `sqlsim/MACOS-PRIVATE-PREVIEW.md`.
+- Homebrew and Microsoft ODBC Driver 18 for the sqlsim engine.
 - A current Safari, Microsoft Edge, Google Chrome, or Firefox browser.
-- Optional: Python 3.11 or later and Homebrew OpenSSL for sqlpysim.
-
-Extract this archive into its own folder. Keep the bundled `sqlsim` and
-`sqlpysim` subfolders next to the Studio executable:
+Install the ODBC prerequisite manually, then install and launch:
 
 ```bash
-chmod +x ./sqlsimstudio ./sqlsim/sqlsim
-./sqlsimstudio
+brew tap microsoft/mssql-release https://github.com/Microsoft/homebrew-mssql-release
+brew trust microsoft/mssql-release
+HOMEBREW_ACCEPT_EULA=Y brew install msodbcsql18
+brew tap-new --no-git microsoft/sqlsimtools
+curl -fL https://github.com/microsoft/sqlsimtools/releases/download/v1.1.0/sqlsimtools.rb \
+  -o "$(brew --repository microsoft/sqlsimtools)/Formula/sqlsimtools.rb"
+brew trust microsoft/sqlsimtools
+brew install --force-bottle microsoft/sqlsimtools/sqlsimtools
+sqlsimstudio
 ```
 
-Studio is self-contained; no .NET installation is required. The candidate is
-not Developer ID signed or notarized. If macOS blocks it, report the exact
-message and stop; do not disable Gatekeeper or remove quarantine recursively.
+Skip `brew tap-new` if the local tap already exists. The formula is named
+`sqlsimtools`; its public commands are `sqlsim`, `sqlpysim`, and `sqlsimstudio`.
+It installs isolated Python 3.11 plus wheels and the OpenSSL-aware
+`libexec/python` launcher used by CLI and Studio. Both engines are included;
+no user-created Python venv or pip setup is required.
 
-To enable the optional Python engine, create its environment in the extracted
-Studio folder before launching:
+The public release assets are `sqlsimtools-<version>-macos-arm64.tar.gz`
+(binary source payload for the formula), `sqlsimtools.rb`,
+`sqlsimtools-<version>.arm64_sequoia.bottle.tar.gz`, and `SHA256SUMS-macos.txt`.
+Use the formula/bottle, not manual extraction, as the normal install path.
 
-```bash
-brew install openssl
-python3 -m venv .venv
-source .venv/bin/activate
-python3 -m pip install -r ./sqlpysim/requirements.txt
-./sqlsimstudio
-```
+Studio is self-contained; no .NET installation is required.
 
 ## First test
 
 Use a non-production database you have permission to load test.
 
-1. Record `sw_vers`, `uname -m`, the Studio version, and `BUILD-INFO.txt`.
+1. Record `sw_vers`, `uname -m`, and the installed Studio/formula version.
 2. Confirm that Studio opens in your browser and detects the sqlsim engine.
 3. Choose a server, database, and authentication mode. For Azure SQL, start
-   with an access token; Entra interactive authentication on macOS is not
-   validated. Never post a token or other credential in an issue.
+   with an access token; Entra interactive authentication is Windows-only.
+   Never post a token or other credential in an issue.
 4. Test the connection and run `SELECT 1` with one thread and one iteration.
 5. Confirm results and console output appear. Then try a small repeated
    workload and cancellation before increasing concurrency.
-6. If requested, repeat with sqlpysim and compare the experience, not just
+6. Repeat with sqlpysim and compare the experience, not just
    raw timing numbers.
 7. Shut down through Studio's shutdown control.
 
-Report feedback in your existing Private Preview request issue. Include the
+Report feedback in a repository issue or discussion. Include the
 build commit, chip, macOS version, browser, engine, target SQL product,
 authentication mode, and sanitized reproduction steps. Include no passwords,
 tokens, customer data, or credential-bearing connection strings.

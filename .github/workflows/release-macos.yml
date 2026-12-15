@@ -1,0 +1,169 @@
+name: macOS Homebrew release packages
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: Release or RC version, optionally prefixed with v
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  HOMEBREW_NO_AUTO_UPDATE: '1'
+  HOMEBREW_NO_ANALYTICS: '1'
+
+jobs:
+  source:
+    uses: ./.github/workflows/sqlsim-macos-arm64-private-preview.yml
+
+  bottle:
+    needs: source
+    runs-on: macos-15
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: sqlsimtools-macos-arm64-private-preview
+          path: ${{ runner.temp }}/upstream
+      - name: Assemble versioned Homebrew source payload
+        id: version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          test "$(brew --prefix)" = /opt/homebrew
+          version="${INPUT_VERSION#v}"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc[0-9]+)?$ ]]
+          echo "value=$version" >> "$GITHUB_OUTPUT"
+          cd "$RUNNER_TEMP/upstream"
+          shasum -a 256 -c SHA256SUMS
+          mkdir "$RUNNER_TEMP/kit" "$RUNNER_TEMP/output"
+          tar -xzf sqlsimtools-macos-arm64-tester-kit.tar.gz -C "$RUNNER_TEMP/kit"
+          grep -Fx "Commit: $GITHUB_SHA" "$RUNNER_TEMP/kit/BUILD-INFO.txt"
+          cp "$GITHUB_WORKSPACE/release/homebrew/README.md" "$RUNNER_TEMP/kit/README.md"
+          brew install --force-bottle python@3.11 unixodbc openssl@3
+          "$(brew --prefix python@3.11)/bin/python3.11" -m pip download --only-binary=:all: \
+            --index-url https://pypi.org/simple \
+            --requirement "$RUNNER_TEMP/kit/sqlpysim/requirements.txt" \
+            --dest "$RUNNER_TEMP/kit/homebrew-wheels"
+          tar -C "$RUNNER_TEMP/kit" -czf "$RUNNER_TEMP/output/sqlsimtools-$version-macos-arm64.tar.gz" .
+      - name: Render release formula and build bottle
+        env:
+          VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          set -euo pipefail
+          brew tap-new --no-git microsoft/sqlsimtools
+          formula="$(brew --repository microsoft/sqlsimtools)/Formula/sqlsimtools.rb"
+          export SOURCE_ARCHIVE="$RUNNER_TEMP/output/sqlsimtools-$VERSION-macos-arm64.tar.gz"
+          export RELEASE_URL="https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION"
+          ruby -rdigest -e '
+            text = File.read(ARGV[0])
+            replacements = {
+              "@@FORMULA_CLASS@@" => "Sqlsimtools",
+              "@@DESCRIPTION@@" => "SQL Server workload tools: sqlsim, sqlpysim, and sqlsim Studio",
+              "@@STATUS@@" => "Public Preview for Apple Silicon, macOS 15+ (starting with 1.1.0).",
+              "@@SOURCE_URL@@" => "#{ENV.fetch("RELEASE_URL")}/#{File.basename(ENV.fetch("SOURCE_ARCHIVE"))}",
+              "@@SOURCE_SHA256@@" => Digest::SHA256.file(ENV.fetch("SOURCE_ARCHIVE")).hexdigest,
+              "@@SOURCE_COMMIT@@" => ENV.fetch("GITHUB_SHA"),
+              "@@VERSION@@" => ENV.fetch("VERSION")
+            }
+            replacements.each { |key, value| text = text.gsub(key, value) }
+            abort "Unresolved formula placeholder" if text.match?(/@@[A-Z_]+@@/)
+            File.write(ARGV[1], text)
+          ' release/homebrew/sqlsimtools-preview.rb.in "$formula"
+          ruby -c "$formula"
+          brew trust microsoft/sqlsimtools
+          cache="$(brew --cache --build-from-source microsoft/sqlsimtools/sqlsimtools)"
+          mkdir -p "$(dirname "$cache")"
+          cp "$SOURCE_ARCHIVE" "$cache"
+          brew install --build-bottle microsoft/sqlsimtools/sqlsimtools
+          cd "$RUNNER_TEMP/output"
+          brew bottle --json --no-rebuild --root-url="$RELEASE_URL" microsoft/sqlsimtools/sqlsimtools
+          brew bottle --merge --write --no-commit ./*.bottle.json
+          ruby -rjson -e '
+            files = Dir["*.bottle.json"]
+            abort "Expected one bottle receipt" unless files.one?
+            formulae = JSON.parse(File.read(files.first))
+            abort "Expected one formula" unless formulae.size == 1
+            tags = formulae.values.first.fetch("bottle").fetch("tags")
+            abort "Expected Apple Silicon Sequoia bottle" unless tags.keys == ["arm64_sequoia"]
+            tag = tags.fetch("arm64_sequoia")
+            File.rename(tag.fetch("local_filename"), tag.fetch("filename"))
+          '
+          cp "$formula" sqlsimtools.rb
+          brew postinstall microsoft/sqlsimtools/sqlsimtools
+          brew test microsoft/sqlsimtools/sqlsimtools
+          shasum -a 256 "sqlsimtools-$VERSION-macos-arm64.tar.gz" \
+            "sqlsimtools-$VERSION.arm64_sequoia.bottle.tar.gz" sqlsimtools.rb > SHA256SUMS-macos.txt
+          shasum -a 256 -c SHA256SUMS-macos.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-homebrew-packages
+          path: |
+            ${{ runner.temp }}/output/*.tar.gz
+            ${{ runner.temp }}/output/sqlsimtools.rb
+            ${{ runner.temp }}/output/SHA256SUMS-macos.txt
+          if-no-files-found: error
+
+  verify:
+    needs: bottle
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: macos-homebrew-packages
+          path: ${{ runner.temp }}/candidate
+      - name: Install release bottle on a fresh Apple Silicon runner
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          test "$(brew --prefix)" = /opt/homebrew
+          cd "$RUNNER_TEMP/candidate"
+          shasum -a 256 -c SHA256SUMS-macos.txt
+          brew install --force-bottle python@3.11 unixodbc openssl@3
+          brew tap-new --no-git microsoft/sqlsimtools
+          cp sqlsimtools.rb "$(brew --repository microsoft/sqlsimtools)/Formula/sqlsimtools.rb"
+          brew trust microsoft/sqlsimtools
+          cache="$(brew --cache --force-bottle microsoft/sqlsimtools/sqlsimtools)"
+          mkdir -p "$(dirname "$cache")"
+          cp ./*.bottle.tar.gz "$cache"
+          brew install --force-bottle microsoft/sqlsimtools/sqlsimtools
+          brew info --json=v2 sqlsimtools > "$RUNNER_TEMP/receipt.json"
+          ruby -rjson -e '
+            installed = JSON.parse(File.read(ARGV[0])).fetch("formulae").first.fetch("installed")
+            abort "Not installed from a bottle" unless installed.one? && installed.first.fetch("poured_from_bottle")
+          ' "$RUNNER_TEMP/receipt.json"
+          brew test microsoft/sqlsimtools/sqlsimtools
+      - name: Check installed offline suites and Studio launcher
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = Join-Path (& brew --prefix sqlsimtools) 'libexec'
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot locate installed release package.' }
+          & (Join-Path $root 'run-tests.ps1') -Tier Offline -Python (Join-Path $root 'python') `
+            -ReportDirectory (Join-Path $env:RUNNER_TEMP 'offline-results')
+          if ($LASTEXITCODE -ne 0) { throw 'Installed release offline checks failed.' }
+          & (Join-Path $root 'sqlsimstudio/smoke-test.ps1') -SkipBuild -StartupOnly `
+            -StudioExecutable '/opt/homebrew/bin/sqlsimstudio'
+          if ($LASTEXITCODE -ne 0) { throw 'Installed Studio launcher startup failed.' }
+      - name: Uninstall and reinstall release bottle
+        run: |
+          set -euo pipefail
+          brew uninstall sqlsimtools
+          brew install --force-bottle microsoft/sqlsimtools/sqlsimtools
+          brew test microsoft/sqlsimtools/sqlsimtools
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: macos-homebrew-validation
+          path: |
+            ${{ runner.temp }}/offline-results/
+            ${{ runner.temp }}/receipt.json
+          if-no-files-found: error

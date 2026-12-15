@@ -6,7 +6,14 @@ The proposal below is retained for historical reference, not as active policy
 or a list of required maintainer actions. No signing or upload-pause workflow
 was implemented by this document.
 
-**Current decision (2026-11-30):** The maintainer approved a public,
+**Update (2026-12-14):** macOS 15+ ARM64 becomes Public Preview for all three
+tools via versioned Homebrew releases starting with 1.1.0. The maintainer
+waived waiting for private tester replies; human Mac/quarantine/Safari
+acceptance was not obtained. Signing/notarization remains unprovided, not a
+mandatory gate. See the [current release decision](RELEASE-PLAN-1.1.0.md#macos-release-decision-2026-12-14).
+The older decision and proposal below are historical.
+
+**Earlier decision (2026-11-30):** The maintainer approved a public,
 unsupported macOS Homebrew bottle experiment covering sqlsim, sqlpysim, and
 Studio, without purchasing signing services or Apple membership, and then
 removed the blanket signing requirement from the backlog and release plan.

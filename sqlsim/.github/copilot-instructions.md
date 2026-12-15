@@ -11,14 +11,20 @@ bash ./smoke-test-linux.sh --skip-build
 
 The Ubuntu Release binary is `build/linux-x64/sqlsim`. Do not invoke CMake directly.
 
-For the Private Preview macOS Apple Silicon path, use:
+For source development on macOS Apple Silicon, use:
 
 ```bash
 bash ./build-macos.sh
 bash ./smoke-test-macos.sh --skip-build
 ```
 
-The Private Preview macOS ARM64 binary is `build/macos-arm64/sqlsim`. Do not invoke CMake directly. Treat macOS as invitation-only while customer and tester validation, live SQL testing, signing, and notarization decisions remain incomplete.
+The source-built macOS ARM64 binary is `build/macos-arm64/sqlsim`. Do not
+invoke CMake directly. Starting with 1.1.0, macOS 15+ ARM64 is Public Preview
+via the versioned `sqlsimtools` Homebrew bottle; see
+`../../INSTALL.md#install-on-macos-arm64-homebrew` from this directory.
+Do not equate public availability or offline checks with human Mac/Safari
+acceptance. Signing/notarization are not provided; never bypass Gatekeeper.
+Windows ARM64 remains Private Preview.
 
 On Windows, always use the build script to compile **both architectures**:
 

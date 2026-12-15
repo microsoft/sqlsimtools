@@ -1,5 +1,5 @@
-class SqlsimtoolsPreview < Formula
-  desc "Unsupported Apple Silicon preview of sqlsim, sqlpysim, and sqlsim Studio"
+class @@FORMULA_CLASS@@ < Formula
+  desc "@@DESCRIPTION@@"
   homepage "https://github.com/microsoft/sqlsimtools"
   url "@@SOURCE_URL@@"
   version "@@VERSION@@"
@@ -44,7 +44,7 @@ class SqlsimtoolsPreview < Formula
 
   def caveats
     <<~EOS
-      Unsupported Homebrew experiment for Apple Silicon, macOS 15+.
+      @@STATUS@@
       Source commit: @@SOURCE_COMMIT@@
       All three tools are included. Launch Studio with: sqlsimstudio
       Developer ID signing and Apple notarization are NOT provided.

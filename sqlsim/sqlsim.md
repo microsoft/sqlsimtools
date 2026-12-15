@@ -37,8 +37,8 @@ SQL Workload Simulator (sqlsim) is a command-line tool for testing SQL Server, A
 
 **Key Capabilities:**
 - Single native application binary with no sqlsim installer or language runtime required
-- Native builds for Windows x64/ARM64 and Ubuntu 24.04/26.04 LTS x64
-- Platform ODBC dependencies: ODBC Driver 18 on Windows; unixODBC and ODBC Driver 18 on Linux
+- Native builds for Windows x64, Ubuntu 24.04/26.04 LTS x64, and macOS 15+ ARM64 in Public Preview; Windows ARM64 in Private Preview
+- Platform ODBC dependencies: ODBC Driver 18 on Windows; unixODBC and ODBC Driver 18 on Linux and macOS
 - Execute single queries or SQL script files
 - Multi-threaded workload simulation
 - Multiple authentication methods (Windows, Entra, SQL Auth, Access Token)
@@ -75,12 +75,18 @@ SQL Workload Simulator (sqlsim) is a command-line tool for testing SQL Server, A
 
 ### Prerequisites
 
-sqlsim ships as one native application binary per platform and has no application installer. It does not require the source tree or a language runtime. It is not fully static: Windows runtime connections require Microsoft ODBC Driver 18; Linux runtime connections require unixODBC and Microsoft ODBC Driver 18. These platform ODBC components are installed separately and are not bundled in the release archive.
+sqlsim ships as one native application binary per platform. Windows and Ubuntu
+packages need no application installer; macOS uses the `sqlsimtools` Homebrew
+formula. sqlsim itself requires neither the source tree nor a language runtime.
+It is not fully static: Windows connections require Microsoft ODBC Driver 18;
+Linux and macOS connections require unixODBC and Microsoft ODBC Driver 18.
+These ODBC components are installed separately, not bundled.
 
 **Supported Platforms:**
 - Windows x64 (Intel/AMD 64-bit processors)
-- Windows ARM64 (Qualcomm Snapdragon, Microsoft SQ, Apple Silicon via Parallels)
+- Windows ARM64 (Private Preview; Qualcomm Snapdragon, Microsoft SQ, Apple Silicon via Parallels)
 - Ubuntu 24.04 and 26.04 LTS x64
+- macOS 15+ Apple Silicon ARM64 (Public Preview from 1.1.0; Homebrew bottle)
 
 Download the appropriate version for your platform:
 - `sqlsim/x64/sqlsim.exe` - For standard Windows PCs and servers
@@ -273,21 +279,25 @@ Regardless of which option you choose, your account needs:
 
 Official Linux support is limited to **Ubuntu 24.04 LTS x64** and **Ubuntu 26.04 LTS x64**. Other Linux distributions may work when they provide compatible system libraries, unixODBC, and Microsoft ODBC Driver 18 packages, but they are currently untested and unsupported. Linux ARM64 is not currently supported.
 
-The release archive contains the native Linux executable `x64/sqlsim`; Linux executables do not use the Windows `.exe` extension. The binary needs no sqlsim installation or language runtime, but it is dynamically linked rather than fully static. unixODBC and Microsoft ODBC Driver 18 for SQL Server must be installed on the target system and are not bundled in the archive. The Linux build uses the same workload engine and command-line implementation as Windows. macOS ARM64 is available only through an invitation-only Private Preview for customers and testers helping validate the platform.
+The release archive contains the native Linux executable `x64/sqlsim`; Linux executables do not use the Windows `.exe` extension. The binary needs no sqlsim installation or language runtime, but it is dynamically linked rather than fully static. unixODBC and Microsoft ODBC Driver 18 for SQL Server must be installed on the target system and are not bundled in the archive. The Linux build uses the same workload engine and command-line implementation as Windows.
 
-### macOS ARM64 Private Preview
+### macOS ARM64 Public Preview (1.1.0)
 
-A native Apple Silicon build is available to Private Preview participants through the manually triggered `sqlsim macOS ARM64 Private Preview` GitHub Actions workflow. It builds on the `macos-15` ARM64 runner, verifies the Mach-O architecture, runs offline smoke checks, and uploads a `sqlsim-macos-arm64-private-preview` artifact. This artifact is not part of the public sqlsim release. Customer and tester feedback will help complete native live connection validation and inform the signing and notarization decision.
+On Apple Silicon with macOS 15+, install the versioned `sqlsimtools` Homebrew
+bottle. Follow [Install on macOS](../INSTALL.md#install-on-macos-arm64-homebrew)
+or the [macOS guide](MACOS-PRIVATE-PREVIEW.md) for the manual Microsoft ODBC
+Driver 18 prerequisite and local tap installation. Invoke `sqlsim` on PATH;
+the same formula supplies `sqlpysim` and `sqlsimstudio`, isolated Python 3.11
+and wheels, and the OpenSSL-aware `libexec/python` launcher for CLI and
+Studio. No user-created Python venv is needed.
 
-On an Apple Silicon Mac, the equivalent local commands are:
+Public assets are `sqlsimtools-<version>-macos-arm64.tar.gz` (binary source
+payload for the formula), `sqlsimtools.rb`,
+`sqlsimtools-<version>.arm64_sequoia.bottle.tar.gz`, and `SHA256SUMS-macos.txt`.
+The bottle is the normal installation path, not manual extraction or a
+workflow artifact.
 
-```bash
-brew install cmake unixodbc
-bash ./build-macos.sh --clean
-bash ./smoke-test-macos.sh --skip-build
-```
-
-Live database connections also require Microsoft ODBC Driver 18 for SQL Server, installed separately through Microsoft's Homebrew tap.
+Source developers can use the secondary [macOS build path](BUILD.md#macos-apple-silicon-arm64-public-preview-110).
 
 ### Build and Runtime
 

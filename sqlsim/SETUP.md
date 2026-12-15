@@ -28,9 +28,12 @@ bash ./smoke-test-linux.sh --skip-build
 
 The supported Linux build output is `build/linux-x64/sqlsim`.
 
-### macOS Apple Silicon ARM64 (Private Preview)
+### macOS Apple Silicon ARM64 (Public Preview, 1.1.0)
 
-This invitation-only path is for customer and tester validation; macOS is not included in public releases. On an Apple Silicon Mac:
+For normal use on macOS 15+, use the
+[Homebrew installation guide](../INSTALL.md#install-on-macos-arm64-homebrew)
+or [macOS guide](MACOS-PRIVATE-PREVIEW.md). The commands below are only for
+source development on an Apple Silicon Mac:
 
 ```bash
 brew install cmake unixodbc
@@ -39,7 +42,9 @@ bash ./build-macos.sh --clean
 bash ./smoke-test-macos.sh --skip-build
 ```
 
-The Private Preview output is `build/macos-arm64/sqlsim`. Microsoft ODBC Driver 18 is additionally required for live database connections.
+The source build output is `build/macos-arm64/sqlsim`. Microsoft ODBC Driver 18
+is additionally required for live database connections. Signing/notarization
+are not provided; never bypass Gatekeeper.
 
 ### Windows
 

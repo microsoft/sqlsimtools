@@ -81,7 +81,7 @@ See **[SETUP.md](SETUP.md)** for complete development environment setup.
 - **Multiple Authentication**: Windows, Microsoft Entra (interactive, MSI, token), SQL Authentication
 - **Broad Platform Support**: SQL Server, Azure SQL Database, Azure SQL MI, Microsoft Fabric
 - **Zero Compilation**: Pure Python - no build step required
-- **Cross-Platform**: Windows and Ubuntu Linux in Public Preview, with macOS ARM64 in Private Preview
+- **Cross-Platform**: Windows x64, Ubuntu x64, and macOS 15+ Apple Silicon ARM64 in Public Preview; Windows ARM64 in Private Preview
 - **Script Support**: Execute SQL files with GO batch separators
 - **Performance Metrics**: Detailed connection, execution statistics with percentiles
 - **Per-query Statistics**: sqlsim-compatible server CPU, elapsed, compile, read, row, execution, and failure aggregates with `-querystats`
@@ -232,15 +232,22 @@ metrics --> output[text / JSON output]
 
 ### Platform Architecture
 
-The release is architecture-neutral Python source; runtime support depends on a
-matching Python interpreter and `mssql-python` wheel.
+The standalone release is architecture-neutral Python source; runtime support
+depends on a matching Python interpreter and `mssql-python` wheel. On macOS
+15+ Apple Silicon, the 1.1.0+ versioned `sqlsimtools` Homebrew bottle supplies
+isolated Python 3.11, wheels, and the OpenSSL-aware `libexec/python` launcher
+for CLI and Studio. No user-created venv is needed. Invoke `sqlpysim` on PATH;
+the same formula provides `sqlsim` and `sqlsimstudio`. See the
+[Homebrew installation guide](../INSTALL.md#install-on-macos-arm64-homebrew)
+and [macOS guide](MACOS-PRIVATE-PREVIEW.md). Signing/notarization are not
+provided; never bypass Gatekeeper or infer human Mac/Safari acceptance.
 
 | Operating system | CPU architecture | Preview status |
 | --- | --- | --- |
 | Windows | x64 | Public Preview |
-| Windows | ARM64 | Public Preview; Python 3.11 or later required |
+| Windows | ARM64 | Private Preview; Python 3.11 or later required |
 | Ubuntu 24.04/26.04 LTS | x64 | Public Preview |
-| macOS | ARM64 | Private Preview for invited customers and testers; validation incomplete |
+| macOS 15+ | ARM64 (Apple Silicon) | Public Preview; Homebrew bottle from 1.1.0 |
 
 ## Comparison with sqlsim
 
@@ -250,7 +257,7 @@ matching Python interpreter and `mssql-python` wheel.
 | **Driver** | ODBC Driver 18 (system-installed) | ODBC Driver 18 (bundled by mssql-python) |
 | **Build** | Requires compilation | No build required |
 | **Performance** | Highest | High (native driver) |
-| **Cross-platform** | Windows and Linux; macOS ARM64 Private Preview | Windows and Linux; macOS ARM64 Private Preview |
+| **Cross-platform** | Windows x64, Ubuntu x64, macOS ARM64 Public Preview; Windows ARM64 Private Preview | Windows x64, Ubuntu x64, macOS ARM64 Public Preview; Windows ARM64 Private Preview |
 | **CLI Parameters** | Full set | Shared core subset; see release limitations |
 | **Output Format** | Reference text, JSON, and NDJSON formats | Similar text and JSON conventions with documented schema differences |
 

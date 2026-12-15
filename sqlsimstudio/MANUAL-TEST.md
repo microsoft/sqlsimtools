@@ -16,14 +16,33 @@ inputs it references live in
 Record these values before testing. Do not record passwords, access tokens, or
 bootstrap URLs.
 
+In 1.1.0, Windows x64, Ubuntu 24.04/26.04 LTS x64, Windows ARM64, and macOS 15+
+Apple Silicon ARM64 are Public Preview. Ubuntu uses the
+[standalone Linux archive](../INSTALL.md#install-studio-on-ubuntu-x64);
+Windows ARM64 uses the
+[standalone ARM64 archive](../INSTALL.md#install-studio-on-windows-arm64).
+Both place Studio at the archive root, unlike the Windows x64 bundle.
+macOS installation
+uses the [versioned Homebrew bottle](../INSTALL.md#install-on-macos-arm64-homebrew)
+and the `sqlsimstudio` command, with the formula's supplied Python environment
+for sqlpysim. Do not create a separate venv for that path. The Windows build
+commands below are not macOS installation steps. Public availability and
+automated checks do not mark any native browser, clean-desktop installation,
+or live SQL acceptance item as passed. Human Mac/Safari, Linux browser, and
+Windows ARM64 browser end-to-end coverage remains unestablished until recorded.
+Record OS/architecture-specific evidence separately; never bypass Gatekeeper
+or other operating-system security policies. Legacy `studio-private-preview`
+workflow filenames and test helpers now serve general Public Preview validation,
+not access restrictions.
+
 | Field | Value |
 | --- | --- |
 | Date / tester | |
 | Git commit | |
-| Version / platform stage | `1.0.0` / Public Preview or Private Preview |
-| Package path | `build/win-x64/SqlSimStudio.exe` |
+| Version / platform stage | `1.1.0` / Public Preview |
+| Package path / formula version | Windows x64 source build: `build/win-x64/SqlSimStudio.exe`; standalone Ubuntu: `./sqlsimstudio`; standalone Windows ARM64: `.\sqlsimstudio.exe`; macOS: `brew list --versions sqlsimtools` |
 | Package SHA-256 | |
-| Windows version | |
+| OS version / CPU architecture | |
 | Browser and version | |
 | SQL Server / database | |
 | ODBC driver version | |
@@ -37,7 +56,11 @@ and Compare screens.
 ## 1. Preflight
 
 1. Stop any running Studio instance so the package is not locked.
-2. From `sqlsimstudio`, build and run both automated suites:
+2. The commands below are the Windows x64 source-build preflight, not
+   cross-platform release installation instructions. For standalone Ubuntu
+   and Windows ARM64, use the platform validation kit instructions linked
+   from README.md and record native results without substituting x64 evidence.
+   From `sqlsimstudio`, build and run both automated suites:
 
    ```powershell
    .\build.ps1 -Runtime win-x64
@@ -509,7 +532,9 @@ and aggregate deltas. Record the warning that other sessions can affect totals.
 ## 13. Responsive and Browser Pass
 
 Repeat the navigation and one Final-results query in each required browser for
-the current platform. On Windows, test current Edge and Chrome.
+the current platform. On Windows (x64 and ARM64 separately), test current Edge
+and Chrome; on Ubuntu, Edge, Chrome, and Firefox; on macOS, Safari, Edge, Chrome,
+and Firefox. Record unexecuted cases as Blocked or Skip, never Pass.
 
 Before this pass, run the automated responsive sweep
 (`gui-tests/responsive.config.cjs`, described in README.md). It covers desktop

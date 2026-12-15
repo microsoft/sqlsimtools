@@ -60,7 +60,8 @@ and packaged-dependency inspection remain required before tagging 1.1.0.
 | sqlsim Studio | `Microsoft.Data.SqlClient` | 7.1.2 | Build, startup smoke, offline suite (75 passed; 4 live-only tests skipped), and live full suite (91/91) passed on Windows x64. The live smoke captured a Query Store before/after delta on AdventureWorks. The transitive NuGet audit reported no vulnerable packages. Restore resolves `System.Security.Cryptography.Pkcs` 9.0.21; the self-contained executable actually bundles 10.0.15 from the ASP.NET runtime pack. Both versions patch GHSA-846f-f764-76mx and GHSA-2fmv-rv2c-59x7. Embedded assembly hashes and versions were verified; see the release plan for artifact identities. |
 
 These are development-candidate results, not blanket platform/authentication
-coverage or final-RC sign-off. macOS remains Private Preview. Local Entra is
+coverage or final-RC sign-off. macOS becomes Public Preview via Homebrew in
+1.1.0; human Mac/browser acceptance remains unverified. Local Entra is
 the chosen sign-off path; hosted Entra/OIDC repair and #52 are deferred, without
 marking the incomplete native suite passed.
 
@@ -91,7 +92,7 @@ candidate audit does not imply that enforcement is implemented.
 - For 1.1.0, the minimum complete-feature version and pinned candidate are
   1.19.0. Freeze the reviewed driver for the RC; a later non-security release
   does not automatically restart validation.
-- Public Preview platforms match sqlsim: Windows x64 and ARM64, plus Ubuntu 24.04 and 26.04 LTS x64. Windows ARM64 requires Python 3.11 or later. macOS ARM64 is Private Preview for invited customers and testers helping validate the `mssql-python` wheel, native dependencies, authentication, and live SQL behavior. Linux ARM64 and musl wheels remain untested and unsupported.
+- Public Preview platforms match sqlsim: Windows x64 and ARM64, Ubuntu 24.04 and 26.04 LTS x64, and (from 1.1.0) macOS 15+ ARM64 via Homebrew. Windows ARM64 requires Python 3.11 or later; the macOS formula supplies Python 3.11, pinned wheels, and OpenSSL. Linux ARM64 and musl wheels remain untested and unsupported.
 - Windows integrated-auth validation on SQL Server 17.0.4085.5 passed on 2026-10-12: full suite 92/92 with `mssql-python` 1.15.0.
 - `mssql-python` loads the ODBC Driver 18 build bundled in its wheel, not the driver installed on the host. Updating the host ODBC driver does not change `sqlpysim`; a newer `mssql-python` release does.
 - Linux offline validation passed on 2026-09-23 on Ubuntu x86_64 with Python 3.12.3: `mssql-python` 1.15.0 and `defusedxml` 0.7.1 installed from PyPI wheels, offline unit tests 4/4, and CLI startup checks succeeded.

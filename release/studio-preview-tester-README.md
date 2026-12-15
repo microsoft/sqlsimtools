@@ -1,10 +1,12 @@
-# sqlsim Studio Private Preview tester kit
+# sqlsim Studio validation kit
 
-**Private Preview - testing only.** Ubuntu 24.04/26.04 LTS x64 and Windows 11
-ARM64 remain experimental, unsupported production platforms. Passing tests does
-not promote either platform. To participate or request preview testing
-assistance, open a [Private Preview request](https://github.com/microsoft/sqlsimtools/issues/new?template=private-preview.yml).
-Use your existing request issue if you already have one.
+**Public Preview from 1.1.0.** Ubuntu 24.04/26.04 LTS x64 and native Windows
+ARM64 are available for general evaluation through versioned release archives.
+This optional development validation kit is not the normal installer.
+See the [installation guide](https://github.com/microsoft/sqlsimtools/blob/main/INSTALL.md).
+Legacy workflow/helper/artifact filenames retain `private-preview` for
+compatibility, not access control. Actual browser/clean-desktop and fresh
+platform-specific live SQL/authentication evidence remains incomplete.
 
 The kit contains self-contained Studio, matching native sqlsim, sqlpysim source,
 examples, manuals, canonical Studio suites, and a reporting runner. No source
@@ -101,7 +103,7 @@ Once argument/platform validation has passed, a run creates
 prerequisites/suites still produce a failure report and a nonzero exit.
 `-ReportDirectory PATH` selects a new report directory. The kit uploads nothing.
 
-Reply in your existing request issue with chip, OS version, browser, build
+Open or reply to a public issue with chip, OS version, browser, build
 commit, engine, tier, target product/version and authentication mode, plus what
 passed/failed/skipped and sanitized reproduction steps. Remove credentials,
 tokens, private hostnames, credential-bearing connection strings, SQL/customer
@@ -110,5 +112,6 @@ under the [security policy](https://github.com/microsoft/sqlsimtools/security/po
 
 Maintainers own the repeatable native build and extracted-kit offline gates.
 Live SQL, clean-machine installation, actual browsers, authentication coverage,
-signing/distribution decisions, and explicit promotion approval are still
-required; volunteer feedback supplements rather than replaces those gates.
+and signing/distribution limitations must be recorded separately; public
+availability does not mark unperformed acceptance tests as passed. Volunteer
+feedback supplements rather than replaces automated maintainer validation.

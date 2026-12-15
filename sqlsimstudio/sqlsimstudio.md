@@ -1,4 +1,4 @@
-# sqlsim Studio v1.0.0
+# sqlsim Studio v1.1.0
 
 User Manual for sqlsim Studio.
 
@@ -42,9 +42,8 @@ environments. It is **not intended for use against production systems**. High
 connection counts can generate significant load that affects availability and
 reliability. Always target dedicated test environments.
 
-**Preview status:** Windows x64 is Public Preview. Ubuntu x64, Windows ARM64,
-and macOS ARM64 are Private Preview for invited testers while platform
-validation and packaging are completed.
+**Version 1.1.0 preview status:** Windows x64, Ubuntu 24.04/26.04 LTS x64,
+Windows ARM64, and macOS 15+ Apple Silicon ARM64 are Public Preview.
 
 **Key capabilities:**
 
@@ -65,6 +64,19 @@ GitHub Copilot in Visual Studio Code using various AI models, but 100% orchestra
 Ward.
 
 ## Installation
+
+### macOS ARM64 (Homebrew)
+
+For 1.1.0+ on Apple Silicon with macOS 15+, follow the
+[Homebrew installation guide](../INSTALL.md#install-on-macos-arm64-homebrew)
+or [macOS guide](MACOS-PRIVATE-PREVIEW.md). Install Microsoft's ODBC Driver 18
+manually, then install the versioned bottle with the `sqlsimtools` formula.
+Launch `sqlsimstudio` on PATH; `sqlsim` and `sqlpysim` are also public commands.
+The formula supplies isolated Python 3.11, wheels, and the OpenSSL-aware
+`libexec/python` launcher for both CLI and Studio. No user-created venv,
+pip setup, or .NET installation is needed.
+
+### Windows x64 package
 
 1. Download `sqlsimtools-<version>-win-x64.zip` from the GitHub Release. It
    contains sqlsim Studio together with the complete sqlsim and sqlpysim
@@ -96,22 +108,51 @@ sqlpysim downloads, so the command-line tools, HTML reports, and Replay
 conversion scripts are all beside Studio. Studio runs the engines from those
 folders rather than carrying its own copies.
 
+### Ubuntu x64 and Windows ARM64 standalone packages
+
+Follow the [Ubuntu x64 installation guide](../INSTALL.md#install-studio-on-ubuntu-x64)
+or [Windows ARM64 installation guide](../INSTALL.md#install-studio-on-windows-arm64).
+For Ubuntu 24.04/26.04 LTS x64, download
+`sqlsimstudio-<version>-linux-x64.tar.gz`; for Windows ARM64, download
+`sqlsimstudio-<version>-win-arm64.zip` from the public GitHub Release.
+Extract to a folder you control and keep the layout intact:
+
+| Path at archive root | Purpose |
+| --- | --- |
+| `sqlsimstudio` (Linux) / `sqlsimstudio.exe` (Windows) | Self-contained Studio executable |
+| `sqlsim/sqlsim` (Linux) / `sqlsim\sqlsim.exe` (Windows) | Bundled native engine matching the package architecture |
+| `sqlpysim/` | Optional Python engine source and requirements |
+| `.github/skills/sqlsimstudio/SKILL.md` | Released-product usage skill |
+| `README.md`, `BUILD-INFO.json` | Getting started and build provenance |
+| Manuals, configuration documentation, licenses, `examples/`, `tutorials/` | Usage and sample inputs |
+
+Launch `./sqlsimstudio` on Ubuntu or `.\sqlsimstudio.exe` on Windows ARM64
+from the extracted root. No separate .NET runtime is required. Install Microsoft
+ODBC Driver 18 separately: x64 on Ubuntu or native ARM64 on Windows.
+These standalone packages differ from the complete Windows x64 sqlsimtools
+bundle; do not use its nested Studio or `sqlsim/x64/` paths here.
+If the operating system blocks execution, stop and report the message rather
+than bypassing security policies.
+
 **Prerequisites:**
 
-- **ODBC Driver 18 for SQL Server.** Required by the `sqlsim` engine. Studio
-  cannot run workloads without it.
+- **Microsoft ODBC Driver 18 for SQL Server.** Install separately, matching
+  the native package architecture. Required by the `sqlsim` engine.
 - **A supported browser.** Current stable Microsoft Edge or Google Chrome on
   Windows; Edge, Chrome, or Firefox on Linux; Safari, Edge, Chrome, or Firefox
   on macOS. Internet Explorer and legacy embedded webviews are not supported.
-  Only Edge and Chrome on Windows x64 are tested; Linux and macOS are Private
-  Preview and their browsers are untested. See Tested browsers in README.md.
-- **Python 3.10 or later** *(optional)*. Only required to use the `sqlpysim`
-  engine. See [Enabling sqlpysim](#enabling-sqlpysim).
+- **Python** *(optional outside Homebrew)*. Only required to use `sqlpysim`:
+  Python 3.10+ on Windows x64 and Ubuntu (Ubuntu CI uses 3.11), or native
+  ARM64 Python 3.11+ on Windows ARM64. Homebrew supplies isolated Python 3.11
+  on macOS. See [Enabling sqlpysim](#enabling-sqlpysim).
 
 ### Enabling sqlpysim
 
-Create a Python environment named `.venv` in the sqlsimtools folder and install
-the sqlpysim dependencies:
+Homebrew users skip this section: the formula provides the Python environment
+and OpenSSL-aware launcher used by CLI and Studio automatically.
+
+For the Windows x64 bundle, create a Python environment named `.venv` in the
+sqlsimtools folder and install the sqlpysim dependencies:
 
 ```powershell
 cd C:\Tools\sqlsimtools
@@ -120,10 +161,22 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r .\sqlpysim\requirements.txt
 ```
 
+For the Windows ARM64 standalone package, run the same venv and pip commands
+from its extracted root using native ARM64 Python 3.11+. The resulting
+interpreter is `.venv\Scripts\python.exe`.
+
+For Ubuntu, run from the standalone root with Python 3.10+:
+
+```bash
+python3 -m venv .venv
+./.venv/bin/python -m pip install -r ./sqlpysim/requirements.txt
+```
+
 The same environment runs sqlpysim from the command line. Refresh Studio after
 installing. Studio chooses Python from `SQLSIM_STUDIO_PYTHON_PATH`, then `.venv`
-beside `sqlsimstudio.exe`, then `.venv` in the sqlsimtools folder, then `python`
-on `PATH`. Double-clicking Studio does not activate a virtual environment you
+beside the Studio executable, then `.venv` in its parent folder, then `python`
+on `PATH`. Set `SQLSIM_STUDIO_PYTHON_PATH` to the explicit interpreter path
+if needed. Double-clicking Studio does not activate a virtual environment you
 created somewhere else; use one of those `.venv` locations or set
 `SQLSIM_STUDIO_PYTHON_PATH`.
 
@@ -160,8 +213,11 @@ collected.
 
 ## Getting Started
 
-Run `sqlsimstudio\sqlsimstudio.exe`. Studio starts on a random loopback port and opens your
-default browser to a one-time bootstrap address. No console window appears:
+Run `sqlsimstudio\sqlsimstudio.exe` in the Windows x64 bundle,
+`.\sqlsimstudio.exe` at the Windows ARM64 standalone root,
+`./sqlsimstudio` at the Ubuntu standalone root, or `sqlsimstudio` with macOS
+Homebrew. Studio starts on a random loopback port and opens your default browser
+to a one-time bootstrap address. On Windows no console window appears:
 Studio's interface is the browser. When it is launched from a terminal it still
 reports its address there:
 
@@ -177,7 +233,7 @@ exactly one unused token available while it runs.
 **To stop Studio, use the power button in the top right.** It confirms first,
 warning you if a workload is still running, then stops the workload, deletes
 the private run directory, and exits. This is the only deliberate exit: Studio
-has no window of its own and no usable Ctrl+C, because the binary is a GUI
+has no window of its own. On Windows there is no usable Ctrl+C because the binary is a GUI
 subsystem process. Launched by double click there is no console at all;
 launched from a terminal the prompt returns immediately, so Studio never holds
 the foreground.
@@ -217,7 +273,8 @@ sqlsimtools folder with:
 
 1. Enter a **Database**. It is required; there is no default.
 2. Enter your **Server**. It is required; use `localhost` for a local SQL Server.
-3. Leave **Authentication** as Windows / Kerberos integrated for a local server.
+3. Choose an authentication mode supported by your platform and target.
+   Windows / Kerberos integrated requires the corresponding local setup.
 4. Click **Test connection** and confirm the server details come back.
 5. Select the **Query** workload mode.
 6. Accept the default query and load shape, or edit them.
