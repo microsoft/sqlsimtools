@@ -37,11 +37,11 @@ python $script -E -C -v
 Write-Host "`n----------------------------------------`n" -ForegroundColor Cyan
 
 Write-Host "Example 4: Run catalog view queries from file" -ForegroundColor Yellow
-Write-Host "Command: python sqlpysim.py -E -C -i ..\sql\01-simple-queries.sql`n" -ForegroundColor Gray
+Write-Host "Command: python sqlpysim.py -E -C -i ..\..\..\examples\sql\01-simple-queries.sql`n" -ForegroundColor Gray
 # -E = Windows Authentication
 # -C = Trust server certificate
 # -i = Input SQL file to execute
-python $script -E -C -i (Join-Path $PSScriptRoot "..\sql\01-simple-queries.sql")
+python $script -E -C -i (Join-Path $PSScriptRoot "..\..\..\examples\sql\01-simple-queries.sql")
 
 Write-Host "`n----------------------------------------`n" -ForegroundColor Cyan
 

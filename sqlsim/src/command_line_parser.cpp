@@ -1,4 +1,6 @@
 #include "command_line_parser.h"
+#include "file_open_error.h"
+#include "console_output.h"
 #include "platform_capabilities.h"
 #include "workload_config.h"
 #include <iostream>
@@ -112,9 +114,9 @@ std::string CommandLineParser::getParamValue(int& index, char* argv[], int argc,
         // about content.
         static const std::vector<std::string> knownFlags = {
             "-c", "-S", "-d", "-E", "-A", "-T", "-U", "-P", "-l", "-t", "-N", "-C", "-F", "-R", "-M",
-            "-app", "-retry", "-retrydelay", "-n", "-r", "-p", "-Q", "-i", "-o", "-q", "-v", "-stoponerror", "-json", "-stream-json",
+            "-app", "-retry", "-retrydelay", "-maxruntime", "-n", "-r", "-p", "-Q", "-i", "-o", "-q", "-v", "-stoponerror", "-json", "-stream-json",
             "-reconnect", "-usepool", "-h", "-?", "--help", "--version",
-            "-replay", "-replayfile", "-querystats", "-querystats-interval", "-querystats-file", "-workload"
+            "-replay", "-replayfile", "-replaymemory", "-querystats", "-querystats-interval", "-querystats-file", "-workload"
         };
         
         for (const auto& knownFlag : knownFlags) {
@@ -244,10 +246,6 @@ bool CommandLineParser::validateFilePath(const std::string& value, std::string& 
         errorMsg = "sqlsim error: Invalid file path format";
         return false;
     }
-    if (value.length() > 4096) {
-        errorMsg = "sqlsim error: File path exceeds maximum length";
-        return false;
-    }
     return true;
 }
 
@@ -326,10 +324,6 @@ bool CommandLineParser::validateReplayFile(const std::string& value, std::string
     }
     if (value.find('\0') != std::string::npos) {
         errorMsg = "sqlsim error: Invalid replay file path format";
-        return false;
-    }
-    if (value.length() > 4096) {
-        errorMsg = "sqlsim error: Replay file path exceeds maximum length";
         return false;
     }
     return true;
@@ -583,6 +577,10 @@ bool CommandLineParser::validateConfiguration(
     }
 
     // Validate replay mode parameters
+    if (config.hasReplayMemory && config.replayMode.empty()) {
+        errorMsg = "sqlsim error: -replaymemory requires -replay";
+        return false;
+    }
     if (!config.replayMode.empty() || !config.replayFile.empty()) {
         if (config.replayMode.empty()) {
             errorMsg = "sqlsim error: -replayfile requires -replay <mode> (fast or stress)";
@@ -848,7 +846,14 @@ ParseResult CommandLineParser::parse(int argc, char* argv[], WorkloadConfig& con
             } else {
                 sqlPassword = value;
                 // SECURITY: Warn about password visibility (output to stderr)
-                std::cerr << "WARNING: Password provided via command line is visible in process list and history." << std::endl;
+                ConsoleMessage(std::cerr) << "WARNING: Password provided via command line is visible in process list and history." << std::endl;
+            }
+        }
+        else if (arg == "-maxruntime" || arg.rfind("-maxruntime", 0) == 0) {
+            const std::string value = getParamValue(i, argv, argc, arg, "-maxruntime");
+            if (value.empty() || value.find_first_not_of("0123456789") != std::string::npos ||
+                !validateTimeout(value, config.maxRuntime, errorMsg) || config.maxRuntime < 1) {
+                return ParseResult::error("sqlsim error: -maxruntime must be an integer between 1 and 86400 seconds");
             }
         }
         else if (arg == "-l" || (arg.length() > 2 && arg.substr(0, 2) == "-l")) {
@@ -1021,6 +1026,21 @@ ParseResult CommandLineParser::parse(int argc, char* argv[], WorkloadConfig& con
         else if (arg == "-usepool") {
             config.useConnectionPooling = true;
         }
+        else if (arg == "-replaymemory" || arg.compare(0, 13, "-replaymemory") == 0) {
+            const auto value = getParamValue(i, argv, argc, arg, "-replaymemory");
+            if (value.empty() || value.find_first_not_of("0123456789") != std::string::npos) {
+                return ParseResult::error("sqlsim error: -replaymemory requires an integer from 16 to 65536 MiB");
+            }
+            try {
+                const auto memory = std::stoull(value);
+                if (memory < 16 || memory > 65536)
+                    return ParseResult::error("sqlsim error: -replaymemory must be from 16 to 65536 MiB");
+                config.replayMemoryMiB = static_cast<size_t>(memory);
+                config.hasReplayMemory = true;
+            } catch (const std::out_of_range&) {
+                return ParseResult::error("sqlsim error: -replaymemory is out of range");
+            }
+        }
         else if (arg == "-replay" || (arg.length() > 7 && arg.substr(0, 7) == "-replay" && arg.substr(0, 11) != "-replayfile")) {
             std::string value = getParamValue(i, argv, argc, arg, "-replay");
             if (!validateReplayMode(value, errorMsg)) {
@@ -1113,6 +1133,9 @@ ParseResult CommandLineParser::parse(int argc, char* argv[], WorkloadConfig& con
     }
     if (config.streamJsonOutput && config.finalJsonOutput && config.outputFile.empty()) {
         return ParseResult::error("sqlsim error: Combining -stream-json with -json requires -o <final-result-file>");
+    }
+    if (config.maxRuntime > 0 && !config.replayMode.empty()) {
+        return ParseResult::error("sqlsim error: -maxruntime is not supported with -replay");
     }
     
     // Warn if -n is specified in fast replay mode (thread count is determined by session count)
@@ -1208,9 +1231,12 @@ ParseResult CommandLineParser::parse(int argc, char* argv[], WorkloadConfig& con
     
     // Load queries from input file if specified
     if (!inputFile.empty() && !hasQueryOption) {
+        errno = 0;
         std::ifstream file(inputFile);
         if (!file.is_open()) {
-            return ParseResult::error("Error: Cannot open input file: " + inputFile);
+            const int openError = errno;
+            return ParseResult::error("Error: Cannot open input file: " + inputFile + " (" +
+                                      describeFileOpenFailure(inputFile, openError) + ")");
         }
         
         std::stringstream buffer;
@@ -1242,9 +1268,12 @@ ParseResult CommandLineParser::parse(int argc, char* argv[], WorkloadConfig& con
             
             // If entry uses a file, load it now
             if (!entry.file.empty()) {
+                errno = 0;
                 std::ifstream wfile(entry.file);
                 if (!wfile.is_open()) {
-                    return ParseResult::error("Error: Cannot open workload script file: " + entry.file);
+                    const int openError = errno;
+                    return ParseResult::error("Error: Cannot open workload script file: " + entry.file + " (" +
+                                              describeFileOpenFailure(entry.file, openError) + ")");
                 }
                 std::stringstream wbuf;
                 wbuf << wfile.rdbuf();

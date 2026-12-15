@@ -376,38 +376,38 @@ Test-Example -Category "Scripts" -TestName "sql-auth-simple: SQL Auth parameter 
 
 # Test 01-simple-queries.sql (catalog view queries that work on any database)
 Test-Example -Category "Scripts" -TestName "01-simple-queries.sql: Catalog views (any database)" `
-    -Arguments (@("-S", $Server, "-d", $Database) + $AuthArgs + @("-i", "examples\sql\01-simple-queries.sql")) `
+    -Arguments (@("-S", $Server, "-d", $Database) + $AuthArgs + @("-i", "..\examples\sql\01-simple-queries.sql")) `
     -ExpectedOutput "Total Runtime:"
 
 # Tests requiring AdventureWorksLT database
 $skipAW = $SkipAdventureWorks -or [string]::IsNullOrEmpty($AdventureWorksDB)
 
 Test-Example -Category "Scripts" -TestName "02-customer-queries-adventureworkslt.sql: Customer queries" `
-    -Arguments (@("-S", $Server, "-d", $AdventureWorksDB) + $AuthArgs + @("-i", "examples\sql\02-customer-queries-adventureworkslt.sql")) `
+    -Arguments (@("-S", $Server, "-d", $AdventureWorksDB) + $AuthArgs + @("-i", "..\examples\sql\02-customer-queries-adventureworkslt.sql")) `
     -Skip:$skipAW -SkipReason "Requires AdventureWorksLT database"
 
 Test-Example -Category "Scripts" -TestName "03-product-queries-adventureworkslt.sql: Product queries" `
-    -Arguments (@("-S", $Server, "-d", $AdventureWorksDB) + $AuthArgs + @("-i", "examples\sql\03-product-queries-adventureworkslt.sql")) `
+    -Arguments (@("-S", $Server, "-d", $AdventureWorksDB) + $AuthArgs + @("-i", "..\examples\sql\03-product-queries-adventureworkslt.sql")) `
     -Skip:$skipAW -SkipReason "Requires AdventureWorksLT database"
 
 Test-Example -Category "Scripts" -TestName "04-sales-queries-adventureworkslt.sql: Sales queries" `
-    -Arguments (@("-S", $Server, "-d", $AdventureWorksDB) + $AuthArgs + @("-i", "examples\sql\04-sales-queries-adventureworkslt.sql")) `
+    -Arguments (@("-S", $Server, "-d", $AdventureWorksDB) + $AuthArgs + @("-i", "..\examples\sql\04-sales-queries-adventureworkslt.sql")) `
     -Skip:$skipAW -SkipReason "Requires AdventureWorksLT database"
 
 Test-Example -Category "Scripts" -TestName "05-aggregation-queries-adventureworkslt.sql: Aggregation queries" `
-    -Arguments (@("-S", $Server, "-d", $AdventureWorksDB) + $AuthArgs + @("-i", "examples\sql\05-aggregation-queries-adventureworkslt.sql")) `
+    -Arguments (@("-S", $Server, "-d", $AdventureWorksDB) + $AuthArgs + @("-i", "..\examples\sql\05-aggregation-queries-adventureworkslt.sql")) `
     -Skip:$skipAW -SkipReason "Requires AdventureWorksLT database"
 
 Test-Example -Category "Scripts" -TestName "06-complex-joins-adventureworkslt.sql: Complex joins" `
-    -Arguments (@("-S", $Server, "-d", $AdventureWorksDB) + $AuthArgs + @("-i", "examples\sql\06-complex-joins-adventureworkslt.sql")) `
+    -Arguments (@("-S", $Server, "-d", $AdventureWorksDB) + $AuthArgs + @("-i", "..\examples\sql\06-complex-joins-adventureworkslt.sql")) `
     -Skip:$skipAW -SkipReason "Requires AdventureWorksLT database"
 
 Test-Example -Category "Scripts" -TestName "08-mixed-workload-adventureworkslt.sql: Mixed workload" `
-    -Arguments (@("-S", $Server, "-d", $AdventureWorksDB) + $AuthArgs + @("-i", "examples\sql\08-mixed-workload-adventureworkslt.sql")) `
+    -Arguments (@("-S", $Server, "-d", $AdventureWorksDB) + $AuthArgs + @("-i", "..\examples\sql\08-mixed-workload-adventureworkslt.sql")) `
     -Skip:$skipAW -SkipReason "Requires AdventureWorksLT database"
 
 Test-Example -Category "Scripts" -TestName "09-reporting-queries-adventureworkslt.sql: Reporting queries" `
-    -Arguments (@("-S", $Server, "-d", $AdventureWorksDB) + $AuthArgs + @("-i", "examples\sql\09-reporting-queries-adventureworkslt.sql")) `
+    -Arguments (@("-S", $Server, "-d", $AdventureWorksDB) + $AuthArgs + @("-i", "..\examples\sql\09-reporting-queries-adventureworkslt.sql")) `
     -Skip:$skipAW -SkipReason "Requires AdventureWorksLT database"
 
 # ============================================================

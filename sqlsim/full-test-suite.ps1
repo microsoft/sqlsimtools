@@ -9,6 +9,8 @@
     security validations, cursor state, T-SQL features, output formats, workload, and replay.
 .PARAMETER SkipBuild
     Skip the build step and use existing executable
+.PARAMETER SqlsimExecutable
+    Explicit executable to test, also passed to the nested smoke suite.
 .PARAMETER Verbose
     Verbosity level for test output:
     0 (default) - Show test command being executed
@@ -52,6 +54,11 @@
 .PARAMETER LoginTimeout
     Login timeout in seconds for the 1024 thread scale tests (default: 60).
     Use a higher value when testing against Azure SQL or slower environments.
+.PARAMETER RetryCount
+    Optional ODBC connection recovery count (1-255); zero leaves driver defaults unchanged.
+    Forwarded to the nested smoke suite without rerunning failed tests.
+.PARAMETER RetryDelay
+    Seconds between ODBC recovery attempts (1-60), used only with RetryCount.
 #>
 
 param(
@@ -67,10 +74,14 @@ param(
     [switch]$SkipScale,
     [switch]$TestReadReplica,
     [int]$LoginTimeout = 60,
-    [string]$PerfTag = ""
+    [string]$PerfTag = "",
+    [string]$SqlsimExecutable = "",
+    [ValidateRange(0,255)][int]$RetryCount = 0,
+    [ValidateRange(1,60)][int]$RetryDelay = 5
 )
 
 $ErrorActionPreference = "Stop"
+if ($SqlsimExecutable) { $SqlsimExecutable = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($SqlsimExecutable) }
 
 # Ensure we're in the script directory for relative paths
 Push-Location $PSScriptRoot
@@ -263,7 +274,7 @@ function Test-Command {
             }
             $script:testsPassed++
         } else {
-            Write-Host "  Output: $($output.Substring(0, [Math]::Min(500, $output.Length)))" -ForegroundColor DarkGray
+            Write-Host "  Output: $output" -ForegroundColor DarkGray
             $script:testsFailed++
             
             if ($script:StopOnError) {
@@ -346,10 +357,10 @@ if (-not $SkipBuild) {
     Write-Host "Skipping build (using existing executable)`n" -ForegroundColor Yellow
 }
 
-$exe = if ($IsWindows -or $null -eq $IsWindows) { ".\build\x64\Release\sqlsim.exe" } else { "./build/linux-x64/sqlsim" }
+$exe = if ($SqlsimExecutable) { $SqlsimExecutable } elseif ($IsWindows -or $null -eq $IsWindows) { ".\build\x64\Release\sqlsim.exe" } else { "./build/linux-x64/sqlsim" }
 
 # Verify executable exists
-if (-not (Test-Path $exe)) {
+if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {
     Write-Host "ERROR: Executable not found at $exe" -ForegroundColor Red
     exit 1
 }
@@ -369,6 +380,11 @@ $runSqlsim = {
     else { & $script:EnginePath @engineArgs }
 }
 
+if ($RetryCount -gt 0) {
+    $script:BaseAuthArgs += @("-retry", "$RetryCount", "-retrydelay", "$RetryDelay")
+    Write-Host "ODBC connection recovery: retry=$RetryCount, delay=${RetryDelay}s (tests are not rerun)"
+}
+
 # ============================================================
 # PHASE 1: Run smoke tests first
 # ============================================================
@@ -382,6 +398,9 @@ $smokeParams = @{
     Server    = $Server
     Database  = $Database
     Verbose   = $Verbose
+    SqlsimExecutable = $exe
+    RetryCount = $RetryCount
+    RetryDelay = $RetryDelay
 }
 if ($UseToken) { $smokeParams.UseToken = $UseToken }
 if ($Username) { $smokeParams.Username = $Username }
@@ -532,7 +551,7 @@ Remove-Item $emptyFile -ErrorAction SilentlyContinue
 
 # Test: -Q and -i together (error - mutually exclusive)
 Test-Command -Name "Query and File Conflict" -Description "Reject -Q and -i together" `
-    -Command { Invoke-Sqlsim -Q "SELECT 1" -i examples\sql\01-simple-queries.sql -q } `
+    -Command { Invoke-Sqlsim -Q "SELECT 1" -i ..\examples\sql\01-simple-queries.sql -q } `
     -ExpectedError "Cannot use -Q with -i" `
     -ShouldFail $true
 
@@ -915,11 +934,16 @@ Write-Host "========================================" -ForegroundColor Cyan
 Write-Host "SECURITY VALIDATION TESTS" -ForegroundColor Cyan
 Write-Host "========================================`n" -ForegroundColor Cyan
 
-# Test 13: Excessive file path length
+# Test 13: The operating system, not sqlsim, rejects this overlong path.
 $longPath = "x" * 5000 + ".sql"
-Test-Command -Name "Path Length Validation" -Description "Reject excessively long file paths" `
+$pathErrorPattern = if ($IsWindows -or $null -eq $IsWindows) {
+    "Cannot open input file: .*\(.*Windows paths longer than 259"
+} else {
+    "Cannot open input file: .*\(File name too long\)"
+}
+Test-Command -Name "Path Length Validation" -Description "Explain an input path longer than the operating system allows" `
     -Command { Invoke-Sqlsim -i $longPath } `
-    -ExpectedError "File path.*maximum length|Invalid file path" `
+    -ExpectedError $pathErrorPattern `
     -ShouldFail $true
 
 # Test 14: File path with null byte
@@ -1380,6 +1404,24 @@ Test-Command -Name "WAITFOR Timeout + Second Batch" -Description "Query timeout 
     -ExpectedOutput "AfterTimeout" `
     -ShouldFail $true
 
+Test-Command -Name "Maximum Runtime Cancellation" -Description "Cancel active work at the whole-run deadline and retain final JSON" `
+    -Command {
+        $runtimeFile = Join-Path $script:testDir "maxruntime-results.json"
+        # The deadline includes login; Azure needs time to reach active-query cancellation.
+        $runtimeLimit = if ($IsAzure) { 5 } else { 1 }
+        $events = Invoke-Sqlsim -Q "WAITFOR DELAY '00:00:10'; SELECT 1" -n 2 -maxruntime $runtimeLimit -stream-json -json -o $runtimeFile -q | ConvertFrom-Json
+        $exitCode = $LASTEXITCODE
+        $result = Get-Content -LiteralPath $runtimeFile -Raw | ConvertFrom-Json
+        if ($exitCode -ne 0 -or -not $result.success -or $result.stop_reason -ne 'maxruntime' -or
+            $result.cancelled_executions -ne 2 -or $result.metrics.total_runtime_seconds -ge ($runtimeLimit + 4) -or
+            $result.configuration.max_runtime_seconds -ne $runtimeLimit -or $events[0].type -ne 'started' -or
+            $events[0].max_runtime_seconds -ne $runtimeLimit -or $events[-1].stop_reason -ne 'maxruntime' -or
+            $events[-1].cancelled_executions -ne 2) {
+            throw 'Maximum runtime did not cancel both queries within the expected window'
+        }
+        'Maximum runtime verified'
+    } -ExpectedOutput "Maximum runtime verified"
+
 # Test: NULL values in multiple column types
 Test-Command -Name "NULL Multiple Types + Second Batch" -Description "NULL values in various types must not break next batch" `
     -Command { Invoke-Sqlsim -Q "SELECT CAST(NULL AS INT) AS NullInt, CAST(NULL AS DATETIME) AS NullDT, CAST(NULL AS DECIMAL(10,2)) AS NullDec, CAST(NULL AS UNIQUEIDENTIFIER) AS NullGuid`nGO`nSELECT 'NullTypesOK' AS Status" } `
@@ -1495,7 +1537,7 @@ Test-Command -Name "JSON Output to File" -Description "Verify -json -o writes va
             try {
                 $json = $content | ConvertFrom-Json
                 # Non-verbose JSON: check basic structure (no query_execution_operations without -v)
-                if ($json.version -eq "1.0.0" -and $json.configuration.threads -eq 1 -and $json.success -eq $true) {
+                if ($json.version -eq "1.1.0" -and $json.configuration.threads -eq 1 -and $json.success -eq $true) {
                     Remove-Item $jsonFile -ErrorAction SilentlyContinue
                     "JSON file created with valid content"
                 } else {
@@ -1556,6 +1598,76 @@ Test-Command -Name "JSON Suppresses Verbose Output" -Description "Verify -json -
         }
     } `
     -ExpectedOutput "JSON output is clean"
+
+Test-Command -Name "Query Statistics Output Isolation" -Description "Keep SPIDs intact and preserve numeric formatting with query statistics" `
+    -Command {
+        $output = Invoke-Sqlsim -Q "SELECT 1" -n 4 -r 3 -querystats -v -q
+        $spids = @($output | Where-Object { $_ -match 'SPIDs:' })
+        if ($spids.Count -ne 1 -or $spids[0] -notmatch '\|   SPIDs: \d+(, \d+){3}$' -or
+            ($output -join "`n") -notmatch 'Successful: 4 \(100\.000%\)') {
+            throw "Query statistics text is interleaved or its numeric format changed"
+        }
+        "Query statistics output is isolated"
+    } `
+    -ExpectedOutput "Query statistics output is isolated"
+
+Test-Command -Name "Live Query Statistics Final Accuracy" -Description "Match streamed counts, final JSON, and the final complete statistics snapshot" `
+    -Command {
+        $snapshotFile = Join-Path $script:testDir "test_live_accuracy_snapshot.json"
+        $resultFile = Join-Path $script:testDir "test_live_accuracy_result.json"
+        try {
+            $events = @(Invoke-Sqlsim -Q "WAITFOR DELAY '00:00:00.100'; SELECT 1 AS Value UNION ALL SELECT 2" `
+                -n 4 -r 12 -stream-json -json -o $resultFile `
+                -querystats-interval 1 -querystats-file $snapshotFile -q | ConvertFrom-Json)
+            $resultText = Get-Content -LiteralPath $resultFile -Raw
+            $result = $resultText | ConvertFrom-Json
+            $snapshot = Get-Content -LiteralPath $snapshotFile -Raw | ConvertFrom-Json
+            $previous = 0
+            foreach ($event in $events) {
+                if ($event.type -eq "started") { continue }
+                if ($event.successful_executions -lt $previous -or $event.successful_executions -gt 48 -or
+                    $event.failed_executions -ne 0) { throw "Invalid streamed execution counts" }
+                $previous = $event.successful_executions
+            }
+            if ($events[0].type -ne "started" -or $events[-1].type -ne "completed" -or
+                $events[-1].successful_executions -ne 48 -or
+                @($events | Where-Object type -eq "progress").Count -lt 1 -or
+                $result.success -ne $true -or $result.query_stats.totals.executions -ne 48 -or
+                $result.query_stats.totals.total_rows -ne 96 -or
+                $snapshot.status -ne "complete" -or $snapshot.query_stats.totals.executions -ne 48 -or
+                $snapshot.query_stats.totals.total_rows -ne 96 -or $snapshot.query_stats.totals.failures -ne 0 -or
+                $resultText -notmatch '"peak_throughput": \d+\.\d{3},') {
+                throw "Stream, canonical result, or final snapshot has incorrect counts, status, or format"
+            }
+            "Live statistics agree with the final result"
+        } finally {
+            Remove-Item -LiteralPath $snapshotFile, $resultFile -ErrorAction SilentlyContinue
+        }
+    } `
+    -ExpectedOutput "Live statistics agree with the final result"
+
+Test-Command -Name "Concurrent Error Output Integrity" -Description "Keep stop-on-error messages whole when stdout and stderr share a file" `
+    -Command {
+        $errorFile = Join-Path $script:testDir "test_concurrent_error_output.txt"
+        try {
+            Invoke-Sqlsim -Q "SELECT * FROM sqlsim_missing_output_accuracy" -n 16 -r 2 -stoponerror -o $errorFile
+            if ($LASTEXITCODE -ne 1) { throw "Expected a failing SQL statement" }
+            $lines = @(Get-Content -LiteralPath $errorFile)
+            $stops = @($lines | Where-Object { $_ -match 'STOP:' })
+            $invalid = @($lines | Where-Object {
+                [regex]::Matches($_, '\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3} \| ').Count -gt 1
+            })
+            if ($stops.Count -lt 1 -or $invalid.Count -gt 0 -or
+                @($stops | Where-Object { $_ -notmatch '^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3} \| STOP: Stopping execution due to error \(-stoponerror flag is set\)$' }).Count -gt 0) {
+                throw "Concurrent error messages are interleaved"
+            }
+            $global:LASTEXITCODE = 0
+            "Concurrent error output is intact"
+        } finally {
+            Remove-Item -LiteralPath $errorFile -ErrorAction SilentlyContinue
+        }
+    } `
+    -ExpectedOutput "Concurrent error output is intact"
 
 Write-Host "========================================" -ForegroundColor Cyan
 Write-Host "SECURITY VALIDATION TESTS" -ForegroundColor Cyan
@@ -2112,8 +2224,8 @@ Test-Command -Name "Script Example: json-output-examples Pattern 4" -Description
     -ExpectedOutput '"connection_test_only": true'
 
 # Test: 01-simple-queries.sql (works on any database)
-Test-Command -Name "SQL Example: 01-simple-queries.sql" -Description "Verify catalog view queries work (examples/sql/01-simple-queries.sql)" `
-    -Command { Invoke-Sqlsim -i "examples\sql\01-simple-queries.sql" -q } `
+Test-Command -Name "SQL Example: 01-simple-queries.sql" -Description "Verify catalog view queries work (../examples/sql/01-simple-queries.sql)" `
+    -Command { Invoke-Sqlsim -i "..\examples\sql\01-simple-queries.sql" -q } `
     -ExpectedOutput "Total Runtime:"
 
 Write-Host "========================================" -ForegroundColor Cyan
@@ -2123,15 +2235,15 @@ Write-Host "========================================`n" -ForegroundColor Cyan
 # --- Basic workload tests ---
 
 Test-Command -Name "Workload: Basic Execution" -Description "Execute workload file with multiple groups" `
-    -Command { Invoke-Sqlsim -workload examples\workload\workload-test.json -q } `
+    -Command { Invoke-Sqlsim -workload ..\examples\workload\workload-test.json -q } `
     -ExpectedOutput "Workload groups: 2"
 
 Test-Command -Name "Workload: Config Display" -Description "Workload shows group details in config" `
-    -Command { Invoke-Sqlsim -workload examples\workload\workload-test.json -q } `
+    -Command { Invoke-Sqlsim -workload ..\examples\workload\workload-test.json -q } `
     -ExpectedOutput "Group 1:.*thread.*iteration.*batch"
 
 Test-Command -Name "Workload: Completion" -Description "Workload completes with runtime" `
-    -Command { Invoke-Sqlsim -workload examples\workload\workload-test.json -q } `
+    -Command { Invoke-Sqlsim -workload ..\examples\workload\workload-test.json -q } `
     -ExpectedOutput "Total Runtime:"
 
 # --- Querystats value validation ---
@@ -2194,37 +2306,37 @@ Test-Command -Name "Querystats: Value Validation" -Description "Verify querystat
 # --- Workload with querystats ---
 
 Test-Command -Name "Workload: Querystats" -Description "Workload with -querystats shows per-query stats" `
-    -Command { Invoke-Sqlsim -workload examples\workload\workload-test.json -q -querystats } `
+    -Command { Invoke-Sqlsim -workload ..\examples\workload\workload-test.json -q -querystats } `
     -ExpectedOutput "Query Stats.*SET STATISTICS"
 
 Test-Command -Name "Workload: Querystats Totals" -Description "Workload querystats shows totals with execution count" `
-    -Command { Invoke-Sqlsim -workload examples\workload\workload-test.json -q -querystats } `
+    -Command { Invoke-Sqlsim -workload ..\examples\workload\workload-test.json -q -querystats } `
     -ExpectedOutput "Totals:[\s\S]*Executions:\s+52"
 
 # --- Workload JSON output ---
 
 Test-Command -Name "Workload: JSON Output" -Description "Workload with -json produces valid JSON with workload fields" `
-    -Command { Invoke-Sqlsim -workload examples\workload\workload-test.json -q -json } `
+    -Command { Invoke-Sqlsim -workload ..\examples\workload\workload-test.json -q -json } `
     -ExpectedOutput '"workload_file"[\s\S]*"workload_groups":\s*2[\s\S]*"batches":\s*\['
 
 Test-Command -Name "Workload: JSON Querystats" -Description "Workload with -json -querystats includes query_stats section" `
-    -Command { Invoke-Sqlsim -workload examples\workload\workload-test.json -q -json -querystats } `
+    -Command { Invoke-Sqlsim -workload ..\examples\workload\workload-test.json -q -json -querystats } `
     -ExpectedOutput '"query_stats"[\s\S]*"totals"[\s\S]*"executions":\s*52'
 
 # --- Workload parameter conflict tests ---
 
 Test-Command -Name "Workload Conflict: -Q with -workload" -Description "Reject -Q when -workload is specified" `
-    -Command { Invoke-Sqlsim -workload examples\workload\workload-test.json -Q "SELECT 1" 2>&1 } `
+    -Command { Invoke-Sqlsim -workload ..\examples\workload\workload-test.json -Q "SELECT 1" 2>&1 } `
     -ShouldFail $true `
     -ExpectedError "Cannot use -workload with -Q or -i"
 
 Test-Command -Name "Workload Conflict: -i with -workload" -Description "Reject -i when -workload is specified" `
-    -Command { Invoke-Sqlsim -workload examples\workload\workload-test.json -i examples\sql\01-simple-queries.sql 2>&1 } `
+    -Command { Invoke-Sqlsim -workload ..\examples\workload\workload-test.json -i ..\examples\sql\01-simple-queries.sql 2>&1 } `
     -ShouldFail $true `
     -ExpectedError "Cannot use -workload with -Q or -i"
 
 Test-Command -Name "Workload Conflict: -replay with -workload" -Description "Reject -replay when -workload is specified" `
-    -Command { & $runSqlsim -E -workload examples\workload\workload-test.json -replay fast -replayfile testing\clean-replay.xml 2>&1 } `
+    -Command { & $runSqlsim -E -workload ..\examples\workload\workload-test.json -replay fast -replayfile testing\clean-replay.xml 2>&1 } `
     -ShouldFail $true `
     -ExpectedError "Cannot use.*(workload|replay)"
 
@@ -2234,11 +2346,11 @@ Test-Command -Name "Workload: Missing File" -Description "Reject workload with n
     -ExpectedError "Cannot open workload file"
 
 Test-Command -Name "Workload: -n Ignored Warning" -Description "Warning when -n used with -workload" `
-    -Command { Invoke-Sqlsim -workload examples\workload\workload-test.json -q -n 4 } `
+    -Command { Invoke-Sqlsim -workload ..\examples\workload\workload-test.json -q -n 4 } `
     -ExpectedOutput "warning: -n 4 ignored with -workload"
 
 Test-Command -Name "Workload: -r Ignored Warning" -Description "Warning when -r used with -workload" `
-    -Command { Invoke-Sqlsim -workload examples\workload\workload-test.json -q -r 10 } `
+    -Command { Invoke-Sqlsim -workload ..\examples\workload\workload-test.json -q -r 10 } `
     -ExpectedOutput "warning: -r 10 ignored with -workload"
 
 Write-Host "========================================" -ForegroundColor Cyan
@@ -2435,6 +2547,52 @@ Test-Command -Name "Replay Stress: Replay Summary" -Description "Stress mode sho
     -ExpectedOutput "Replay Summary:"
 
 # --- JSON output replay tests ---
+
+function Test-ReplayOutcome {
+    param(
+        [string]$Name, [string]$Fixture, [string]$Mode,
+        [int]$Events, [int]$Errors = 0, [int]$Threads = 1, [int]$Iterations = 1,
+        [switch]$StopOnError
+    )
+    Write-Host "TEST: $Name" -ForegroundColor Yellow
+    try {
+        $arguments = @("-replay", $Mode, "-replayfile", (Join-Path $script:testDir $Fixture),
+            "-n", "$Threads", "-r", "$Iterations", "-json", "-querystats")
+        if ($StopOnError) { $arguments += "-stoponerror" }
+        $output = Invoke-Sqlsim @arguments | Out-String
+        $exitCode = $LASTEXITCODE
+        $result = $output | ConvertFrom-Json
+        $expectedSuccess = $Errors -eq 0
+        if (($exitCode -eq 0) -ne $expectedSuccess -or $result.success -ne $expectedSuccess -or
+            $result.replay_summary.original.events -ne $Events -or
+            $result.replay_summary.result.events -ne $Events -or
+            $result.replay_summary.result.ok -ne ($Events - $Errors) -or
+            $result.replay_summary.result.error -ne $Errors -or
+            $result.replay_summary.result.abort -ne 0 -or
+            $result.metrics.errors.total -ne $Errors -or
+            $result.query_stats.totals.executions -ne ($Events - $Errors) -or
+            $result.query_stats.totals.failures -ne $Errors) {
+            throw "Replay outcomes, execution status or query-statistics counts disagree: $output"
+        }
+        $script:testsPassed++
+        Write-Host "  PASSED`n" -ForegroundColor Green
+    } catch {
+        $script:testsFailed++
+        Write-Host "  FAILED: $_`n" -ForegroundColor Red
+        if ($script:StopOnError) { throw }
+    }
+}
+
+Test-ReplayOutcome -Name "Replay Prepared: Fast" -Fixture "prepared-replay.xml" -Mode fast -Events 54 -Iterations 3
+Test-ReplayOutcome -Name "Replay Prepared: Stress" -Fixture "prepared-replay.xml" -Mode stress -Events 72 -Threads 2 -Iterations 3
+Test-ReplayOutcome -Name "Replay Raw Temporal: Fast" -Fixture "raw-temporal-replay.xml" -Mode fast -Events 18 -Iterations 3
+Test-ReplayOutcome -Name "Replay Raw Temporal: Stress" -Fixture "raw-temporal-replay.xml" -Mode stress -Events 30 -Threads 2 -Iterations 3
+Test-ReplayOutcome -Name "Replay Temporal Text Error: Fast" -Fixture "temporal-text-error.xml" -Mode fast -Events 1 -Errors 1
+Test-ReplayOutcome -Name "Replay Temporal Text Error: Stress" -Fixture "temporal-text-error.xml" -Mode stress -Events 1 -Errors 1
+Test-ReplayOutcome -Name "Replay Late Error: Fast" -Fixture "replay-late-error.xml" -Mode fast -Events 2 -Errors 1
+Test-ReplayOutcome -Name "Replay Late Error: Stress" -Fixture "replay-late-error.xml" -Mode stress -Events 2 -Errors 1
+Test-ReplayOutcome -Name "Replay Late Error: Fast Stop" -Fixture "replay-late-error.xml" -Mode fast -Events 1 -Errors 1 -StopOnError
+Test-ReplayOutcome -Name "Replay Late Error: Stress Stop" -Fixture "replay-late-error.xml" -Mode stress -Events 1 -Errors 1 -StopOnError
 
 Test-Command -Name "Replay JSON: Valid JSON" -Description "Replay with -json produces valid JSON" `
     -Command { Invoke-Sqlsim -replay fast -replayfile $replayFixture -json } `

@@ -37,14 +37,14 @@ $tests = @(
     "05-aggregation-queries-adventureworkslt.sql",
     "06-complex-joins-adventureworkslt.sql",
     "07-insert-test-adventureworkslt.sql",
-    "08-mixed-workload-adventureworkslt.sql",
+    "08-mixed-workload-light-adventureworkslt.sql",
     "09-reporting-queries-adventureworkslt.sql"
 )
 
 $testNum = 1
 foreach ($test in $tests) {
     Write-Host "Test $testNum`: $test" -ForegroundColor Yellow
-    $token | python $script -S $server -d $database -T - -i (Join-Path $PSScriptRoot "..\sql\$test")
+    $token | python $script -S $server -d $database -T - -i (Join-Path $PSScriptRoot "..\..\..\examples\sql\$test")
     Write-Host "`n----------------------------------------`n" -ForegroundColor Cyan
     $testNum++
 }

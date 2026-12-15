@@ -27,6 +27,17 @@ Use it when:
 
 ## Installed layout
 
+For macOS 15+ Apple Silicon, 1.1.0+ is Public Preview via the versioned
+`sqlsimtools` Homebrew bottle. Invoke `sqlpysim` on PATH; `sqlsim` and
+`sqlsimstudio` are installed by the same formula. It supplies isolated Python
+3.11, wheels, and the OpenSSL-aware `libexec/python` launcher for CLI and
+Studio; do not create a user venv or install requirements for this path.
+See the [Homebrew installation guide](../INSTALL.md#install-on-macos-arm64-homebrew)
+and [macOS guide](MACOS-PRIVATE-PREVIEW.md), including the manual ODBC
+prerequisite for sqlsim. Windows ARM64 remains Private Preview.
+
+The following layout and Python setup apply to an extracted standalone package:
+
 ```
 your-project/
 ├── .github/skills/sqlpysim/SKILL.md
@@ -45,7 +56,19 @@ your-project/
 python -m pip install -r .\sqlpysim\requirements.txt
 ```
 
-Requires Python 3.10+ and the `mssql-python` driver.
+The standalone package requires Python 3.10+ and the `mssql-python` driver.
+Homebrew users skip this pip step and use the supplied `sqlpysim` command.
+
+In 1.1.0, `-maxruntime <seconds>` (integer 1-86400) adds a whole-run
+cancellation deadline for `-Q`, `-i`, `-workload`, and connection tests.
+It requires `mssql-python` 1.19.0+ with `Cursor.cancel()`. The timer includes
+connections and ramp-up; login, cancellation, and cleanup can outlast the
+deadline. Use `-l` to bound login attempts. It preserves graceful JSON
+`duration_seconds` and independent per-query `-t` behavior. Opted-in final
+JSON and completed stream events add `stop_reason` and
+`cancelled_executions`. Reaching the limit exits 0 unless another error
+occurs; intentional cancellations are not completed executions or SQL errors.
+Check `success` and error totals even when `stop_reason` is `maxruntime`.
 
 ## Entry point
 

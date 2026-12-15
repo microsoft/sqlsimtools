@@ -169,6 +169,11 @@ ORDER BY file_name, file_offset
                     }
                     
                     if ($innerSql) {
+                        # SQLPrepare adds a second layer around the declaration-preserving replay wrapper.
+                        $replayWrapper = "^\s*EXEC\s+sys\.sp_executesql\s+N'((?:[^']|'')*)'(?:,\s*N'(?:[^']|'')*')?(?:,\s*@\w+)*\s*$"
+                        while ($innerSql -match $replayWrapper) {
+                            $innerSql = $Matches[1].Replace("''", "'")
+                        }
                         # Normalize parameter markers: @P1, @p1, @param1 -> @P
                         $innerSql = $innerSql -replace '@[Pp]\d+', '@P'
                         $normalizedKey = "parameterized_query|$innerSql"

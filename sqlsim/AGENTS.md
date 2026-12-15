@@ -13,8 +13,9 @@ discovered automatically by skill-aware agents.
 
 sqlsim is a single-binary SQL workload simulator for SQL Server, Azure SQL
 Database, Azure SQL Managed Instance, and SQL database in Microsoft Fabric.
-It supports Windows x64/ARM64 and Ubuntu x64, multi-threaded execution, and
-JSON output for automation.
+It supports Windows x64, Ubuntu x64, and macOS 15+ Apple Silicon ARM64 in
+Public Preview, multi-threaded execution, and JSON output for automation.
+Windows ARM64 remains Private Preview.
 
 ## When to invoke sqlsim
 
@@ -31,6 +32,14 @@ JSON output for automation.
   generate schemas)
 
 ## Binary location
+
+On macOS 15+ Apple Silicon, prefer the 1.1.0+ versioned `sqlsimtools`
+Homebrew bottle and invoke `sqlsim` on PATH. See the
+[Homebrew installation guide](../INSTALL.md#install-on-macos-arm64-homebrew)
+and [macOS guide](MACOS-PRIVATE-PREVIEW.md). Install Microsoft's ODBC Driver 18
+manually first. The formula also provides `sqlpysim` and `sqlsimstudio`,
+isolated Python 3.11 and wheels, and an OpenSSL-aware `libexec/python`
+launcher for CLI and Studio; no user-created venv is needed.
 
 After extracting the release archive into your project root:
 
@@ -123,7 +132,44 @@ from the name on the certificate.
 | `-stoponerror` | Stop all threads on first error |
 | `-reconnect` | New connection per iteration |
 | `-t <sec>` | Query timeout (default 30) |
+| `-maxruntime <sec>` | 1.1.0+: whole-run cancellation deadline (integer 1-86400); not supported with replay |
+| `-replaymemory <MiB>` | 1.1.0+: replay retained-data/cache budget, 16-65536 MiB (default 256); automatic private disk spill; not a total-process RAM cap |
 | `-l <sec>` | Login timeout (default 15) |
+
+Native replay in 1.1.0 validates XML incrementally before executing SQL and
+automatically spills larger captures to private temporary files. The v1.0.0
+100 MiB / 100,000-event caps no longer apply to the native CLI. Available disk,
+per-event/session guards, connections and JSON/query-statistics aggregation
+still matter; disk I/O can affect throughput. Studio's separate upload limits
+are unchanged. See [Larger Replay Captures](sqlsim.md#larger-replay-captures-110).
+
+Prepared RPC replay resolves handles per captured session, including inline
+`DECLARE`/constant `SET` wrappers. Capture complete prepare/execute/unprepare
+lifecycles. XEvent file buffers can arrive out of chronological order; replay
+restores timestamp order before handle resolution, keeping XML order for ties.
+Unresolved handles, nonliteral input expressions, prepared output
+parameters, and mismatched input counts fail preparation explicitly. Stress
+mode resolves prepared SQL before flattening; captured server handles are not
+reused on new connections. Replay outcomes include fetch/later-result errors,
+not just the initial execute result.
+
+Direct `sp_executesql` RPCs retain SQL and declarations, including arbitrary
+parameter names, repeated references, and named argument assignments. Invalid
+captured temporal text is not silently truncated to manufacture success.
+For prepared RPCs with `rpc_completed.collect_data_stream=(1)`, supported raw
+trace records recover exact `datetime2(0..7)` values, scale and NULLs instead
+of trusting displayed fractions. Invalid/unsupported raw envelopes fail
+preparation; other types and text-only captures retain their existing path.
+
+`-maxruntime` starts before connections and ramp-up. It cancels active
+statement work rather than waiting for the current iteration as workload
+JSON `duration_seconds` does. It does not replace `-t` (per-query timeout).
+Login, cancellation, and cleanup can outlast the deadline; use `-l` to bound
+login. Final JSON and completed stream events add `stop_reason` and
+`cancelled_executions` only when opted in. Reaching the limit exits 0 unless
+another error occurs; cancelled executions are not counted as completed
+executions or SQL errors. Check `success` and error totals even when
+`stop_reason` is `maxruntime`.
 
 ## Canonical patterns
 

@@ -66,7 +66,12 @@ bash ./smoke-test-linux.sh --skip-build
 
 **Prerequisites:** Windows uses Visual Studio 2022/2026 (or Build Tools). Ubuntu uses `build-essential`, CMake, and `unixodbc-dev`. Runtime connections require ODBC Driver 18 for SQL Server (validated on Ubuntu with 18.7.1.1).
 
-**Private Preview macOS ARM64:** The `sqlsim macOS ARM64 Private Preview` GitHub Actions workflow, which runs on pushes to `main` and on demand, builds and smoke-tests a native Apple Silicon binary, then uploads it as an invitation-only workflow artifact. macOS is not included in public releases; see [BUILD.md](BUILD.md) and [MACOS-PRIVATE-PREVIEW.md](MACOS-PRIVATE-PREVIEW.md).
+**macOS ARM64 Public Preview (1.1.0):** On Apple Silicon with macOS 15+,
+install the versioned `sqlsimtools` Homebrew bottle, then run `sqlsim`,
+`sqlpysim`, or `sqlsimstudio`. See the
+[Homebrew installation guide](../INSTALL.md#install-on-macos-arm64-homebrew)
+and [macOS guide](MACOS-PRIVATE-PREVIEW.md). ODBC Driver 18 is a manual
+prerequisite. Signing/notarization are not provided; never bypass Gatekeeper.
 
 Driver support policy and cadence are documented at [../DRIVER-COMPATIBILITY.md](../DRIVER-COMPATIBILITY.md).
 
@@ -87,18 +92,23 @@ See **[SETUP.md](SETUP.md)** for complete development environment setup.
 - **Multiple Authentication**: Windows SSPI, Linux Kerberos, Microsoft Entra (interactive on Windows, integrated, MSI, service principal, token), SQL Authentication
 - **Broad Platform Support**: SQL Server (bare metal, VM, Linux, containers, Kubernetes), Azure SQL Database, Azure SQL Managed Instance, SQL Server in Azure VMs, Microsoft Fabric, Azure Synapse Analytics
 - **Zero Installation**: Single native executable; runtime connections require ODBC Driver 18
-- **Platform Builds**: Windows x64/ARM64 and Ubuntu 24.04/26.04 LTS x64 in Public Preview; macOS ARM64 in Private Preview
+- **Platform Builds**: Windows x64, Ubuntu 24.04/26.04 LTS x64, and macOS 15+ ARM64 in Public Preview; Windows ARM64 in Private Preview
 - **Script Support**: Execute SQL files with GO batch separators
 - **Prepared Statements**: Optional prepared statement mode
 - **Performance Metrics**: Detailed connection, execution, and fetch statistics, including live NDJSON streaming
 - **XEvent Trace Replay**: Replay captured Extended Events traces in fast (per-session) or stress (flattened) mode with replay summary
-- **Automated Testing**: Comprehensive smoke test and full test suite
+- **Automated Testing**: Comprehensive smoke test and full test suite, including whole-run `-maxruntime` cancellation
 
 ## Testing
 
 ### Test Suites
 
-Three test suites validate sqlsim functionality:
+The following test suites validate sqlsim functionality:
+
+**File Path Regression Tests** - Offline file-open diagnostics, Windows extended-length paths, caller-relative executable selection, and smoke target/database routing:
+```powershell
+.\test-file-paths.ps1
+```
 
 **Smoke Test** - Quick validation, typically under 30 seconds against a local server:
 ```powershell
@@ -113,6 +123,10 @@ bash ./smoke-test-linux.sh --skip-build --server HOST --database DB --token-file
 
 **Full Test Suite** - Comprehensive validation, typically a few minutes against a local server:
 Runs smoke-test.ps1 first, then extended tests.
+Both Windows and Linux full suites include four synthetic temporal replay
+checks: fast/stress raw-value recovery with exact SQL assertions and
+fast/stress rejection of malformed temporal text without raw evidence.
+These fixtures contain no private reporter data.
 ```powershell
 .\full-test-suite.ps1
 
@@ -171,7 +185,7 @@ sqlsim/
 ├── BUILD.md                  # Complete build instructions
 ├── SETUP.md                  # Developer setup guide
 ├── AGENTS.md                 # Agent contract shipped in the release package
-├── MACOS-PRIVATE-PREVIEW.md  # macOS ARM64 Private Preview guide
+├── MACOS-PRIVATE-PREVIEW.md  # macOS ARM64 Public Preview Homebrew guide (legacy filename)
 └── sqlsim.md                 # Full user manual and reference
 ```
 
@@ -186,6 +200,9 @@ text, JSON, or streaming JSON output.
 flowchart LR
 input[CLI / workload / replay input] --> parser[command_line_parser]
 parser --> config[WorkloadConfig]
+parser --> replayParser[xel_replay]
+replayParser --> replayStore[shared RAM / private disk replay_store]
+replayStore --> config
 config --> simulator[workload_simulator]
 simulator --> workers[worker threads]
 workers --> odbc[ODBC connections]
@@ -201,15 +218,25 @@ metrics --> output[text / JSON / NDJSON]
 - **metrics_collector** - Thread-safe timing, errors, warnings, percentiles, replay summaries, and final/streaming output data
 - **query_stats** - Per-query aggregation from SQL Server statistics messages and execution plans
 - **xel_replay** - Converted XEvent trace parsing and replay event modeling
+- **replay_store** - Shared replay event ownership, memory-budgeted private disk spill, session links, pinned caching, and external stress ordering
+- **console_output** - Private message formatting and a shared stdout/stderr write lock, preserving the existing text and JSON contracts
+
+The [replay design](replay/DESIGN.md#storage-lifecycle-and-invariants) documents
+storage ownership, mutation/read phases, iterator lifetimes, budget boundaries,
+temporary-file cleanup, and Windows exception-unwinding requirements.
+[Offline storage checks](../BUILDING.md#offline-replay-storage-checks) cover
+memory/spill parity, resource failures, and generated captures beyond the
+v1.0.0 limits. See the [manual](sqlsim.md#larger-replay-captures-110) for
+`-replaymemory` usage and throughput/memory caveats.
 
 ### Platform Architecture
 
 | Operating system | CPU architecture | Preview status |
 | --- | --- | --- |
 | Windows | x64 | Public Preview |
-| Windows | ARM64 | Public Preview |
+| Windows | ARM64 | Private Preview |
 | Ubuntu 24.04/26.04 LTS | x64 | Public Preview |
-| macOS | ARM64 | Private Preview for invited customers and testers; not a public release |
+| macOS 15+ | ARM64 (Apple Silicon) | Public Preview; Homebrew bottle from 1.1.0 |
 
 ### Error, Warning, and Info Message Handling
 

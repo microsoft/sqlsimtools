@@ -75,10 +75,11 @@ static std::basic_string<SQLWCHAR> utf8ToSqlwchar(const std::string& utf8) {
 // #define DEBUG_ODBC
 
 #ifdef DEBUG_ODBC
+#include "console_output.h"
 #define DEBUG_LOG(msg) do { \
     std::ostringstream oss; \
-    oss << "[DEBUG ODBC Thread " << std::this_thread::get_id() << "] " << msg << std::endl; \
-    std::cout << oss.str(); \
+    oss << "[DEBUG ODBC Thread " << std::this_thread::get_id() << "] " << msg << '\n'; \
+    ConsoleOutput::write(std::cout, oss.str(), true); \
 } while(0)
 #else
 #define DEBUG_LOG(msg) do {} while(0)
@@ -180,7 +181,11 @@ ODBCConnection::ODBCConnection(ODBCConnection&& other) noexcept
             infoMessages_(std::move(other.infoMessages_)), warnings_(std::move(other.warnings_)),
             lastExecutionTime_(other.lastExecutionTime_), lastFetchTime_(other.lastFetchTime_),
             preparedStatementCache_(std::move(other.preparedStatementCache_)),
-            currentDatabase_(std::move(other.currentDatabase_)) {
+            currentDatabase_(std::move(other.currentDatabase_)),
+            replayDefaultStatement_(other.replayDefaultStatement_),
+            replayParameterBuffers_(std::move(other.replayParameterBuffers_)),
+            replayParameterIndicators_(std::move(other.replayParameterIndicators_)) {
+    other.replayDefaultStatement_ = SQL_NULL_HSTMT;
     other.henv_ = SQL_NULL_HENV;
     other.hdbc_ = SQL_NULL_HDBC;
     other.hstmt_ = SQL_NULL_HSTMT;
@@ -202,6 +207,10 @@ ODBCConnection& ODBCConnection::operator=(ODBCConnection&& other) noexcept {
         lastFetchTime_ = other.lastFetchTime_;
         preparedStatementCache_ = std::move(other.preparedStatementCache_);
         currentDatabase_ = std::move(other.currentDatabase_);
+        replayDefaultStatement_ = other.replayDefaultStatement_;
+        replayParameterBuffers_ = std::move(other.replayParameterBuffers_);
+        replayParameterIndicators_ = std::move(other.replayParameterIndicators_);
+        other.replayDefaultStatement_ = SQL_NULL_HSTMT;
         
         other.henv_ = SQL_NULL_HENV;
         other.hdbc_ = SQL_NULL_HDBC;
@@ -460,7 +469,7 @@ bool ODBCConnection::execute(const std::string& query) {
         // Drain any remaining results from previous execution
         SQLRETURN drainRet;
         do {
-            drainRet = SQLMoreResults(hstmt_);
+            drainRet = statementCall(hstmt_, [&]() { return SQLMoreResults(hstmt_); });
         } while (drainRet == SQL_SUCCESS || drainRet == SQL_SUCCESS_WITH_INFO);
         
         // Close any existing cursor
@@ -471,7 +480,7 @@ bool ODBCConnection::execute(const std::string& query) {
         
         DEBUG_LOG("SQLExecDirectW: " << query.substr(0, 80) << (query.length() > 80 ? "..." : ""));
         auto execStart = std::chrono::steady_clock::now();
-        SQLRETURN ret = SQLExecDirectW(hstmt_, (SQLWCHAR*)wquery.c_str(), SQL_NTS);
+        SQLRETURN ret = statementCall(hstmt_, [&]() { return SQLExecDirectW(hstmt_, (SQLWCHAR*)wquery.c_str(), SQL_NTS); });
         DEBUG_LOG("SQLExecDirectW result=" << ret);
         
         auto execEnd = std::chrono::steady_clock::now();
@@ -524,7 +533,7 @@ SQLHSTMT ODBCConnection::getOrPrepareCachedStatement(const std::string& query) {
     
     // Convert UTF-8 query to UTF-16 for proper Unicode support
     std::basic_string<SQLWCHAR> wquery = utf8ToSqlwchar(query);
-    ret = SQLPrepareW(stmt, (SQLWCHAR*)wquery.c_str(), SQL_NTS);
+    ret = statementCall(stmt, [&]() { return SQLPrepareW(stmt, (SQLWCHAR*)wquery.c_str(), SQL_NTS); });
     if (!SQL_SUCCEEDED(ret)) {
         captureError(SQL_HANDLE_STMT, stmt);
         SQLFreeHandle(SQL_HANDLE_STMT, stmt);
@@ -561,7 +570,7 @@ bool ODBCConnection::executePrepared(const std::string& query) {
         // which may leave the statement in a pending state
         SQLRETURN drainRet;
         do {
-            drainRet = SQLMoreResults(stmt);
+            drainRet = statementCall(stmt, [&]() { return SQLMoreResults(stmt); });
         } while (drainRet == SQL_SUCCESS || drainRet == SQL_SUCCESS_WITH_INFO);
 
         // Close any existing cursor and reset parameters
@@ -583,7 +592,7 @@ bool ODBCConnection::executePrepared(const std::string& query) {
         
         // Execute the prepared statement
         DEBUG_LOG("executePrepared: Executing cached statement");
-        SQLRETURN ret = SQLExecute(stmt);
+        SQLRETURN ret = statementCall(stmt, [&]() { return SQLExecute(stmt); });
         
         auto end = std::chrono::steady_clock::now();
         lastExecutionTime_ = std::chrono::duration_cast<std::chrono::microseconds>(end - start);
@@ -631,7 +640,7 @@ bool ODBCConnection::fetch() {
     auto start = std::chrono::steady_clock::now();
     
     DEBUG_LOG("SQLFetch: Fetching row");
-    SQLRETURN ret = SQLFetch(hstmt_);
+    SQLRETURN ret = statementCall(hstmt_, [&]() { return SQLFetch(hstmt_); });
     DEBUG_LOG("SQLFetch result=" << ret);
     
     auto end = std::chrono::steady_clock::now();
@@ -655,7 +664,7 @@ bool ODBCConnection::nextResultSet() {
         return false;
     }
 
-    SQLRETURN ret = SQLMoreResults(hstmt_);
+    SQLRETURN ret = statementCall(hstmt_, [&]() { return SQLMoreResults(hstmt_); });
     
     // Capture any PRINT statements that came with this result set
     if (ret == SQL_SUCCESS_WITH_INFO || ret == SQL_SUCCESS) {
@@ -751,8 +760,9 @@ std::string ODBCConnection::getColumnValue(SQLUSMALLINT columnNumber) {
     // SQLGetData retrieves data in chunks if the column is larger than the buffer
     // Each call returns the next portion of data
     while (true) {
-        SQLRETURN ret = SQLGetData(hstmt_, columnNumber, SQL_C_WCHAR, buffer, 
-                                   sizeof(buffer), &indicator);
+        SQLRETURN ret = statementCall(hstmt_, [&]() {
+            return SQLGetData(hstmt_, columnNumber, SQL_C_WCHAR, buffer, sizeof(buffer), &indicator);
+        });
         
         if (indicator == SQL_NULL_DATA) {
             return "NULL";
@@ -807,8 +817,15 @@ std::string ODBCConnection::getColumnValue(SQLUSMALLINT columnNumber) {
                        static_cast<SQLLEN>(fullData.size()));
 }
 
+bool ODBCConnection::requestCancellation() {
+    std::lock_guard<std::mutex> lock(cancellationMutex_);
+    cancellationRequested_ = true;
+    return activeStatement_ == SQL_NULL_HSTMT || SQL_SUCCEEDED(SQLCancel(activeStatement_));
+}
+
 void ODBCConnection::cleanup() {
     DEBUG_LOG("cleanup: Starting cleanup");
+    restoreReplayStatement();
     
     // Phase 2 Optimization: Check if hstmt_ is in the prepared statement cache
     // If so, it will be freed by clearPreparedStatementCache() and we shouldn't free it again
@@ -887,6 +904,7 @@ std::string ODBCConnection::getDriverVersion() {
 }
 
 void ODBCConnection::captureError(SQLSMALLINT handleType, SQLHANDLE handle) {
+    if (lastError_ == "HY008: Maximum runtime reached") return;
     SQLWCHAR sqlState[6];
     SQLWCHAR message[SQL_MAX_MESSAGE_LENGTH];
     SQLINTEGER nativeError;
@@ -1031,7 +1049,7 @@ bool ODBCConnection::drainAndReset(SQLHSTMT stmt) {
     // Drain any remaining results from previous execution
     SQLRETURN drainRet;
     do {
-        drainRet = SQLMoreResults(stmt);
+        drainRet = statementCall(stmt, [&]() { return SQLMoreResults(stmt); });
     } while (drainRet == SQL_SUCCESS || drainRet == SQL_SUCCESS_WITH_INFO);
     
     // Close any existing cursor
@@ -1041,6 +1059,20 @@ bool ODBCConnection::drainAndReset(SQLHSTMT stmt) {
     SQLFreeStmt(stmt, SQL_RESET_PARAMS);
     
     return true;
+}
+
+void ODBCConnection::restoreReplayStatement() {
+    if (replayDefaultStatement_ != SQL_NULL_HSTMT) {
+        SQLFreeStmt(hstmt_, SQL_RESET_PARAMS);
+        hstmt_ = replayDefaultStatement_;
+        replayDefaultStatement_ = SQL_NULL_HSTMT;
+    }
+}
+
+void ODBCConnection::releaseReplayHandles(std::unordered_map<int, SQLHSTMT>& handleMap) {
+    restoreReplayStatement();
+    for (const auto& handle : handleMap) SQLFreeHandle(SQL_HANDLE_STMT, handle.second);
+    handleMap.clear();
 }
 
 bool ODBCConnection::bindReplayParameters(SQLHSTMT stmt, 
@@ -1187,6 +1219,9 @@ bool ODBCConnection::executeReplayEvent(const ReplayEvent& event,
             return false;
         }
         
+        restoreReplayStatement();
+        drainAndReset(hstmt_);
+        lastError_.clear();
         infoMessages_.clear();
         warnings_.clear();
         
@@ -1210,9 +1245,8 @@ bool ODBCConnection::executeReplayEvent(const ReplayEvent& event,
                 return execute(event.statementText);
             }
             
-            case ReplayEventType::RpcExecuteSql:
-            case ReplayEventType::RpcPrepExec: {
-                // sp_executesql / sp_prepexec: SQLPrepare + SQLBindParameter + SQLExecute
+            case ReplayEventType::RpcExecuteSql: {
+                // sp_executesql: SQLPrepare + SQLBindParameter + SQLExecute
                 const std::string& sql = event.parameterizedSql.empty() 
                     ? event.statementText : event.parameterizedSql;
                 if (sql.empty()) {
@@ -1231,22 +1265,20 @@ bool ODBCConnection::executeReplayEvent(const ReplayEvent& event,
                 // Convert SQL to wide string and prepare
                 std::basic_string<SQLWCHAR> wsql = utf8ToSqlwchar(sql);
                 
-                SQLRETURN ret = SQLPrepareW(hstmt_, (SQLWCHAR*)wsql.c_str(), SQL_NTS);
+                SQLRETURN ret = statementCall(hstmt_, [&]() { return SQLPrepareW(hstmt_, (SQLWCHAR*)wsql.c_str(), SQL_NTS); });
                 if (!SQL_SUCCEEDED(ret)) {
                     captureError(SQL_HANDLE_STMT, hstmt_);
                     return false;
                 }
                 
                 // Bind parameters
-                std::vector<std::vector<char>> buffers;
-                std::vector<SQLLEN> indicators;
-                if (!bindReplayParameters(hstmt_, event.parameters, buffers, indicators)) {
+                if (!bindReplayParameters(hstmt_, event.parameters, replayParameterBuffers_, replayParameterIndicators_)) {
                     return false;
                 }
                 
                 // Execute
                 auto start = std::chrono::steady_clock::now();
-                ret = SQLExecute(hstmt_);
+                ret = statementCall(hstmt_, [&]() { return SQLExecute(hstmt_); });
                 auto end = std::chrono::steady_clock::now();
                 lastExecutionTime_ = std::chrono::duration_cast<std::chrono::microseconds>(end - start);
                 
@@ -1262,63 +1294,63 @@ bool ODBCConnection::executeReplayEvent(const ReplayEvent& event,
                 return true;
             }
             
-            case ReplayEventType::RpcPrepare: {
-                // SQLAllocHandle + SQLPrepare, store in handle map
-                const std::string& sql = event.parameterizedSql.empty()
-                    ? event.statementText : event.parameterizedSql;
-                if (sql.empty()) {
-                    lastError_ = "Empty SQL text for sp_prepare replay";
-                    return false;
-                }
-                
-                SQLHSTMT stmt = SQL_NULL_HSTMT;
-                SQLRETURN ret = SQLAllocHandle(SQL_HANDLE_STMT, hdbc_, &stmt);
-                if (!SQL_SUCCEEDED(ret)) {
-                    captureError(SQL_HANDLE_DBC, hdbc_);
-                    return false;
-                }
-                
-                std::basic_string<SQLWCHAR> wsql = utf8ToSqlwchar(sql);
-                
-                ret = SQLPrepareW(stmt, (SQLWCHAR*)wsql.c_str(), SQL_NTS);
-                
-                if (!SQL_SUCCEEDED(ret)) {
-                    captureError(SQL_HANDLE_STMT, stmt);
-                    SQLFreeHandle(SQL_HANDLE_STMT, stmt);
-                    return false;
-                }
-                
-                // Store in handle map
-                handleMap[event.prepareHandle] = stmt;
-                return true;
-            }
-            
+            case ReplayEventType::RpcPrepare:
+            case ReplayEventType::RpcPrepExec:
             case ReplayEventType::RpcExecute: {
-                // Look up handle map and execute
+                SQLHSTMT stmt = SQL_NULL_HSTMT;
                 auto it = handleMap.find(event.prepareHandle);
-                if (it == handleMap.end()) {
-                    // Handle not found - fall back to direct execution
-                    if (!event.statementText.empty()) {
-                        return execute(event.statementText);
-                    }
-                    lastError_ = "Prepare handle " + std::to_string(event.prepareHandle) + " not found";
-                    return false;
-                }
-                
-                SQLHSTMT stmt = it->second;
-                drainAndReset(stmt);
-                
-                // Bind parameters if any
-                std::vector<std::vector<char>> buffers;
-                std::vector<SQLLEN> indicators;
-                if (!event.parameters.empty()) {
-                    if (!bindReplayParameters(stmt, event.parameters, buffers, indicators)) {
+                if (event.eventType == ReplayEventType::RpcExecute) {
+                    if (it == handleMap.end()) {
+                        lastError_ = "Prepare handle " + std::to_string(event.prepareHandle) + " not found";
                         return false;
                     }
+                    stmt = it->second;
+                } else {
+                    if (event.prepareHandle <= 0 || event.parameterizedSql.empty()) {
+                        lastError_ = "Unresolved prepared replay statement";
+                        return false;
+                    }
+                    if (it != handleMap.end()) {
+                        SQLFreeHandle(SQL_HANDLE_STMT, it->second);
+                        handleMap.erase(it);
+                    }
+                    struct PendingStatement {
+                        SQLHSTMT value = SQL_NULL_HSTMT;
+                        ~PendingStatement() { if (value != SQL_NULL_HSTMT) SQLFreeHandle(SQL_HANDLE_STMT, value); }
+                    } pending;
+                    SQLRETURN ret = SQLAllocHandle(SQL_HANDLE_STMT, hdbc_, &pending.value);
+                    if (!SQL_SUCCEEDED(ret)) {
+                        captureError(SQL_HANDLE_DBC, hdbc_);
+                        return false;
+                    }
+                    stmt = pending.value;
+                    SQLULEN timeout = 0;
+                    ret = SQLGetStmtAttr(hstmt_, SQL_ATTR_QUERY_TIMEOUT, &timeout, 0, nullptr);
+                    if (!SQL_SUCCEEDED(ret)) {
+                        captureError(SQL_HANDLE_STMT, hstmt_);
+                        return false;
+                    }
+                    ret = SQLSetStmtAttr(stmt, SQL_ATTR_QUERY_TIMEOUT, reinterpret_cast<SQLPOINTER>(timeout), 0);
+                    if (SQL_SUCCEEDED(ret)) {
+                        const auto wsql = utf8ToSqlwchar(event.parameterizedSql);
+                        ret = statementCall(stmt, [&]() { return SQLPrepareW(stmt, (SQLWCHAR*)wsql.c_str(), SQL_NTS); });
+                    }
+                    if (!SQL_SUCCEEDED(ret)) {
+                        captureError(SQL_HANDLE_STMT, stmt);
+                        return false;
+                    }
+                    handleMap.emplace(event.prepareHandle, stmt);
+                    pending.value = SQL_NULL_HSTMT;
+                    if (event.eventType == ReplayEventType::RpcPrepare) return true;
                 }
+                drainAndReset(stmt);
+                replayDefaultStatement_ = hstmt_;
+                hstmt_ = stmt;
+                if (!bindReplayParameters(stmt, event.parameters, replayParameterBuffers_, replayParameterIndicators_))
+                    return false;
                 
                 auto start = std::chrono::steady_clock::now();
-                SQLRETURN ret = SQLExecute(stmt);
+                SQLRETURN ret = statementCall(stmt, [&]() { return SQLExecute(stmt); });
                 auto end = std::chrono::steady_clock::now();
                 lastExecutionTime_ = std::chrono::duration_cast<std::chrono::microseconds>(end - start);
                 
@@ -1331,7 +1363,6 @@ bool ODBCConnection::executeReplayEvent(const ReplayEvent& event,
                     return false;
                 }
                 
-                hstmt_ = stmt;
                 return true;
             }
             
@@ -1341,6 +1372,9 @@ bool ODBCConnection::executeReplayEvent(const ReplayEvent& event,
                 if (it != handleMap.end()) {
                     SQLFreeHandle(SQL_HANDLE_STMT, it->second);
                     handleMap.erase(it);
+                } else {
+                    lastError_ = "Prepare handle " + std::to_string(event.prepareHandle) + " not found for unprepare";
+                    return false;
                 }
                 return true;
             }
@@ -1365,22 +1399,20 @@ bool ODBCConnection::executeReplayEvent(const ReplayEvent& event,
                 // Convert SQL to wide string and prepare
                 std::basic_string<SQLWCHAR> wsql = utf8ToSqlwchar(sql);
                 
-                SQLRETURN ret = SQLPrepareW(hstmt_, (SQLWCHAR*)wsql.c_str(), SQL_NTS);
+                SQLRETURN ret = statementCall(hstmt_, [&]() { return SQLPrepareW(hstmt_, (SQLWCHAR*)wsql.c_str(), SQL_NTS); });
                 if (!SQL_SUCCEEDED(ret)) {
                     captureError(SQL_HANDLE_STMT, hstmt_);
                     return false;
                 }
                 
                 // Bind parameters
-                std::vector<std::vector<char>> buffers;
-                std::vector<SQLLEN> indicators;
-                if (!bindReplayParameters(hstmt_, event.parameters, buffers, indicators)) {
+                if (!bindReplayParameters(hstmt_, event.parameters, replayParameterBuffers_, replayParameterIndicators_)) {
                     return false;
                 }
                 
                 // Execute
                 auto start = std::chrono::steady_clock::now();
-                ret = SQLExecute(hstmt_);
+                ret = statementCall(hstmt_, [&]() { return SQLExecute(hstmt_); });
                 auto end = std::chrono::steady_clock::now();
                 lastExecutionTime_ = std::chrono::duration_cast<std::chrono::microseconds>(end - start);
                 
@@ -1397,7 +1429,7 @@ bool ODBCConnection::executeReplayEvent(const ReplayEvent& event,
             }
             
             case ReplayEventType::RpcResetConnection:
-                // Metadata only - nothing to execute
+                releaseReplayHandles(handleMap);
                 return true;
                 
             case ReplayEventType::Skipped:

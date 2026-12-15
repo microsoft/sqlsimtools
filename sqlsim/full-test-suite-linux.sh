@@ -17,6 +17,8 @@
 #   --sqlsim PATH         sqlsim binary (default: build/linux-x64/sqlsim)
 #   --skip-scale          Skip the 1024-thread tests on constrained targets
 #   --stop-on-error       Stop at the first failing test
+#   --retry-count N       ODBC recovery count (0-255; 0 keeps driver defaults)
+#   --retry-delay N       ODBC recovery delay (1-60 seconds; default 5)
 #   --list-tests          Print the test inventory and exit
 #
 # Requires jq. Secret files are read from their first line, and a Windows CRLF
@@ -34,6 +36,8 @@ TOKEN=""
 SQLSIM=""
 SKIP_SCALE=0
 STOP_ON_ERROR=0
+RETRY_COUNT=0
+RETRY_DELAY=5
 
 # Implemented tests only. Extend as each group is ported.
 TEST_NAMES=(
@@ -159,6 +163,7 @@ TEST_NAMES=(
   "INSERT EXEC + Second Batch"
   "Severity 16 Error + Second Batch"
   "WAITFOR Timeout + Second Batch"
+  "Maximum Runtime Cancellation"
   "NULL Multiple Types + Second Batch"
   "Unicode Query Literals (File)"
   "Binary Data + Second Batch"
@@ -170,6 +175,9 @@ TEST_NAMES=(
   "JSON Output to File"
   "JSON Output Multi-threaded"
   "JSON Suppresses Verbose Output"
+  "Query Statistics Output Isolation"
+  "Live Query Statistics Final Accuracy"
+  "Concurrent Error Output Integrity"
   "Password Masking - PWD Format"
   "Username Masking - UID Format"
   "Connection String Password Masking"
@@ -230,6 +238,16 @@ TEST_NAMES=(
   "Replay Fast: Replay Result Text"
   "Replay Stress: Completion"
   "Replay Stress: Replay Summary"
+  "Replay Prepared: Fast"
+  "Replay Prepared: Stress"
+  "Replay Raw Temporal: Fast"
+  "Replay Raw Temporal: Stress"
+  "Replay Temporal Text Error: Fast"
+  "Replay Temporal Text Error: Stress"
+  "Replay Late Error: Fast"
+  "Replay Late Error: Stress"
+  "Replay Late Error: Fast Stop"
+  "Replay Late Error: Stress Stop"
   "Replay JSON: Valid JSON"
   "Replay JSON: Replay Summary Fields"
   "Replay JSON: Original Event Count"
@@ -251,6 +269,10 @@ usage() { sed -n '2,23p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 while [ $# -gt 0 ]; do
   case "$1" in
     --server)        SERVER="$2"; shift 2 ;;
+    --retry-count|--retry-delay)
+      if (($# < 2)); then echo "ERROR: $1 requires a value." >&2; exit 2; fi
+      if [[ "$1" == --retry-count ]]; then RETRY_COUNT="$2"; else RETRY_DELAY="$2"; fi
+      shift 2 ;;
     --database)      DATABASE="$2"; shift 2 ;;
     --username)      USERNAME="$2"; shift 2 ;;
     --password)      PASSWORD="$2"; shift 2 ;;
@@ -265,6 +287,12 @@ while [ $# -gt 0 ]; do
     *) echo "Unknown option: $1" >&2; usage >&2; exit 2 ;;
   esac
 done
+
+if [[ ! "$RETRY_COUNT" =~ ^(0|[1-9][0-9]{0,2})$ || ! "$RETRY_DELAY" =~ ^[1-9][0-9]?$ ]] ||
+   ((RETRY_COUNT > 255 || RETRY_DELAY > 60)); then
+  echo "ERROR: --retry-count must be 0-255 and --retry-delay must be 1-60." >&2
+  exit 2
+fi
 
 [ -n "$SQLSIM" ] || SQLSIM="$SCRIPT_DIR/build/linux-x64/sqlsim"
 if [ ! -x "$SQLSIM" ]; then
@@ -316,6 +344,10 @@ with_secret() {
   "$@"
 }
 
+if ((RETRY_COUNT > 0)); then
+  AUTH+=(-retry "$RETRY_COUNT" -retrydelay "$RETRY_DELAY")
+  echo "ODBC connection recovery: retry=$RETRY_COUNT, delay=${RETRY_DELAY}s (tests are not rerun)"
+fi
 BASE=(-S "$SERVER" -d "$DATABASE")
 # Certificate-rejection tests must not inherit the suite-level -C.
 AUTH_NOCERT=()
@@ -331,7 +363,15 @@ GREEN=$'\033[32m'; RED=$'\033[31m'; YELLOW=$'\033[33m'; CYAN=$'\033[36m'; GRAY=$
 
 section() { echo "${CYAN}========================================${RESET}"; echo "${CYAN}$1${RESET}"; echo "${CYAN}========================================${RESET}"; echo; }
 _pass() { echo "  ${GREEN}PASSED${RESET}"; passed=$((passed+1)); echo; }
-_fail() { echo "  ${RED}FAILED${RESET}${1:+: $1}"; failed=$((failed+1)); echo; [ "$STOP_ON_ERROR" -eq 1 ] && exit 1; return 0; }
+_fail() {
+  echo "  ${RED}FAILED${RESET}${1:+: $1}"
+  if [ "$#" -gt 1 ]; then
+    printf '  Command output:\n%s\n' "$2"
+  fi
+  failed=$((failed+1)); echo
+  [ "$STOP_ON_ERROR" -eq 1 ] && exit 1
+  return 0
+}
 _skip() { echo "  ${YELLOW}SKIPPED${RESET}${1:+: $1}"; skipped=$((skipped+1)); echo; }
 
 # test_cmd <name> <desc> <should_fail> <expect_regex> -- <args...>
@@ -343,12 +383,12 @@ test_cmd() {
   local out rc
   out="$(with_secret "$SQLSIM" "$@" 2>&1)"; rc=$?
   if [ "$should_fail" -eq 1 ]; then
-    [ "$rc" -eq 0 ] && { _fail "expected non-zero exit code but got 0"; return; }
+    [ "$rc" -eq 0 ] && { _fail "expected non-zero exit code but got 0" "$out"; return; }
   else
-    [ "$rc" -ne 0 ] && { _fail "exit code $rc"; return; }
+    [ "$rc" -ne 0 ] && { _fail "exit code $rc" "$out"; return; }
   fi
   if [ -n "$expect" ] && ! grep -qiE "$expect" <<<"$out"; then
-    _fail "output didn't contain expected: $expect"; return
+    _fail "output didn't contain expected: $expect" "$out"; return
   fi
   _pass
 }
@@ -369,7 +409,7 @@ test_cmd "No Arguments" "Run without arguments shows usage" 1 "Usage:" --
 section "FILE PARSING TESTS"
 
 test_cmd "Query and File Conflict" "Reject -Q and -i together" 1 "Cannot use -Q with -i" -- \
-  "${BASE[@]}" "${AUTH[@]}" -Q "SELECT 1" -i "examples/sql/01-simple-queries.sql" -q
+  "${BASE[@]}" "${AUTH[@]}" -Q "SELECT 1" -i "../examples/sql/01-simple-queries.sql" -q
 
 : > "$TEST_DIR/test_empty_input.sql"
 test_cmd "Empty Input File" "Reject empty input file with no batches" 1 "No batches found in input file" -- \
@@ -531,7 +571,7 @@ test_cmd "Connection Test Threads And Iterations" "Test connection-only mode wit
 
 section "SECURITY VALIDATION TESTS"
 
-test_cmd "Path Length Validation" "Reject excessively long file paths" 1 "File path.*maximum length|Invalid file path" -- \
+test_cmd "Path Length Validation" "Explain an input path longer than the operating system allows" 1 "Cannot open input file: .*File name too long" -- \
   "${BASE[@]}" "${AUTH[@]}" -i "$(printf 'x%.0s' $(seq 5000)).sql"
 test_cmd "Null Byte Validation" "Reject file paths with null bytes" 1 "Cannot open input file" -- \
   "${BASE[@]}" "${AUTH[@]}" -i "test.sql.missing"
@@ -702,6 +742,21 @@ test_cmd "Severity 16 Error + Second Batch" "Severity 16 error should not preven
   "${BASE[@]}" "${AUTH[@]}" -Q "$(printf "RAISERROR('Sev16 test', 16, 1)\nGO\nSELECT 'AfterSev16' AS Status")"
 test_cmd "WAITFOR Timeout + Second Batch" "Query timeout in first batch should not prevent second batch" 1 "AfterTimeout" -- \
   "${BASE[@]}" "${AUTH[@]}" -t 1 -Q "$(printf "WAITFOR DELAY '00:00:05'\nGO\nSELECT 'AfterTimeout' AS Status")"
+runtime_file="$TEST_DIR/maxruntime-results.json"
+# The deadline includes login; Azure needs time to reach active-query cancellation.
+runtime_limit=1
+[ "$IS_AZURE" -eq 1 ] && runtime_limit=5
+runtime_out="$(with_secret "$SQLSIM" "${BASE[@]}" "${AUTH[@]}" -Q "WAITFOR DELAY '00:00:10'; SELECT 1" -n 2 -maxruntime "$runtime_limit" -stream-json -json -o "$runtime_file" -q)"
+runtime_exit=$?
+echo "${YELLOW}TEST: Maximum Runtime Cancellation${RESET}"
+echo "${GRAY}  Description: Cancel active work at the whole-run deadline and retain final JSON${RESET}"
+if [ "$runtime_exit" -eq 0 ] \
+  && jq -e --argjson limit "$runtime_limit" '.success and .stop_reason == "maxruntime" and .cancelled_executions == 2 and .metrics.total_runtime_seconds < ($limit + 4) and .configuration.max_runtime_seconds == $limit' "$runtime_file" >/dev/null \
+  && jq -s -e --argjson limit "$runtime_limit" '.[0].type == "started" and .[0].max_runtime_seconds == $limit and .[-1].stop_reason == "maxruntime" and .[-1].cancelled_executions == 2' <<<"$runtime_out" >/dev/null; then
+  _pass
+else
+  _fail "Maximum runtime did not cancel both queries within the expected window"
+fi
 test_cmd "NULL Multiple Types + Second Batch" "NULL values in various types must not break next batch" 0 "NullTypesOK" -- \
   "${BASE[@]}" "${AUTH[@]}" -Q "$(printf "SELECT CAST(NULL AS INT) AS NullInt, CAST(NULL AS DATETIME) AS NullDT, CAST(NULL AS DECIMAL(10,2)) AS NullDec, CAST(NULL AS UNIQUEIDENTIFIER) AS NullGuid\nGO\nSELECT 'NullTypesOK' AS Status")"
 
@@ -776,7 +831,7 @@ rm -f "$TEST_DIR/test_json_output.json"
 with_secret "$SQLSIM" "${BASE[@]}" "${AUTH[@]}" -Q "SELECT 1" -json -o "$TEST_DIR/test_json_output.json" -q >/dev/null 2>&1
 if [ -f "$TEST_DIR/test_json_output.json" ]; then
   jf="$(cat "$TEST_DIR/test_json_output.json")"
-  if [ "$(json_field "$jf" '.version')" = "1.0.0" ] \
+  if [ "$(json_field "$jf" '.version')" = "1.1.0" ] \
     && [ "$(json_field "$jf" '.configuration.threads')" = "1" ] \
     && [ "$(json_field "$jf" '.success')" = "true" ]; then
     _pass
@@ -812,6 +867,61 @@ if [ "$first_line" = "{" ] && ! grep -q "PHASE" <<<"$jv" \
 else
   _fail "JSON output mixed with verbose text or missing verbose fields"
 fi
+
+echo "${YELLOW}TEST: Query Statistics Output Isolation${RESET}"
+echo "${GRAY}  Description: Keep SPIDs intact and preserve numeric formatting with query statistics${RESET}"
+qs_text="$(with_secret "$SQLSIM" "${BASE[@]}" "${AUTH[@]}" -Q "SELECT 1" -n 4 -r 3 -querystats -v -q)"
+spid_lines="$(grep 'SPIDs:' <<<"$qs_text")"
+if [ "$(grep -c 'SPIDs:' <<<"$qs_text")" -eq 1 ] \
+  && grep -qE '\|   SPIDs: [0-9]+(, [0-9]+){3}$' <<<"$spid_lines" \
+  && grep -q 'Successful: 4 (100.000%)' <<<"$qs_text"; then
+  _pass
+else
+  _fail "query statistics text is interleaved or its numeric format changed"
+fi
+
+echo "${YELLOW}TEST: Live Query Statistics Final Accuracy${RESET}"
+echo "${GRAY}  Description: Match streamed counts, final JSON, and the final complete statistics snapshot${RESET}"
+accuracy_snapshot="$TEST_DIR/test_live_accuracy_snapshot.json"
+accuracy_result="$TEST_DIR/test_live_accuracy_result.json"
+accuracy_events="$(with_secret "$SQLSIM" "${BASE[@]}" "${AUTH[@]}" \
+  -Q "WAITFOR DELAY '00:00:00.100'; SELECT 1 AS Value UNION ALL SELECT 2" \
+  -n 4 -r 12 -stream-json -json -o "$accuracy_result" \
+  -querystats-interval 1 -querystats-file "$accuracy_snapshot" -q)"
+accuracy_exit=$?
+if [ "$accuracy_exit" -eq 0 ] \
+  && jq -e -s '.[0].type == "started" and .[-1].type == "completed"
+    and .[-1].successful_executions == 48
+    and any(.[]; .type == "progress")
+    and ([.[] | select(.type != "started") | .successful_executions] |
+      . == sort and all(.[]; . >= 0 and . <= 48))
+    and all(.[] | select(.type != "started"); .failed_executions == 0)' <<<"$accuracy_events" >/dev/null \
+  && jq -e '.success == true and .query_stats.totals.executions == 48
+    and .query_stats.totals.total_rows == 96' "$accuracy_result" >/dev/null \
+  && jq -e '.status == "complete" and .query_stats.totals.executions == 48
+    and .query_stats.totals.total_rows == 96 and .query_stats.totals.failures == 0' "$accuracy_snapshot" >/dev/null \
+  && grep -qE '"peak_throughput": [0-9]+\.[0-9]{3},' "$accuracy_result"; then
+  _pass
+else
+  _fail "stream, canonical result, or final snapshot has incorrect counts, status, or format"
+fi
+rm -f "$accuracy_snapshot" "$accuracy_result"
+
+echo "${YELLOW}TEST: Concurrent Error Output Integrity${RESET}"
+echo "${GRAY}  Description: Keep stop-on-error messages whole when stdout and stderr share a file${RESET}"
+accuracy_errors="$TEST_DIR/test_concurrent_error_output.txt"
+with_secret "$SQLSIM" "${BASE[@]}" "${AUTH[@]}" -Q "SELECT * FROM sqlsim_missing_output_accuracy" \
+  -n 16 -r 2 -stoponerror -o "$accuracy_errors"
+accuracy_exit=$?
+if [ "$accuracy_exit" -eq 1 ] && [ -f "$accuracy_errors" ] \
+  && grep -q 'STOP:' "$accuracy_errors" \
+  && ! grep -E '\| .*[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3} \| ' "$accuracy_errors" \
+  && ! grep 'STOP:' "$accuracy_errors" | grep -qvE '^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3} \| STOP: Stopping execution due to error \(-stoponerror flag is set\)$'; then
+  _pass
+else
+  _fail "concurrent error messages are interleaved or the statement did not fail"
+fi
+rm -f "$accuracy_errors"
 
 section "CREDENTIAL MASKING TESTS"
 
@@ -991,12 +1101,12 @@ test_cmd "Script Example: json-output-examples Pattern 2" "Verify JSON with GO b
   -S "$SERVER" "${AUTH[@]}" -Q "$(printf 'SELECT 1\nGO\nSELECT 2\nGO\nSELECT 3')" -json -q
 test_cmd "Script Example: json-output-examples Pattern 4" "Verify JSON connection test only (json-output-examples.ps1)" 0 '"connection_test_only": true' -- \
   -S "$SERVER" "${AUTH[@]}" -json
-test_cmd "SQL Example: 01-simple-queries.sql" "Verify catalog view queries work (examples/sql/01-simple-queries.sql)" 0 "Total Runtime:" -- \
-  "${BASE[@]}" "${AUTH[@]}" -i "$SCRIPT_DIR/examples/sql/01-simple-queries.sql" -q
+test_cmd "SQL Example: 01-simple-queries.sql" "Verify catalog view queries work (../examples/sql/01-simple-queries.sql)" 0 "Total Runtime:" -- \
+  "${BASE[@]}" "${AUTH[@]}" -i "$SCRIPT_DIR/../examples/sql/01-simple-queries.sql" -q
 
 section "WORKLOAD FILE TESTS"
 
-WORKLOAD="$SCRIPT_DIR/examples/workload/workload-test.json"
+WORKLOAD="$SCRIPT_DIR/../examples/workload/workload-test.json"
 
 test_cmd "Workload: Basic Execution" "Execute workload file with multiple groups" 0 "Workload groups: 2" -- \
   "${BASE[@]}" "${AUTH[@]}" -workload "$WORKLOAD" -q
@@ -1036,7 +1146,7 @@ test_cmd "Workload: JSON Querystats" "Workload with -json -querystats includes q
 test_cmd "Workload Conflict: -Q with -workload" "Reject -Q when -workload is specified" 1 "Cannot use -workload with -Q or -i" -- \
   "${BASE[@]}" "${AUTH[@]}" -workload "$WORKLOAD" -Q "SELECT 1"
 test_cmd "Workload Conflict: -i with -workload" "Reject -i when -workload is specified" 1 "Cannot use -workload with -Q or -i" -- \
-  "${BASE[@]}" "${AUTH[@]}" -workload "$WORKLOAD" -i "$SCRIPT_DIR/examples/sql/01-simple-queries.sql"
+  "${BASE[@]}" "${AUTH[@]}" -workload "$WORKLOAD" -i "$SCRIPT_DIR/../examples/sql/01-simple-queries.sql"
 test_cmd "Workload Conflict: -replay with -workload" "Reject -replay when -workload is specified" 1 "Cannot use.*(workload|replay)" -- \
   "${BASE[@]}" "${AUTH[@]}" -workload "$WORKLOAD" -replay fast -replayfile "$SCRIPT_DIR/testing/clean-replay.xml"
 test_cmd "Workload: Missing File" "Reject workload with nonexistent file" 1 "Cannot open workload file" -- \
@@ -1059,8 +1169,9 @@ if [ "$IS_AZURE" -eq 1 ]; then
   REPLAY_DB="$DATABASE"
   REPLAY_AZURE_FIXTURE="$TEST_DIR/clean-replay-azure.xml"
   fixture_xml="$(<"$REPLAY_FIXTURE")"
+  fixture_database="$(printf '%s' "$DATABASE" | sed 's/[\\&|]/\\&/g')"
   for recorded_db in master tempdb; do
-    fixture_xml="${fixture_xml//"<action name=\"database_name\" package=\"sqlserver\"><value><![CDATA[$recorded_db]]>"/"<action name=\"database_name\" package=\"sqlserver\"><value><![CDATA[$DATABASE]]>"}"
+    fixture_xml="$(sed "s|<action name=\"database_name\" package=\"sqlserver\"><value><!\\[CDATA\\[$recorded_db\\]\\]>|<action name=\"database_name\" package=\"sqlserver\"><value><![CDATA[$fixture_database]]>|g" <<<"$fixture_xml")"
   done
   printf '%s\n' "$fixture_xml" > "$REPLAY_AZURE_FIXTURE"
   REPLAY_FIXTURE="$REPLAY_AZURE_FIXTURE"
@@ -1105,6 +1216,46 @@ test_cmd "Replay Stress: Completion" "Stress mode replay completes with 2 thread
   "${BASE[@]}" "${AUTH[@]}" -replay stress -replayfile "$REPLAY_FIXTURE" -n 2 -r 2 -q
 test_cmd "Replay Stress: Replay Summary" "Stress mode shows replay summary" 0 "Replay Summary:" -- \
   "${BASE[@]}" "${AUTH[@]}" -replay stress -replayfile "$REPLAY_FIXTURE" -n 2 -r 2 -q
+replay_outcome_test() {
+  local name="$1" fixture="$2" mode="$3" events="$4" errors="$5" threads="$6" iterations="$7" stop="$8"
+  local out rc expected_success=false
+  local -a extra=()
+  [ "$errors" -eq 0 ] && expected_success=true
+  [ "$stop" -eq 1 ] && extra+=(-stoponerror)
+  echo "${YELLOW}TEST: $name${RESET}"
+  out="$(with_secret "$SQLSIM" "${BASE[@]}" "${AUTH[@]}" -replay "$mode" \
+    -replayfile "$SCRIPT_DIR/testing/$fixture" -n "$threads" -r "$iterations" \
+    -json -querystats "${extra[@]}")"; rc=$?
+  if { [ "$errors" -eq 0 ] && [ "$rc" -ne 0 ]; } || { [ "$errors" -gt 0 ] && [ "$rc" -eq 0 ]; }; then
+    _fail "unexpected exit code $rc" "$out"; return
+  fi
+  if jq -e --argjson events "$events" --argjson errors "$errors" --argjson success "$expected_success" '
+    .success == $success and
+    .replay_summary.original.events == $events and
+    .replay_summary.result.events == $events and
+    .replay_summary.result.ok == ($events - $errors) and
+    .replay_summary.result.error == $errors and
+    .replay_summary.result.abort == 0 and
+    .metrics.errors.total == $errors and
+    .query_stats.totals.executions == ($events - $errors) and
+    .query_stats.totals.failures == $errors' <<<"$out" >/dev/null; then
+    _pass
+  else
+    _fail "replay outcomes, execution status or query-statistics counts disagree" "$out"
+  fi
+}
+
+replay_outcome_test "Replay Prepared: Fast" prepared-replay.xml fast 54 0 1 3 0
+replay_outcome_test "Replay Prepared: Stress" prepared-replay.xml stress 72 0 2 3 0
+replay_outcome_test "Replay Raw Temporal: Fast" raw-temporal-replay.xml fast 18 0 1 3 0
+replay_outcome_test "Replay Raw Temporal: Stress" raw-temporal-replay.xml stress 30 0 2 3 0
+replay_outcome_test "Replay Temporal Text Error: Fast" temporal-text-error.xml fast 1 1 1 1 0
+replay_outcome_test "Replay Temporal Text Error: Stress" temporal-text-error.xml stress 1 1 1 1 0
+replay_outcome_test "Replay Late Error: Fast" replay-late-error.xml fast 2 1 1 1 0
+replay_outcome_test "Replay Late Error: Stress" replay-late-error.xml stress 2 1 1 1 0
+replay_outcome_test "Replay Late Error: Fast Stop" replay-late-error.xml fast 1 1 1 1 1
+replay_outcome_test "Replay Late Error: Stress Stop" replay-late-error.xml stress 1 1 1 1 1
+
 test_cmd "Replay JSON: Valid JSON" "Replay with -json produces valid JSON" 0 '"replay_mode": "fast"' -- \
   "${BASE[@]}" "${AUTH[@]}" -replay fast -replayfile "$REPLAY_FIXTURE" -json
 test_cmd "Replay JSON: Replay Summary Fields" "JSON contains replay_summary" 0 '"replay_summary"' -- \

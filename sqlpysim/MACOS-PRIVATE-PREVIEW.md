@@ -1,26 +1,44 @@
-# sqlpysim macOS ARM64 Private Preview
+# sqlpysim macOS ARM64 Public Preview
 
-This invitation-only package is for validating sqlpysim on Apple Silicon. It
-is not a supported public release. Use a dedicated test database, never a
-production workload.
+Starting with 1.1.0, all three tools are Public Preview on Apple Silicon
+running macOS 15 or later through a versioned Homebrew bottle. This filename
+is retained for compatibility. See the canonical
+[macOS Homebrew installation guide](../INSTALL.md#install-on-macos-arm64-homebrew).
+Use a dedicated test database, never a production workload.
 
 ## Requirements
 
 - Apple Silicon Mac running macOS 15 or later
-- Python 3.11 or later
-- Homebrew OpenSSL
+- Homebrew
+- Microsoft ODBC Driver 18 for the sqlsim engine included in the formula
 
-From the extracted package:
+Install the ODBC prerequisite manually, then install the formula:
 
 ```bash
-brew install openssl
-python3 -m venv .venv
-source .venv/bin/activate
-python3 -m pip install --upgrade pip
-python3 -m pip install -r ./sqlpysim/requirements.txt
-python3 ./sqlpysim/sqlpysim.py --version
-python3 ./sqlpysim/sqlpysim.py --help
+brew tap microsoft/mssql-release https://github.com/Microsoft/homebrew-mssql-release
+brew trust microsoft/mssql-release
+HOMEBREW_ACCEPT_EULA=Y brew install msodbcsql18
+brew tap-new --no-git microsoft/sqlsimtools
+curl -fL https://github.com/microsoft/sqlsimtools/releases/download/v1.1.0/sqlsimtools.rb \
+  -o "$(brew --repository microsoft/sqlsimtools)/Formula/sqlsimtools.rb"
+brew trust microsoft/sqlsimtools
+brew install --force-bottle microsoft/sqlsimtools/sqlsimtools
+sqlpysim --version
+sqlpysim --help
 ```
+
+Skip `brew tap-new` if the local tap already exists. The `sqlsimtools`
+formula installs `sqlsim`, `sqlpysim`, and `sqlsimstudio` on PATH. It supplies
+isolated Python 3.11, wheels, and the OpenSSL-aware `libexec/python` launcher
+for both CLI and Studio; do not create your own venv or install requirements
+for this Homebrew path. The mssql-python wheel supplies its own connectivity
+layer; the separate ODBC prerequisite is for sqlsim.
+
+Public assets are `sqlsimtools-<version>-macos-arm64.tar.gz` (binary source
+payload for the formula), `sqlsimtools.rb`,
+`sqlsimtools-<version>.arm64_sequoia.bottle.tar.gz`, and `SHA256SUMS-macos.txt`.
+Install the bottle rather than treating the source payload as the normal
+extracted-package installation.
 
 ## First live test
 
@@ -30,7 +48,7 @@ Prefer an access token for Azure SQL and pass it through standard input:
 az account get-access-token \
   --resource https://database.windows.net \
   --query accessToken -o tsv |
-  python3 ./sqlpysim/sqlpysim.py \
+  sqlpysim \
     -S <server>.database.windows.net -d <database> \
     -T - -N m -Q "SELECT @@VERSION"
 ```
@@ -39,7 +57,7 @@ For SQL authentication, pass the password through standard input:
 
 ```bash
 printf '%s\n' "$SQLPYSIM_PASSWORD" |
-  python3 ./sqlpysim/sqlpysim.py \
+  sqlpysim \
     -S <server> -d <database> -U <user> -P - \
     -N m -Q "SELECT @@VERSION"
 ```
@@ -50,9 +68,10 @@ authentication, or SQL authentication.
 
 ## What to validate
 
-1. Record the macOS version, `uname -m`, and `python3 --version`.
+1. Record the macOS version, `uname -m`, and
+   `"$(brew --prefix sqlsimtools)/libexec/python" --version`.
 2. Record the installed driver with
-   `python3 -m pip show mssql-python`.
+   `"$(brew --prefix sqlsimtools)/libexec/python" -c "from importlib.metadata import version; print(version('mssql-python'))"`.
 3. Run `--version` and `--help`.
 4. Run a single query against a non-production SQL Server or Azure SQL target.
 5. Run a small workload before increasing concurrency.
@@ -62,8 +81,7 @@ authentication, or SQL authentication.
 
 ## Feedback
 
-Report non-sensitive results through the sqlsimtools macOS ARM64 Private
-Preview channel or the repository welcome discussion:
+Report non-sensitive results through repository issues or the welcome discussion:
 <https://github.com/microsoft/sqlsimtools/discussions/11>.
 
 Include the tool version, macOS version, architecture, Python version,

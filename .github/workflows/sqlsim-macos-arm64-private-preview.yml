@@ -1,6 +1,7 @@
 name: sqlsimtools macOS ARM64 Private Preview
 
 on:
+  workflow_call:
   workflow_dispatch:
   pull_request:
     branches:
@@ -8,6 +9,8 @@ on:
     paths:
       - '.github/workflows/sqlsim-macos-arm64-private-preview.yml'
       - 'sqlsim/**'
+      - 'examples/**'
+      - 'tutorials/**'
       - 'sqlpysim/**'
       - 'sqlsimstudio/**'
       - 'release/**'
@@ -21,6 +24,8 @@ on:
     paths:
       - '.github/workflows/sqlsim-macos-arm64-private-preview.yml'
       - 'sqlsim/**'
+      - 'examples/**'
+      - 'tutorials/**'
       - 'sqlpysim/**'
       - 'sqlsimstudio/**'
       - 'release/**'

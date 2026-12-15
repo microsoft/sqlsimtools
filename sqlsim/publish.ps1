@@ -228,7 +228,7 @@ try {
         --css="$cssPath" `
         --resource-path="$scriptDir" `
         --embed-resources `
-        --metadata pagetitle="SQLSIM - SQL Server Workload Simulator v1.0.0"
+        --metadata pagetitle="SQLSIM - SQL Server Workload Simulator v1.1.0"
     
     # Inject logo into HTML after the opening <body> tag
     $logoPath = Join-Path $assetsPath "sqlsim-logo.svg"
@@ -359,6 +359,8 @@ try {
         Add-OverlayFile -Plan $plan -Source $htmlPath -RelativePath 'sqlsim/sqlsim.html'
     }
     Add-OverlayDirectory -Plan $plan -Source $examplesPath -RelativePath 'sqlsim/examples'
+    Add-OverlayDirectory -Plan $plan -Source (Join-Path $repositoryRoot 'examples') -RelativePath 'examples'
+    Add-OverlayDirectory -Plan $plan -Source (Join-Path $repositoryRoot 'tutorials') -RelativePath 'tutorials'
     # Replay XML must be created from XEvent files with these documented tools.
     Add-OverlayDirectory -Plan $plan -Source (Join-Path $scriptDir 'replay') -RelativePath 'sqlsim/replay'
 

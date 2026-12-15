@@ -1,4 +1,4 @@
-# sqlsim Studio v1.0.0
+# sqlsim Studio v1.1.0
 
 User Manual for sqlsim Studio.
 
@@ -16,6 +16,7 @@ User Manual for sqlsim Studio.
 - [Command Preview](#command-preview)
 - [Monitoring a Run](#monitoring-a-run)
 - [Results](#results)
+- [Live A/B](#live-ab)
 - [Comparing Runs](#comparing-runs)
 - [Saving and Loading Configurations](#saving-and-loading-configurations)
 - [Execution Log](#execution-log)
@@ -41,9 +42,8 @@ environments. It is **not intended for use against production systems**. High
 connection counts can generate significant load that affects availability and
 reliability. Always target dedicated test environments.
 
-**Preview status:** Windows x64 is Public Preview. Ubuntu x64, Windows ARM64,
-and macOS ARM64 are Private Preview for invited testers while platform
-validation and packaging are completed.
+**Version 1.1.0 preview status:** Windows x64, Ubuntu 24.04/26.04 LTS x64,
+Windows ARM64, and macOS 15+ Apple Silicon ARM64 are Public Preview.
 
 **Key capabilities:**
 
@@ -52,6 +52,7 @@ validation and packaging are completed.
 - Live throughput and per-query statistics, or maximum-performance runs with final results only
 - Console mode for viewing actual result rows
 - Bounded in-session run history with guarded A/B comparison of session runs and saved result files
+- Live side-by-side queries, SQL scripts, mixed workloads, and Replay against two independently authenticated targets
 - Optional per-query statistics from runtime messages or Query Store deltas
 - Connection testing against the exact settings a run will use
 - Versioned JSON configuration save and load, with secrets excluded
@@ -63,6 +64,19 @@ GitHub Copilot in Visual Studio Code using various AI models, but 100% orchestra
 Ward.
 
 ## Installation
+
+### macOS ARM64 (Homebrew)
+
+For 1.1.0+ on Apple Silicon with macOS 15+, follow the
+[Homebrew installation guide](../INSTALL.md#install-on-macos-arm64-homebrew)
+or [macOS guide](MACOS-PRIVATE-PREVIEW.md). Install Microsoft's ODBC Driver 18
+manually, then install the versioned bottle with the `sqlsimtools` formula.
+Launch `sqlsimstudio` on PATH; `sqlsim` and `sqlpysim` are also public commands.
+The formula supplies isolated Python 3.11, wheels, and the OpenSSL-aware
+`libexec/python` launcher for both CLI and Studio. No user-created venv,
+pip setup, or .NET installation is needed.
+
+### Windows x64 package
 
 1. Download `sqlsimtools-<version>-win-x64.zip` from the GitHub Release. It
    contains sqlsim Studio together with the complete sqlsim and sqlpysim
@@ -94,22 +108,51 @@ sqlpysim downloads, so the command-line tools, HTML reports, and Replay
 conversion scripts are all beside Studio. Studio runs the engines from those
 folders rather than carrying its own copies.
 
+### Ubuntu x64 and Windows ARM64 standalone packages
+
+Follow the [Ubuntu x64 installation guide](../INSTALL.md#install-studio-on-ubuntu-x64)
+or [Windows ARM64 installation guide](../INSTALL.md#install-studio-on-windows-arm64).
+For Ubuntu 24.04/26.04 LTS x64, download
+`sqlsimstudio-<version>-linux-x64.tar.gz`; for Windows ARM64, download
+`sqlsimstudio-<version>-win-arm64.zip` from the public GitHub Release.
+Extract to a folder you control and keep the layout intact:
+
+| Path at archive root | Purpose |
+| --- | --- |
+| `sqlsimstudio` (Linux) / `sqlsimstudio.exe` (Windows) | Self-contained Studio executable |
+| `sqlsim/sqlsim` (Linux) / `sqlsim\sqlsim.exe` (Windows) | Bundled native engine matching the package architecture |
+| `sqlpysim/` | Optional Python engine source and requirements |
+| `.github/skills/sqlsimstudio/SKILL.md` | Released-product usage skill |
+| `README.md`, `BUILD-INFO.json` | Getting started and build provenance |
+| Manuals, configuration documentation, licenses, `examples/`, `tutorials/` | Usage and sample inputs |
+
+Launch `./sqlsimstudio` on Ubuntu or `.\sqlsimstudio.exe` on Windows ARM64
+from the extracted root. No separate .NET runtime is required. Install Microsoft
+ODBC Driver 18 separately: x64 on Ubuntu or native ARM64 on Windows.
+These standalone packages differ from the complete Windows x64 sqlsimtools
+bundle; do not use its nested Studio or `sqlsim/x64/` paths here.
+If the operating system blocks execution, stop and report the message rather
+than bypassing security policies.
+
 **Prerequisites:**
 
-- **ODBC Driver 18 for SQL Server.** Required by the `sqlsim` engine. Studio
-  cannot run workloads without it.
+- **Microsoft ODBC Driver 18 for SQL Server.** Install separately, matching
+  the native package architecture. Required by the `sqlsim` engine.
 - **A supported browser.** Current stable Microsoft Edge or Google Chrome on
   Windows; Edge, Chrome, or Firefox on Linux; Safari, Edge, Chrome, or Firefox
   on macOS. Internet Explorer and legacy embedded webviews are not supported.
-  Only Edge and Chrome on Windows x64 are tested; Linux and macOS are Private
-  Preview and their browsers are untested. See Tested browsers in README.md.
-- **Python 3.10 or later** *(optional)*. Only required to use the `sqlpysim`
-  engine. See [Enabling sqlpysim](#enabling-sqlpysim).
+- **Python** *(optional outside Homebrew)*. Only required to use `sqlpysim`:
+  Python 3.10+ on Windows x64 and Ubuntu (Ubuntu CI uses 3.11), or native
+  ARM64 Python 3.11+ on Windows ARM64. Homebrew supplies isolated Python 3.11
+  on macOS. See [Enabling sqlpysim](#enabling-sqlpysim).
 
 ### Enabling sqlpysim
 
-Create a Python environment named `.venv` in the sqlsimtools folder and install
-the sqlpysim dependencies:
+Homebrew users skip this section: the formula provides the Python environment
+and OpenSSL-aware launcher used by CLI and Studio automatically.
+
+For the Windows x64 bundle, create a Python environment named `.venv` in the
+sqlsimtools folder and install the sqlpysim dependencies:
 
 ```powershell
 cd C:\Tools\sqlsimtools
@@ -118,10 +161,22 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r .\sqlpysim\requirements.txt
 ```
 
+For the Windows ARM64 standalone package, run the same venv and pip commands
+from its extracted root using native ARM64 Python 3.11+. The resulting
+interpreter is `.venv\Scripts\python.exe`.
+
+For Ubuntu, run from the standalone root with Python 3.10+:
+
+```bash
+python3 -m venv .venv
+./.venv/bin/python -m pip install -r ./sqlpysim/requirements.txt
+```
+
 The same environment runs sqlpysim from the command line. Refresh Studio after
 installing. Studio chooses Python from `SQLSIM_STUDIO_PYTHON_PATH`, then `.venv`
-beside `sqlsimstudio.exe`, then `.venv` in the sqlsimtools folder, then `python`
-on `PATH`. Double-clicking Studio does not activate a virtual environment you
+beside the Studio executable, then `.venv` in its parent folder, then `python`
+on `PATH`. Set `SQLSIM_STUDIO_PYTHON_PATH` to the explicit interpreter path
+if needed. Double-clicking Studio does not activate a virtual environment you
 created somewhere else; use one of those `.venv` locations or set
 `SQLSIM_STUDIO_PYTHON_PATH`.
 
@@ -158,8 +213,11 @@ collected.
 
 ## Getting Started
 
-Run `sqlsimstudio\sqlsimstudio.exe`. Studio starts on a random loopback port and opens your
-default browser to a one-time bootstrap address. No console window appears:
+Run `sqlsimstudio\sqlsimstudio.exe` in the Windows x64 bundle,
+`.\sqlsimstudio.exe` at the Windows ARM64 standalone root,
+`./sqlsimstudio` at the Ubuntu standalone root, or `sqlsimstudio` with macOS
+Homebrew. Studio starts on a random loopback port and opens your default browser
+to a one-time bootstrap address. On Windows no console window appears:
 Studio's interface is the browser. When it is launched from a terminal it still
 reports its address there:
 
@@ -175,7 +233,7 @@ exactly one unused token available while it runs.
 **To stop Studio, use the power button in the top right.** It confirms first,
 warning you if a workload is still running, then stops the workload, deletes
 the private run directory, and exits. This is the only deliberate exit: Studio
-has no window of its own and no usable Ctrl+C, because the binary is a GUI
+has no window of its own. On Windows there is no usable Ctrl+C because the binary is a GUI
 subsystem process. Launched by double click there is no console at all;
 launched from a terminal the prompt returns immediately, so Studio never holds
 the foreground.
@@ -214,8 +272,9 @@ sqlsimtools folder with:
 **Your first run:**
 
 1. Enter a **Database**. It is required; there is no default.
-2. Leave **Server** as `localhost`, or enter your target.
-3. Leave **Authentication** as Windows / Kerberos integrated for a local server.
+2. Enter your **Server**. It is required; use `localhost` for a local SQL Server.
+3. Choose an authentication mode supported by your platform and target.
+   Windows / Kerberos integrated requires the corresponding local setup.
 4. Click **Test connection** and confirm the server details come back.
 5. Select the **Query** workload mode.
 6. Accept the default query and load shape, or edit them.
@@ -243,18 +302,20 @@ terminal scrollback.
 
 ## The Studio Interface
 
-Studio has four views, selected from the tabs in the title bar:
+Studio has five views, selected from the navigation:
 
 | View | Purpose |
 | --- | --- |
 | **Configure** | Build the run: connection, workload, and execution settings |
 | **Monitor** | Watch an active run: throughput, progress, events, and log |
 | **Results** | Inspect the completed run's metrics and configuration |
+| **Live A/B** | Run a shared query, script, workload, or Replay against two independent sources |
 | **Compare** | A/B two completed runs from this session or saved JSON result files |
 
-The Configure view is organized as three numbered panels — Connection, Workload,
-and Execution — with a persistent command preview and **Run workload** button at
-the bottom. Required fields are marked with a red asterisk.
+The Configure view has a compact heading with the required-field legend alongside
+the title, followed by three numbered panels — Connection, Workload, and Execution.
+A persistent command preview and **Run** button remain at the bottom. Required
+fields are marked with a red asterisk.
 
 The status badge in the header shows the running Studio version, for example
 **Studio ready · v1.0.0**. The Execution engine list shows the version reported
@@ -266,7 +327,7 @@ missing, the list says **not found**.
 | Field | Default | Notes |
 | --- | --- | --- |
 | Execution engine | `sqlsim` | See [Choosing Between sqlsim and sqlpysim](#choosing-between-sqlsim-and-sqlpysim) |
-| Server | `localhost` | Host, `host,port`, or `host\instance` |
+| Server | *(empty, required)* | Host, `host,port`, or `host\instance` |
 | Database | *(empty, required)* | Studio always sends `-d` |
 | Authentication | Windows / Kerberos integrated | See [Authentication](#authentication) |
 
@@ -283,7 +344,7 @@ Expand **Connection options** for settings that map directly to `sqlsim` flags:
 | Trust server certificate | `-C` | Checked | Skips certificate validation |
 | Read-only application intent | `-R` | Off | Routes to a readable secondary |
 
-Advanced execution options add:
+The same connection disclosure also includes:
 
 | Control | Flag | Notes |
 | --- | --- | --- |
@@ -467,7 +528,8 @@ a workload is running.
 
 ## Step 2 - Workload
 
-Choose one of four modes. The default is **Workload**.
+Choose one of four modes. The default is **Query**, with the SQL text area
+ready to edit. Select **Workload** explicitly to configure multiple scripts.
 
 ### Query
 
@@ -534,8 +596,8 @@ files: convert the capture with sqlsim's `replay\convert-xel.ps1` first. The
 resulting `.xml` file must be 100 MB or smaller.
 
 To try Replay without capturing anything, load
-`examples/any-database/replay/catalog-replay.xml`, which runs against any
-database, or `examples/adventureworkslt/replay/portable-replay.xml` against
+`examples/replay/catalog-replay.xml`, which runs against any
+database, or `examples/replay/portable-replay.xml` against
 AdventureWorksLT. Both are genuine captures of three concurrent sessions.
 
 | Mode | Behavior | Connections |
@@ -586,7 +648,9 @@ Replay XML can contain SQL text, object names, parameter values, and literal
 customer data. Review it before loading, saving in a Studio configuration, or
 sharing it.
 
-Enable **Collect per-query performance** to see the replayed SQL and compare it
+**Replay performance metrics** selects metric collection, not a troubleshooting
+mode. Basic runtime and execution counts are always recorded. Enable
+**Collect per-query performance** to see the replayed SQL and compare it
 with original XEvent metrics. Runtime query statistics show a bounded list of
 SQL Server SPIDs for each query in Query, SQL file, Workload, and Replay runs.
 Results also show:
@@ -625,6 +689,7 @@ Choose them independently based on the goal:
 | Watch throughput and execution progress | **Live progress** | **None** |
 | Diagnose individual slow or expensive queries while the run is active | **Live progress** | **Runtime messages** |
 | Measure maximum throughput with minimum collection overhead | **Final results only** | **None** |
+| Minimize client diagnostic overhead while retaining aggregate per-query server metrics | **Final results only** | **Query Store** |
 | Compare two clean benchmark runs | **Final results only** | **None** |
 | Analyze aggregate server-side query performance on a quiet test database | **Final results only** | **Query Store** |
 | See returned rows or troubleshoot query output | **Console output** | **None** |
@@ -635,10 +700,24 @@ Simple rules:
 - Add **Runtime messages** when you need per-query elapsed time, CPU, reads,
   execution counts, and failures.
 - Switch to **Final results only + None** for serious throughput measurements.
+- When you still need per-query server metrics, start with **Final results
+  only + Query Store** instead. This avoids live progress streaming and
+  per-execution `SET STATISTICS TIME/IO` message collection/parsing while
+  retaining aggregate server duration, CPU, I/O, and execution counts.
 - Use **Query Store** only on a quiet test database; its aggregate deltas can
   include matching work from other sessions.
 - Use **Console output** for correctness and troubleshooting, not benchmarking.
 - Keep telemetry and statistics settings identical when comparing runs.
+
+**Recommended for throughput-focused runs with per-query metrics:** choose
+**Final results only + Query Store**. Studio still records the engine's client
+timings and workload counters, then collects Query Store aggregate deltas for
+Results after completion. Query Store does not provide live per-execution
+diagnostics, actual returned rows, or client/network latency measurements.
+It has its own server-side overhead, so this is a starting configuration to
+benchmark, not a guarantee of zero overhead or universally highest throughput.
+Use **Live progress + Runtime messages** when observing per-query diagnostics
+during the run is more important than minimizing collection overhead.
 
 ### Client telemetry
 
@@ -697,6 +776,36 @@ sessions during the run — Studio warns about this in the log.
 When Query Store is selected, the Run preflight verifies those requirements and
 keeps the user on Configure with the database error if validation fails.
 
+Ensure Query Store's capture policy includes the workload: filtering can omit
+short or infrequent queries. Missing captured metrics do not mean zero work.
+Use an isolated test database where possible, and verify captured query text
+and execution counts before interpreting the aggregate deltas.
+
+### Maximum runtime
+
+Set **Maximum runtime** to 1-86,400 seconds to forward `-maxruntime`
+to either engine in Query, SQL File, or Mixed Workload mode. Leave it empty for
+no whole-run limit. Replay does not support this option. Saved configurations
+retain the limit; older configurations default to unlimited.
+
+The engine starts its deadline before worker connections and ramp-up, after
+Studio's connection preflight and Query Store setup. At the deadline it stops
+new work and requests cancellation of active operations. Login waits, driver
+cancellation, rollback, and cleanup can exceed the limit; it is not an exact
+process-exit timer. Query timeout remains independent.
+
+With **Live progress**, Monitor shows a stopwatch with time remaining. It
+waits for engine telemetry and advances between updates even when a browser
+tab pauses its timer callbacks. At zero, it shows **Deadline reached** and
+**Stopping...**, not a claim that the process has exited. Early completion
+freezes the remaining time. Final-results-only and console runs still enforce
+the limit without showing a countdown. The browser never enforces the limit.
+
+Structured Results distinguish **Maximum runtime reached** from natural
+completion and show cancelled executions separately from errors. Other errors
+still make the run fail. Comparisons flag different maximum-runtime settings
+as different execution options.
+
 ### Query timeout
 
 Maps to `-t`. Default 30 seconds; 0 to 86,400. Zero waits indefinitely.
@@ -717,13 +826,15 @@ a long run.
 
 ## Monitoring a Run
 
-When a run starts, Studio switches to the Monitor view.
+When a run starts, Studio switches to the top of the Monitor view.
 
 With **Live progress** telemetry you get:
 
 - **Live throughput** — executions per second over a rolling 20-second window
 - **Executions**, **Connections**, **Errors**, and **Failed connections** counters
-- **Workload progress** — aggregate percentage complete
+- **Workload progress** — completed executions as a percentage of the configured
+  total, including `GO`-separated query batches. Active runs remain below 100%
+  until the run ends; a deadline or early stop does not fill the remaining work.
 - **Live query statistics** — shown when **Collect per-query performance** uses
   runtime messages. Studio reads the engine's once-per-second query-statistics
   snapshot and shows totals, average elapsed time split into server and client
@@ -789,19 +900,165 @@ any sqlsim results file, whether it came from Studio or the command line.
 Keeping a single generator also means the CLI and Studio produce identical
 reports rather than two implementations that drift apart.
 
+## Live A/B
+
+Use **Live A/B** for a demonstration against two different servers or databases.
+Unlike saved-run **Compare**, different targets are intentional and are not
+rejected.
+
+1. Open **Live A/B**, the fourth navigation option, and choose **Query**,
+   **SQL file**, **Workload**, or **Replay**.
+2. Supply the shared input and load settings:
+   - **Query:** enter SQL. `GO`-separated batches are supported.
+   - **SQL file:** choose a `.sql` script up to 1 MB. Preview its SQL and batch
+     count. Every batch runs for each connection and iteration.
+   - **Workload:** select one shared workload JSON file. It defines every
+     group's inline queries, connections, iterations, and think time. Both
+     sources use that same definition; there is no separate script-group
+     editor. Review the read-only JSON preview and group/connection summary.
+     To change settings, edit the JSON file and select it again. Limits match
+     Configure: 20 groups, 1 MB of SQL per group, and 10 MB combined SQL.
+     External script paths, invalid group settings, and `duration_seconds`
+     are rejected rather than silently changing or partially running the file.
+   - **Replay:** choose converted replay XML up to 100 MB and 100,000 events.
+     Review the preflight event/session counts and captured SQL preview. Choose
+     session order (**fast**) with replay passes, or **stress** with connections
+     and passes. Replay requires native `sqlsim`; `sqlpysim` supports the other
+     three modes. Maximum runtime is disabled for Replay, as in Configure.
+
+   Select the shared engine, query timeout, and optional maximum runtime.
+   Query and script defaults are one connection and one iteration per source,
+   with a 30-second query timeout. Mixed workloads use their per-group load
+   settings instead of the flat connection/iteration fields.
+   File inputs use upload cards: **Select script**, **Select workload**, and
+   **Select capture** open the file picker. Selected filenames remain visible
+   on the cards.
+
+   Open **Statistics: None · execution options** for the same server-statistics
+   choices and execution settings as Configure:
+   - **None** (default) collects throughput without per-query diagnostics.
+   - **Runtime messages** collects per-query elapsed time, CPU, I/O, execution
+     counts, and SPIDs for either engine. This adds measurement overhead.
+   - **Query Store** captures independent before/after aggregate snapshots for
+     each database. Query Store must be read-write and the login must have the
+     required performance-state permission. Deltas appear after completion and
+     may include other sessions; same-database A/B targets can count each other's work.
+   Prepared statements, reconnect, pooling, and stop on error are shared equally.
+   Pooling requires reconnect.
+   sqlpysim reserves its application name and ignores prepared statements, as
+   in Configure. Replay still requires sqlsim and rejects maximum runtime.
+
+3. Configure **Source A** and **Source B** independently: server, database,
+   authentication, encryption, and certificate trust. All supported Studio
+   authentication modes are available. Connection settings and the shared engine
+   selector use full-width rows so default values remain readable.
+   Each source's **Connection options** disclosure independently sets login
+   timeout, retries, application name, certificate hostname, read-only intent,
+   and multi-subnet failover. These intentional connection differences do not
+   prevent the pair from opening in Compare.
+   Application name defaults to `sqlsimstudio` for each native source, matching
+   Configure; sqlpysim keeps its reserved driver application name.
+   Server and Database are editable dropdowns with recent successful targets,
+   shared with Configure. Database suggestions are scoped to the entered server.
+   For a self-signed local test server,
+   select **Trust server certificate** if appropriate.
+4. Click **Run** below the setup panels. The compact desktop layout places
+   the workload, both connections, and Run together; on smaller screens
+   the Run bar stays visible while you scroll the fields. Both configurations
+   are validated before either workload is launched. Studio switches from
+   setup to the side-by-side scorecard and live charts at the top.
+   Later updates do not interrupt scrolling.
+5. Watch each source's status, elapsed time, throughput, completed executions,
+   errors, and execution log. Average execution time appears when the engine
+   supplies final timing metrics; missing measurements are not shown as zero.
+   The large **Overall throughput** readings and color-coded charts use the
+   same rate: completed executions divided by total runtime, including
+   connection and setup time. Both charts share throughput and elapsed-time
+   scales; Source B also uses a dashed line. Timelines are relative to each
+   engine's start, not statement-synchronized.
+   Expand **Per-query statistics** on each source card to inspect collected
+   runtime diagnostics or completed Query Store deltas. Stopped runtime runs
+   retain their last partial query-statistics snapshot.
+   The scorecard shows **B vs A** as `(B - A) / A * 100`; live readings are
+   explicitly provisional. It waits while only one source has finished and
+   withholds a performance verdict for missing measurements, a zero A
+   baseline, errors, stopped runs, or runtime-limit cancellations.
+6. Use **Stop source** independently or **Stop** for the whole comparison. A failure on one source
+   does not stop the other. **Save result** downloads a source's canonical
+   final JSON when available, including failed results if the engine wrote one.
+   Finished or stopped comparisons stay visible. Select **Edit configuration**
+   to return to setup, change the inputs, and **Run** again. Non-secret
+   inputs are retained; reenter passwords or tokens before retrying.
+   **View comparison** returns to the retained charts without starting a run.
+   Configuration cannot be edited while either source is still active.
+
+Finished cards, chart samples, and the final comparison remain visible.
+After both sources finish successfully, select **Compare results** to open
+the existing **Compare** screen with Source A and Source B preselected.
+There is no intermediate save/import step. Live monitoring stays in Live A/B.
+In Compare, **Present comparison** expands the selected comparison into a
+distraction-free demo view. **Exit presentation** or **Escape** returns to
+Compare without losing the selection. Presentation also works for ordinary
+session runs and imported results.
+
+Charts retain up to 300 actual samples per source in this browser; repeated
+polls do not create new samples and a finished source does not acquire
+synthetic zeroes. Refreshing reattaches current and final measurements, but
+starts a new chart trace because historical samples are not stored.
+Live A/B overall throughput includes setup time in both live and final
+readings; saved-run Compare can instead use execution-phase elapsed time.
+
+The same input and load settings are sent to both sources. For Replay, capture
+database-routing metadata is redirected independently to each source's selected
+database, and any captured `target_database` override is removed. Only
+single-database captures are supported. **Captured SQL text, `USE` statements,
+and explicit database-qualified references are not rewritten**; review them
+before execution. Replay timestamps determine order, not pacing, and session
+state, transaction boundaries, and think time are not reproduced.
+
+Live telemetry and result-row suppression are always enabled. Statistics
+default to None, and each side defaults to stopping on its first error; the
+shared options can change statistics and error handling. SQL runs as supplied,
+including any writes: use dedicated test targets.
+The two processes are launched together, **not synchronized at the statement
+level**. Login, interactive sign-in, connection setup, and target state can
+differ. These are demonstration measurements, not proof that one isolated
+change caused a performance difference.
+
+Only one ordinary workload or one Live A/B pair can run at a time. Closing or
+refreshing the browser does not stop either process; reopening Studio reattaches
+the live cards. **Shut down** stops all Studio-owned workloads. Live credentials
+use the existing redirected-stdin mechanism, never process arguments, and are
+cleared from the connection inputs after launch. Live settings and results
+remain in this session only and are separate from Configure profiles.
+**Compare results** retains up to 10 Live A/B pairs in this browser session.
+Use **Export comparison** in Compare to preserve the pair for later import,
+including its explicit shared-workload context and any collected Query Store
+deltas. **Save result** contains canonical engine JSON, not Studio's Query Store
+snapshots; use the comparison export to retain those. Ordinary, independently selected
+results still reject different targets; the exception applies only to the
+two sides of the same Live A/B pair.
+Reopening the browser reattaches active metrics; it does not restore uploaded
+file selections or editable input settings. Select files again before a new
+file, workload, or Replay run.
+
 ## Comparing Runs
 
 The Compare view checks whether a change improved or regressed performance. It
 compares a baseline (A) with a candidate (B).
 
-### Two ways to compare
+### Sources for comparisons
 
 | Source | Use it when | How long it is available |
 | --- | --- | --- |
 | **Runs from this Studio session** | You run a workload, make a change, and run it again | Until Studio exits; up to 50 completed runs |
 | **Saved JSON results** | You want to keep results, compare across sessions, or compare command-line results | Import with **Import JSON** whenever needed |
+| **Completed Live A/B pair** | Both sources finished successfully with the shared workload | Select **Compare results** in Live A/B; export the comparison to keep it |
 
 You can compare two session runs, two saved results, or one of each.
+Live A/B pairs use this same screen, explicitly identifying intentional
+target and connection/authentication differences. Pairing sides from different
+Live A/B runs does not bypass the ordinary compatibility checks.
 
 ### Compare runs from this session
 
@@ -842,6 +1099,13 @@ import a final result written by `sqlsim` or `sqlpysim` with `-json -o <file>`.
 | Live progress or Final results telemetry | Refused |
 | Connection options such as reconnect, pooling, encryption, or timeouts | Refused |
 
+For the two sides of one explicit Live A/B comparison, different targets,
+authentication, encryption, and certificate settings are intentional.
+Workload SQL, load shape, engine, statistics, telemetry, and shared execution
+options must still match. Replay database-routing metadata can differ, but
+captured SQL cannot. Import the exported **comparison**, not two separate
+result files, to retain this context across sessions.
+
 When Compare refuses a pair, it names the differing setting and does not show
 performance deltas.
 
@@ -852,19 +1116,29 @@ throughput, total duration, average execution time, average connection time, and
 errors, with an explicit verdict of how many metrics improved, stayed the same,
 or regressed. Changes within ±2% count as unchanged.
 
-Studio and `comparison-report.ps1` use the same definitions:
+The explicit Live A/B context labels **Overall throughput** and uses total
+runtime, including setup, to preserve the rate shown during live monitoring.
+Exported Live A/B comparisons retain this basis when reopened in Studio.
+Use **Present comparison** for either comparison type to hide navigation,
+pickers, and detailed configuration while keeping targets, measurements, the
+verdict, and export available.
+
+Ordinary comparisons in Studio and `comparison-report.ps1` use these definitions:
 
 - **Throughput** — executions divided by `execution_elapsed_seconds`, or total
   duration when the result does not record execution elapsed time
 - **Total duration** — wall-clock time for the whole run, including connections
 - **Executions** — total batches, or replayed events for Replay
+
 - **Average execution** — total query execution time divided by executions
 - **Average connection** — the engine's average connection time. It counts
   toward the verdict only when both runs use `-reconnect`; otherwise it is
   one-time setup cost and is shown as **not in verdict**.
 
 **Per-query comparison** appears when both results include per-query statistics
-from `-querystats`. Queries are matched by SQL text with whitespace normalized,
+from `-querystats`, or when both selected Live A/B results retain Query Store
+deltas. Query Store plans and execution outcomes are aggregated by SQL text.
+Queries are matched by SQL text with whitespace normalized,
 and each row shows executions, average elapsed time, average CPU, average
 logical reads, and failures for A and B. Queries found in only one run are
 labeled **Only in A** or **Only in B**.
@@ -969,13 +1243,25 @@ color the whole screen; Blue matches the Tomorrow Night Blue theme in VS Code.
 Royal Blue and Green keep Light's white panels with a colored navigation rail
 and accents; Green uses Microsoft Fabric's teal green. It does not change any
 workload setting, and saved configuration files never include it.
+Light uses a blue-gray workspace, softly tinted panel headers, light silver-gray input fields with navy text and a subtle inset edge,
+stronger field borders, and alternating table rows to distinguish controls and
+results. Use system setting applies the same palette when the OS is in light mode.
+All themes give text inputs, lists, and query editors a subtle inset edge while
+retaining their own field colors and focus highlights.
 
 Clicking OK saves the theme for your user account, so it applies every time
 Studio starts, in any browser. Studio keeps it in `settings.json` under
 `%LOCALAPPDATA%\sqlsimstudio` on Windows, `~/.local/share/sqlsimstudio` on
 Linux, and `~/Library/Application Support/sqlsimstudio` on macOS. The file
-holds only the theme name, never credentials. Delete it to return to Use system
-setting. If the file is missing or unreadable, Studio starts normally with the
+holds the theme and up to 50 recent successful server/database pairs, most recent
+first. Successful connection tests and runs with a confirmed connection update
+this list; rejected requests and failed logins do not. It never saves usernames,
+passwords, tokens, SQL, or other connection settings. Server and Database fields
+in Configure and Live A/B offer these names while still allowing new text.
+Database choices are scoped to the entered server.
+**Clear connection history** removes the saved names immediately without
+changing the theme or current form values; Cancel does not undo clearing.
+Delete the file to clear both preferences. If it is missing or unreadable, Studio starts normally with the
 theme last used in that browser. Set `SQLSIMSTUDIO_SETTINGS_DIR` to keep the
 file elsewhere; the test scripts do this so they never change your preference.
 

@@ -15,7 +15,7 @@ SQL workload engineering tools for SQL Server, Azure SQL, and SQL database in Mi
 | --- | --- | --- | --- |
 | **sqlsim** | C++ / ODBC | General-purpose SQL query / workload simulator and load tester | [`sqlsim/`](sqlsim/) |
 | **sqlpysim** | Python / mssql-python | Public Preview Python port sharing sqlsim's core query and workload interface; see [release limitations](RELEASE-NOTES.md) | [`sqlpysim/`](sqlpysim/) |
-| **sqlsim Studio** | .NET 10 / browser UI | Local browser companion for configuring, running, monitoring, replaying, and comparing workloads | [`sqlsimstudio/`](sqlsimstudio/) — _v1.0 Public Preview: Windows x64; Private Preview: Ubuntu x64 / Windows ARM64 / macOS ARM64_ |
+| **sqlsim Studio** | .NET 10 / browser UI | Local browser companion for configuring, running, monitoring, replaying, and comparing workloads | [`sqlsimstudio/`](sqlsimstudio/) — _Public Preview: Windows x64; from 1.1.0 also Ubuntu x64, Windows ARM64, and macOS 15+ ARM64 via Homebrew_ |
 
 ## Futures
 
@@ -51,10 +51,14 @@ there does not mean it is scheduled. To propose or follow specific work, open a
 
 All tools support:
 
-- SQL Server 2019, 2022, 2025
+- SQL Server 2025 (fully tested and validated starting with 1.1.0)
 - Azure SQL Database
 - Azure SQL Managed Instance
 - SQL database in Microsoft Fabric
+
+Earlier SQL Server versions are expected to work but are not fully tested and
+verified. Please [report problems](https://github.com/microsoft/sqlsimtools/issues/new/choose)
+if you encounter them. Feature-specific server requirements still apply.
 
 ## Prerequisites
 
@@ -83,8 +87,10 @@ sqlsim Studio is a self-contained loopback application. It opens the user's
 installed browser and serves embedded local assets. Its public Windows x64
 release is the sqlsimtools package, which places Studio in `sqlsimstudio/`
 beside the complete sqlsim x64 and sqlpysim packages that it runs as engines.
-Ubuntu x64, Windows ARM64, and macOS ARM64 are controlled Private Preview
-platforms for invited testers and are not included in public release assets.
+Starting with 1.1.0, all three tools are Public Preview on macOS 15+ ARM64
+through [Homebrew](INSTALL.md#install-on-macos-arm64-homebrew).
+Studio on Ubuntu x64 and Windows ARM64 also becomes Public Preview in 1.1.0,
+with native standalone archives in the public release.
 The saved configuration file contract is documented in
 [sqlsimstudio/CONFIGURATION.md](sqlsimstudio/CONFIGURATION.md).
 
@@ -197,6 +203,8 @@ sqlsimtools/
 ├── LICENSE, SECURITY.md, SUPPORT.md, CODE_OF_CONDUCT.md, CONTRIBUTING.md
 ├── sqlsimtools.code-workspace       # multi-root VS Code workspace
 ├── assets/                          # logos, images, and the Studio demo GIF
+├── examples/                        # shared SQL scripts, JSON workloads, and replay inputs
+├── tutorials/                       # step-by-step guides using the shared inputs
 ├── .github/
 │   ├── copilot-instructions.md      # repo-wide Copilot guidance for contributors
 │   ├── agents/                      # sqlsimtools Workload Builder agent
@@ -215,9 +223,11 @@ sqlsimtools/
 └── sqlsimstudio/                    # .NET — local browser studio
 ```
 
-Each tool folder has its own `README.md`, user manual, examples, and build and
-test scripts; `sqlsim/` and `sqlpysim/` also have the `AGENTS.md` that ships in
-their release packages.
+Each tool folder has its own `README.md`, user manual, and build and test
+scripts; `sqlsim/` and `sqlpysim/` also have the `AGENTS.md` that ships in
+their release packages. Reusable inputs live in the [shared examples](examples/README.md).
+Engine-specific PowerShell runners remain in their tool's `examples/powershell/`
+folder. Start with the [tutorials](tutorials/README.md) for a guided walkthrough.
 
 ## Contributing
 

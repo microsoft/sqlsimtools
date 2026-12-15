@@ -47,9 +47,35 @@ bash ./build-linux.sh --clean
 See [sqlsim/BUILD.md](sqlsim/BUILD.md) for required packages and experimental
 macOS instructions.
 
+### Offline replay storage checks
+
+Normal sqlsim builds also compile `replay-parser-tests`, which does not connect
+to SQL Server. From the `sqlsim` directory after building:
+
+```powershell
+.\build\x64\Release\replay-parser-tests.exe
+.\build\x64\Release\replay-parser-tests.exe --spool-failure
+.\test-replay.ps1 -SkipOnline
+```
+
+```bash
+./build/linux-x64/replay-parser-tests
+./build/linux-x64/replay-parser-tests --spool-failure
+```
+
+Pass `--large` to validate 321,327 events in a roughly 397 MB generated capture,
+or `--multi-gb` for a roughly 2.33 GB capture. Both force a 16 MiB retained-data
+budget and check session traversal and stress ordering. The multi-GB case needs
+several GB of free temporary disk space; fixtures and private spools are cleaned
+up automatically. These checks do not replace live smoke/full suites or actual
+ARM64 execution.
+
 ## Prepare sqlpysim
 
 sqlpysim is Python source and does not require compilation.
+
+Windows environments that require Microsoft's package-feed proxy should
+[configure pip first](sqlpysim/BUILD.md#microsoft-package-feed-proxy-windows).
 
 ```powershell
 cd sqlpysim
@@ -86,11 +112,22 @@ Studio builds are self-contained and include the matching native sqlsim binary.
 See [sqlsimstudio/README.md](sqlsimstudio/README.md) for the supported platform
 matrix and package contents.
 
-### macOS ARM64 Private Preview candidates
+### macOS ARM64 candidates and Homebrew releases
+
+Starting with 1.1.0, all three tools are Public Preview on macOS 15+ Apple
+Silicon via [Homebrew](INSTALL.md#install-on-macos-arm64-homebrew).
+The normal release workflow calls
+[`release-macos.yml`](.github/workflows/release-macos.yml), reusing the source
+workflow below before building and fresh-runner testing the versioned bottle.
+Both RC and tag builds validate install/offline/startup/uninstall/reinstall;
+only tags create a draft release. See [release tooling](release/README.md#macos-homebrew-releases)
+for public asset names and the distinction between cached candidate checks
+and post-publication public-URL validation.
 
 The [macOS preview workflow](.github/workflows/sqlsim-macos-arm64-private-preview.yml)
 builds all three tools on a macOS 15 Apple Silicon runner using their existing
-build and publish scripts. To build an invited-tester candidate without
+build and publish scripts. Its legacy filename and internal artifact names
+retain `private-preview` for automation compatibility. To build a development candidate without
 creating a tag or public release:
 
 ```powershell
@@ -110,25 +147,95 @@ The artifact also contains `SHA256SUMS` and `BUILD-INFO.txt`; each archive
 includes the same build receipt. Distribute packages from the same successful
 run to the invited cohort. Downloading Actions artifacts requires signing in
 to GitHub, and the artifacts expire according to repository retention settings.
-Private Preview describes support status, not access control: artifacts in
-this public repository are not confidential.
+Development artifacts in this public repository are not confidential.
 
 The workflow extracts each archive before validation, runs CLI help/version
 and layout checks, verifies Studio and its native engine are ARM64, and runs
 Studio's offline startup smoke test. This does not validate live SQL
 connectivity, workload execution, Finder launch, signing, or notarization.
-Testers should follow the packaged preview guides and report sanitized results
-in their existing request issues. macOS candidates are not public release assets.
+Use public Homebrew instructions for releases and report sanitized issues.
+These unversioned development candidate archives are not public release assets.
 
 The tester kit extracts into a new folder and does not require a checkout.
 Its [README](release/macos-tester-README.md) documents dependencies, offline
 checks, explicit live/load-test consent, and reports. CI runs the offline tier
 from the extracted kit, not from source-tree paths. Relevant pull requests also
-run the macOS workflow. The long-term live-testing backend is deliberately
-undecided; see [MACOS-SUPPORT-PLAN.md](MACOS-SUPPORT-PLAN.md) for the maintained
-platform plan and promotion gates.
+run the macOS workflow. Prior hosted live SQL evidence and remaining human
+Mac/browser gaps are recorded in [RELEASE-PLAN-1.1.0.md](RELEASE-PLAN-1.1.0.md).
+See [MACOS-SUPPORT-PLAN.md](MACOS-SUPPORT-PLAN.md) for current maintenance policy
+and the superseded historical promotion proposal.
 
-### Studio Ubuntu x64 and Windows ARM64 Private Preview kits
+### Studio Ubuntu x64 and Windows ARM64 validation
+
+Both platforms become Public Preview in 1.1.0. The normal release workflow
+publishes standalone `sqlsimstudio-<version>-linux-x64.tar.gz` and
+`sqlsimstudio-<version>-win-arm64.zip` packages. It builds native Windows ARM64,
+then verifies extracted public archives on fresh Windows ARM64 and Ubuntu
+24.04/26.04 runners. The Linux archive is unchanged between Ubuntu targets.
+See [public package validation](release/README.md#public-standalone-studio-packages).
+
+For the **native Windows ARM64 engine gate** without building Studio kits:
+
+```powershell
+gh workflow run studio-private-preview.yml --repo microsoft/sqlsimtools `
+  --ref 1.1.0 -f arm64_engines_only=true
+```
+
+This requires VS 2026 on `windows-11-arm`, performs clean x64 and ARM64 builds,
+checks native ARM64 PowerShell, executable and ODBC DLL architectures, and
+executes replay parser/storage/large-capture checks, offline replay/file-path
+checks, and native Python 3.11 / `mssql-python==1.19.0` unit tests.
+The `native-arm64-validation` artifact records the tested commit, environment,
+driver versions, completed checks, and explicit live-test status.
+This mode is offline: it does **not** pass the SQL connectivity/authentication
+release gate. Live ARM64 clients need a dedicated remote SQL target; see
+[`scripts/test-windows-arm64.ps1`](scripts/test-windows-arm64.ps1) usage in
+[`scripts/README.md`](scripts/README.md#native-windows-arm64-validation).
+The PowerShell smoke/full/replay suites accept `-SqlsimExecutable`; the full
+suite forwards it to smoke. Explicit relative paths are caller-relative,
+including paths containing spaces or literal brackets. Use `-SkipBuild` after
+building; Windows smoke/full defaults remain x64.
+Smoke connection and performance checks honor the supplied server, database
+and authentication; remote tests do not implicitly connect to localhost or
+run performance queries against Azure SQL's logical `master` database.
+
+To execute the live ARM64 gate with a **temporary Entra-only Azure SQL target**
+and automatic verified teardown, use the controller from the repository root:
+
+```powershell
+.\scripts\azure-arm64-live-validation.ps1 -Action Run -Ref 1.1.0
+```
+
+Azure CLI and GitHub CLI must be signed in with provisioning/RBAC and dispatch
+permissions. The target is billable serverless compute/storage until deleted.
+The controller uses GitHub OIDC (no SQL password or repository secret), restricts
+the firewall to the exact runner IP, downloads evidence, and deletes its
+dedicated server/database, identity/federation, firewall, and role assignments.
+See [receipt recovery and safety rules](scripts/README.md#ephemeral-arm64-live-sql--oidc).
+
+For Windows ARM64 **SQL authentication** against a separate disposable SQL Server
+2025 VM fixture, use:
+
+```powershell
+.\scripts\azure-arm64-live-validation.ps1 -Action Run -Target SqlServerVm -Ref 1.1.0
+```
+
+This uses a billable D16s v5 VM, run-only GitHub SQL secret, and one runner IPv4/32
+SQL rule, then deletes all owned VM/network/disk resources and the secret.
+It does not alter or validate Entra/Conditional Access or the Azure SQL target.
+See [credential handling, costs and recovery](scripts/README.md#disposable-windows-arm64-sql-authentication).
+
+For a fresh **Azure SQL Database with SQL authentication**, instead of a VM:
+
+```powershell
+.\scripts\azure-arm64-live-validation.ps1 -Action Run -Target AzureSqlSqlAuth -Ref 1.1.0
+```
+
+The billable serverless target uses a run-only secret, ARM secure parameter file,
+validated TLS and one exact runner-IP SQL firewall rule, then verifies complete
+target/secret deletion. It stops if Azure policy requires private-only or
+Entra-only access; it does not change those policies. See
+[Azure SQL authentication, costs and recovery](scripts/README.md#temporary-azure-sql-database-with-sql-authentication).
 
 The [Studio preview workflow](.github/workflows/studio-private-preview.yml)
 builds with the existing sqlsim and Studio scripts on Ubuntu 24.04 x64 and a
@@ -149,15 +256,17 @@ Windows uses ZIP; Ubuntu uses tar.gz so executable permissions survive.
 
 The [kit README](release/studio-preview-tester-README.md) covers setup, examples,
 manual browser checks, explicit live/load consent, credential files, and reports.
-These platforms remain **Private Preview - testing only**, outside public release
-assets. Artifacts require GitHub sign-in and expire; they are not confidential.
-Use an existing Private Preview request issue for testing assistance and feedback.
+These legacy-named development validation kits are distinct from the versioned
+public packages. Actions artifacts require GitHub sign-in and expire; they are
+not confidential. Use public issues for sanitized testing feedback.
 
 Maintainers own these repeatable native build and offline package gates. Before
-promotion, separately record maintainer-controlled live smoke/full results,
+release sign-off, separately record available maintainer-controlled live smoke/full results,
 authentication/SQL-target coverage, real browser and clean-install evidence,
-and signing/distribution decisions. As with the [macOS support plan](MACOS-SUPPORT-PLAN.md),
-volunteers supplement rather than replace maintainer validation. No live backend,
+and signing/distribution limitations. Public Preview was explicitly approved
+without treating unperformed browser/desktop/live acceptance as passed. As with
+the [macOS support plan](MACOS-SUPPORT-PLAN.md), volunteers supplement rather
+than replace maintainer validation. No live backend,
 credentials, or infrastructure is selected or provisioned by this workflow.
 
 ## Prepare for source testing
@@ -209,6 +318,24 @@ This invokes `sqlsim/check-prerequisites-linux.sh --require-driver` inside WSL.
 It requires Ubuntu 24.04 or 26.04 x64, `build-essential`, CMake,
 `unixodbc-dev`, and Microsoft ODBC Driver 18. The preflight reports the
 repository-supported `apt-get` command when build packages are missing.
+
+## On-demand Azure live validation
+
+For the 1024-connection gate that has not passed on the standard four-core
+GitHub runner, [`scripts/azure-live-validation.ps1`](scripts/azure-live-validation.ps1)
+provides a larger dedicated Ubuntu VM fixture. Its default action is a read-only
+subscription/SKU/quota/image check. An explicit `-Action Run` provisions or
+starts the VM, runs the unchanged suites, downloads logs, and deallocates it,
+with an Azure auto-shutdown backstop. This does not require organization-level
+GitHub runner permissions.
+
+See [setup, cost warnings, and commands](scripts/README.md#on-demand-azure-validation-vm).
+The 2026-12-05 UTC Run Command validation passed native full 210/210, including
+both unchanged 1024-connection cases, and all selected Python suites.
+See [source and driver evidence](RELEASE-PLAN-1.1.0.md#azure-vm-scale-validation-2026-12-05-utc).
+This resolves the native Ubuntu scale gate on the larger fixture, not the
+four-core hosted workflow or Azure SQL authentication coverage. Deallocation
+was independently verified; disks, public IP, and Blob storage remain billable.
 
 ## Install a source build into a project
 

@@ -108,6 +108,56 @@ Shared parameters for sqlsim `smoke-test.ps1` and `full-test-suite.ps1`:
 `-Verbose`, `-OutputFile`. `full-test-suite.ps1` also accepts `-SkipScale` to
 skip the 1024-thread test on constrained targets.
 
+Windows smoke/full/replay suites accept `-SqlsimExecutable` to select the exact
+binary; full forwards it to smoke. Explicit paths are caller-relative; defaults
+remain x64. A cross-build does not establish native ARM64 execution. Dispatch
+the registered native ARM64 / VS 2026 offline gate with:
+
+```powershell
+gh workflow run studio-private-preview.yml --repo microsoft/sqlsimtools `
+  --ref 1.1.0 -f arm64_engines_only=true
+```
+
+It verifies hardware/process/PE/ODBC/Python architectures and publishes
+`native-arm64-validation` evidence. Live SQL/auth remains a separate gate; use
+`scripts/test-windows-arm64.ps1 -Live` only with a dedicated authorized target
+and explicit authentication, as documented in `scripts/README.md`.
+For hosted ARM64 live validation with no retained credentials/infrastructure,
+`scripts/azure-arm64-live-validation.ps1` defaults to a read-only plan;
+`-Action Run` explicitly provisions a billable Entra-only/OIDC target, runs the
+suites, and verifies complete deletion. Its receipt supports `-Action Cleanup`
+recovery after forced termination.
+`-Action Run -Target SqlServerVm` instead creates a separate billable D16s v5
+SQL Server 2025 fixture for Windows ARM64 SQL-auth execution. A run-only Actions
+SQL secret and single runner IPv4/32 ingress are removed with all dedicated
+VM/network/disk resources afterward. This needs repository secret-management
+permission; it does not change tenant policy or validate Azure SQL/Entra auth.
+Existing subnet NSGs or SQL-deny policies require an approved reachable target;
+the controller fails closed without changing policies or tunneling/remapping SQL.
+`-Action Run -Target AzureSqlSqlAuth` uses a fresh billable serverless Azure SQL
+Database instead, with ARM secure parameter transport and the same run-only
+secret/exact runner-IP handshake. It verifies permitted SQL-auth/public access
+without changing Entra-only/private endpoint policies, then deletes all owned
+target resources, the secret and private files. This is Azure SQL/SQL-auth
+coverage only; Entra/managed-identity and macOS coverage remain separate.
+
+For macOS Homebrew live testing, use the same controller with
+`-RunnerPlatform MacOSArm64 -MacOSBuildRun <successful-source-run>` and
+`-Target AzureSqlSqlAuth -ConnectionPolicy Redirect`. The source run must
+match the exact ref being tested. Hosted macOS HTTPS and SQL egress IPs can
+differ, and SQL egress can vary with concurrency. Use the bounded connection
+bursts, first at the closed gateway and then on real redirected query paths,
+and retained mandatory-TLS firewall rejections to evidence each exact
+SQL egress address (at most four separate rules); never use an HTTPS
+IP-discovery service, a single-connection sample, or an IP range. Fresh live runners need
+GNU coreutils (`gtimeout`) and `jq`; human desktop acceptance stays separate.
+Homebrew's private `python` launcher sets the trusted OpenSSL library directory
+before starting its virtual-environment interpreter; use it for installed
+Homebrew checks, not the raw `.venv/bin/python`. Importing `mssql_python` can
+succeed while encrypted connections fail to load OpenSSL. Keep CLI, Studio,
+and tester Python selection consistent, and verify real SSL library loading
+plus live connection JSON rather than treating an import as live readiness.
+
 sqlpysim Windows tests use `smoke-test.ps1` and `full-test-suite.ps1`.
 Native Linux/WSL Bash suites are supported for both tools, so PowerShell is not
 required. They take the target as options and work from any Linux VM,

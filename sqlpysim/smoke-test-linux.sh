@@ -181,12 +181,12 @@ run_test() {
   out="$(with_secret "$PYTHON" "$SQLPYSIM" "$@" 2>&1)"
   rc=$?
   if [ "$should_fail" -eq 1 ]; then
-    if [ "$rc" -eq 0 ]; then fail "expected non-zero exit"; return; fi
+    if [ "$rc" -eq 0 ]; then fail "expected non-zero exit"; printf '%s\n' "$out" >&2; return; fi
   else
-    if [ "$rc" -ne 0 ]; then fail "exit code $rc"; return; fi
+    if [ "$rc" -ne 0 ]; then fail "exit code $rc"; printf '%s\n' "$out" >&2; return; fi
   fi
   if [ -n "$expect" ] && ! grep -qiE -- "$expect" <<<"$out"; then
-    fail "output did not match: $expect"; return
+    fail "output did not match: $expect"; printf '%s\n' "$out" >&2; return
   fi
   pass
 }
@@ -206,8 +206,7 @@ run_test "Help text displays" 0 "usage:" -- -h
 
 run_test "Basic connection to server" 0 "" -- "${BASE[@]}" "${AUTH_ARGS[@]}" -Q "SELECT 1" -q
 
-# The PowerShell suite hardcodes localhost and -E here; on Linux that would force
-# Kerberos, so exercise the same shape using the configured target.
+# Use the configured target and authentication on both platforms.
 run_test "Explicit -S localhost -d tempdb" 0 "" -- -S "$SERVER" -d "$DATABASE" "${AUTH_ARGS[@]}" -Q "SELECT 1" -q
 
 run_test "Simple SELECT query with output" 0 "" -- "${BASE[@]}" "${AUTH_ARGS[@]}" -Q "SELECT 1 AS TestCol"
@@ -334,14 +333,14 @@ run_test "Version display (--version)" 0 "sqlpysim" -- --version
 run_test "Missing authentication fails" 1 "" -- -S "$SERVER" -Q "SELECT 1"
 
 run_test "Trust server certificate (-C)" 0 "Total Runtime" -- \
-  -S "$SERVER" -d "$DATABASE" "${AUTH_ARGS[@]}" -Q "SELECT 1" -q
+  -S "$SERVER" -d "$DATABASE" "${AUTH_ARGS[@]}" -C -Q "SELECT 1" -q
 
-if [ -z "$TOKEN" ] && [ -n "$USERNAME" ]; then
+if [ -z "$TOKEN" ] && [ -z "$USERNAME" ]; then
   run_test "Connection string mode (-c)" 0 "Total Runtime" -- \
-    -c "Server=$SERVER;Database=$DATABASE;UID=$USERNAME;PWD=$PASSWORD;TrustServerCertificate=yes" -Q "SELECT 1" -q
+    -c "Server=$SERVER;Database=$DATABASE;Trusted_Connection=yes;TrustServerCertificate=yes" -Q "SELECT 1" -q
 else
   echo "Testing: Connection string mode (-c)"
-  skip "requires SQL authentication"
+  skip "raw connection strings have no stdin-secret transport; SQL/token credentials must not appear in argv"
 fi
 
 run_test "Multiple columns in result" 0 "row.*affected" -- \

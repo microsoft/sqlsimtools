@@ -57,8 +57,11 @@ release packages. Future workload ideas (TPC-inspired transactional and
 analytical workloads, vector search) are tracked in `BACKLOG.md`; none is in
 active development.
 
-All tools target SQL Server 2019/2022/2025, Azure SQL DB, Azure SQL MI,
-and SQL database in Microsoft Fabric. All accept the same auth flags:
+All tools target SQL Server, Azure SQL DB, Azure SQL MI, and SQL database in
+Microsoft Fabric. Starting with 1.1.0, SQL Server 2025 is fully tested and
+validated; earlier versions are expected to work but are not fully tested and
+verified, and users should report problems as issues. Keep feature-specific
+server minimums distinct from validation coverage. All accept the same auth flags:
 `-E` (Windows), `-A` (Entra), `-T <token>` (access token), `-U/-P` (SQL
 auth).
 

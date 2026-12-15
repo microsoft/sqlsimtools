@@ -24,6 +24,43 @@ This plugin supplies agent guidance, not the sqlsim executable. Install a
 [sqlsim release](https://github.com/microsoft/sqlsimtools/releases) in the
 workspace or install `sqlsim` on `PATH` before running a workload.
 
+### macOS ARM64 Public Preview (1.1.0+)
+
+For Apple Silicon with macOS 15+, use the versioned Homebrew bottle.
+See the [installation guide](https://github.com/microsoft/sqlsimtools/blob/main/INSTALL.md#install-on-macos-arm64-homebrew).
+Install Microsoft's ODBC Driver 18 prerequisite manually:
+
+```bash
+brew tap microsoft/mssql-release https://github.com/Microsoft/homebrew-mssql-release
+brew trust microsoft/mssql-release
+HOMEBREW_ACCEPT_EULA=Y brew install msodbcsql18
+brew tap-new --no-git microsoft/sqlsimtools
+curl -fL https://github.com/microsoft/sqlsimtools/releases/download/v1.1.0/sqlsimtools.rb \
+  -o "$(brew --repository microsoft/sqlsimtools)/Formula/sqlsimtools.rb"
+brew trust microsoft/sqlsimtools
+brew install --force-bottle microsoft/sqlsimtools/sqlsimtools
+sqlsim --version
+```
+
+Skip `brew tap-new` if that local tap already exists. The `sqlsimtools`
+formula installs public commands `sqlsim`, `sqlpysim`, and `sqlsimstudio`.
+It supplies isolated Python 3.11, wheels, and the OpenSSL-aware
+`libexec/python` launcher for CLI and Studio; no user-created venv is needed.
+Public assets are `sqlsimtools-<version>-macos-arm64.tar.gz` (binary source
+payload for the formula), `sqlsimtools.rb`,
+`sqlsimtools-<version>.arm64_sequoia.bottle.tar.gz`, and `SHA256SUMS-macos.txt`.
+Use the formula/bottle rather than extracting the payload as the normal install.
+
+On macOS, invoke the Homebrew `sqlsim` command on PATH, not Windows `.exe`
+paths. For example, with an existing token:
+
+```bash
+printf '%s\n' "$SQL_TOKEN" |
+  sqlsim -S <server>.database.windows.net -d <database> -T - -Q "SELECT 1"
+```
+
+### Windows and Ubuntu binary discovery
+
 Resolve the executable in this order:
 1. Workspace release overlay: `.\sqlsim\x64\sqlsim.exe` or `.\sqlsim\ARM64\sqlsim.exe` on Windows; `./sqlsim/x64/sqlsim` on Ubuntu.
 2. A `sqlsim` executable already available on `PATH`.
@@ -78,6 +115,16 @@ $r = Get-Content results.json | ConvertFrom-Json
 Separate logic from execution: a `.ps1` invokes `sqlsim.exe -i workload.sql`. SQL batches are separated by `GO`. Use `-stoponerror` to halt all threads on the first failure (default: continue).
 
 ## Rules
+For 1.1.0+, `-maxruntime <seconds>` (integer 1-86400) requests whole-run
+cancellation for query, file, mixed-workload, and connection-test runs.
+It includes connection/ramp-up time but cannot interrupt a login; use `-l`.
+Cancellation and cleanup can outlast the deadline. Replay rejects this flag.
+Unlike graceful JSON `duration_seconds` or per-query `-t`, it cancels active
+statement operations. Opted-in final JSON and completed stream events add
+`stop_reason` and `cancelled_executions`. Deadline completion exits 0 unless
+another error occurs; inspect `success` and error totals too. Confirm the
+installed version supports the option before using it.
+
 1. Resolve the executable using the discovery order above. Do not search source build directories.
 2. Never append `2>&1`, `>`, or `| Select-String` to a sqlsim invocation. Capture into a variable instead.
 3. Parse JSON results with `ConvertFrom-Json`. Compute deltas between phases — never compare cumulative values.

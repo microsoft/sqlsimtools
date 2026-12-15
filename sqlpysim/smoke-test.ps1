@@ -165,7 +165,7 @@ Test-SqlPySim -TestName "Basic connection to server" `
 
 # Test 3: Connection with explicit -S and -d flags
 Test-SqlPySim -TestName "Explicit -S localhost -d tempdb" `
-    -Arguments (@("-S", "localhost", "-d", "tempdb", "-E", "-C", "-Q", "SELECT 1", "-q"))
+    -Arguments (@("-S", $Server, "-d", $Database) + $authArgs + @("-Q", "SELECT 1", "-q"))
 
 # Test 4: Simple query execution (without -q to verify output)
 Test-SqlPySim -TestName "Simple SELECT query with output" `
@@ -450,7 +450,7 @@ Test-SqlPySim -TestName "Mixed authentication methods fail" `
 
 # Test 25: Trust server certificate (-C)
 Test-SqlPySim -TestName "Trust server certificate (-C)" `
-    -Arguments @("-S", "localhost", "-E", "-C", "-Q", "SELECT 1", "-q") `
+    -Arguments (@("-S", $Server, "-d", $Database) + $authArgs + @("-C", "-Q", "SELECT 1", "-q")) `
     -ExpectedOutput "Total Runtime"
 
 # Test 25b: Invalid encryption levels are rejected before connecting
@@ -460,13 +460,18 @@ Test-SqlPySim -TestName "Invalid encryption level is rejected" `
     -ExpectedOutput "Invalid encryption level 'x'.*Valid options: o.*m.*s"
 
 # Test 26: Connection string mode (-c)
-if (-not $UseToken) {
+if (-not $UseToken -and -not $Username) {
+    $connectionString = [System.Data.Odbc.OdbcConnectionStringBuilder]::new()
+    $connectionString['Server'] = $Server
+    $connectionString['Database'] = $Database
+    $connectionString['Trusted_Connection'] = 'yes'
+    $connectionString['TrustServerCertificate'] = 'yes'
     Test-SqlPySim -TestName "Connection string mode (-c)" `
-        -Arguments @("-c", "Server=localhost;Trusted_Connection=yes;TrustServerCertificate=yes", "-Q", "SELECT 1", "-q") `
+        -Arguments @("-c", $connectionString.ConnectionString, "-Q", "SELECT 1", "-q") `
         -ExpectedOutput "Total Runtime"
 } else {
     Write-Host "Testing: Connection string mode (-c)" -ForegroundColor Yellow
-    Write-Host "  SKIPPED: Token auth requires special handling" -ForegroundColor Yellow
+    Write-Host "  SKIPPED: Raw connection strings have no stdin-secret transport; SQL/token credentials must not appear in argv" -ForegroundColor Yellow
     $script:testsSkipped++
     Write-Host ""
 }

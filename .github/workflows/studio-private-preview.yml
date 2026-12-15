@@ -1,12 +1,27 @@
-name: Studio Ubuntu and Windows ARM64 Private Preview
+name: Studio Ubuntu and Windows ARM64 validation
 
 on:
   workflow_dispatch:
+    inputs:
+      arm64_engines_only:
+        description: Run native ARM64 engine validation only (no Studio kit build)
+        type: boolean
+        default: false
+      arm64_live_config:
+        description: Ephemeral Entra-only SQL target JSON from azure-arm64-live-validation.ps1
+        type: string
+        default: ''
+      arm64_sql_config:
+        description: Disposable Azure SQL or SQL Server VM SQL-auth target JSON from azure-arm64-live-validation.ps1
+        type: string
+        default: ''
   pull_request:
     branches: [main]
     paths:
       - '.github/workflows/studio-private-preview.yml'
       - 'sqlsim/**'
+      - 'examples/**'
+      - 'tutorials/**'
       - 'sqlpysim/**'
       - 'sqlsimstudio/**'
       - 'release/**'
@@ -16,6 +31,8 @@ on:
     paths:
       - '.github/workflows/studio-private-preview.yml'
       - 'sqlsim/**'
+      - 'examples/**'
+      - 'tutorials/**'
       - 'sqlpysim/**'
       - 'sqlsimstudio/**'
       - 'release/**'
@@ -26,6 +43,7 @@ permissions:
 
 jobs:
   build:
+    if: ${{ !inputs.arm64_engines_only && !inputs.arm64_live_config && !inputs.arm64_sql_config }}
     name: Native build and extracted kit (${{ matrix.runtime }})
     strategy:
       fail-fast: false
@@ -58,9 +76,13 @@ jobs:
           sudo apt-get install -y build-essential cmake unixodbc-dev pandoc libltdl7
       - name: Windows manual prerequisite
         if: runner.os == 'Windows'
-        uses: pandoc/actions/setup@86321b6dd4675f5014c611e05088e10d4939e09e # v1
-        with:
-          version: '3.5'
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'pandoc.zip'
+          Invoke-WebRequest 'https://github.com/jgm/pandoc/releases/download/3.5/pandoc-3.5-windows-x86_64.zip' -OutFile $archive
+          Expand-Archive -LiteralPath $archive -DestinationPath $env:RUNNER_TEMP
+          $pandoc = Join-Path $env:RUNNER_TEMP 'pandoc-3.5'
+          if (-not (Test-Path (Join-Path $pandoc 'pandoc.exe'))) { throw 'Pandoc executable missing after extraction.' }
+          $pandoc | Out-File -FilePath $env:GITHUB_PATH -Append
       - name: Native Python driver
         working-directory: sqlpysim
         run: |
@@ -84,7 +106,7 @@ jobs:
           if ($IsWindows) { ./build.ps1 -Runtime win-arm64 }
           else { bash ./build-linux.sh linux-x64 }
           if ($LASTEXITCODE -ne 0) { throw 'Studio build failed.' }
-      - name: Assemble Private Preview tester kit
+      - name: Assemble Studio validation kit
         env:
           PREVIEW_COMMIT: ${{ github.sha }}
           PREVIEW_BUILD: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -131,6 +153,304 @@ jobs:
           path: ${{ runner.temp }}/preview-archives/
           if-no-files-found: error
 
+  native-arm64-engines:
+    name: Native ARM64 engines / VS 2026
+    if: ${{ github.event_name == 'workflow_dispatch' && (inputs.arm64_engines_only || inputs.arm64_live_config || inputs.arm64_sql_config) && (!inputs.arm64_sql_config || !fromJSON(inputs.arm64_sql_config).compare_architectures) }}
+    runs-on: windows-11-arm
+    timeout-minutes: 35
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      ARM64_LIVE_CONFIG: ${{ inputs.arm64_live_config }}
+      ARM64_SQL_CONFIG: ${{ inputs.arm64_sql_config }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.11'
+          architecture: arm64
+      - name: Verify native host and VS 2026
+        run: |
+          if ($env:ARM64_SQL_CONFIG -and $env:ARM64_LIVE_CONFIG) { throw 'Select only one live target mode.' }
+          if ([Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne 'Arm64' -or
+              [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture -ne 'Arm64') {
+            throw 'Native ARM64 Windows and PowerShell are required.'
+          }
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $version = & $vswhere -latest -products '*' -property installationVersion
+          if ($LASTEXITCODE -ne 0 -or ([version]$version).Major -ne 18) {
+            throw 'This gate requires Visual Studio 2026.'
+          }
+          New-Item -ItemType Directory -Path "$env:RUNNER_TEMP\arm64-validation" -Force | Out-Null
+          @{
+            visual_studio = $version
+            cmake = (cmake --version)
+            runner_image = $env:ImageVersion
+          } | ConvertTo-Json | Set-Content "$env:RUNNER_TEMP\arm64-validation\build-environment.json"
+      - name: Install native ARM64 ODBC Driver 18
+        run: |
+          # The ARM64 installer must not coexist with the image's x64 Driver 18.
+          $products = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*' |
+            Where-Object DisplayName -eq 'Microsoft ODBC Driver 18 for SQL Server'
+          foreach ($product in $products) {
+            if ($product.PSChildName -notmatch '^\{[0-9A-Fa-f-]{36}\}$') { throw 'Unexpected ODBC uninstall product key.' }
+            $remove = Start-Process msiexec.exe -Wait -PassThru -ArgumentList @(
+              '/x', $product.PSChildName, '/qn', '/norestart')
+            if ($remove.ExitCode -notin 0,3010) { throw "Preinstalled ODBC removal failed: $($remove.ExitCode)" }
+          }
+          $installer = Join-Path $env:RUNNER_TEMP 'msodbcsql18-arm64.msi'
+          Invoke-WebRequest 'https://go.microsoft.com/fwlink/?linkid=2378647' -OutFile $installer
+          $signature = Get-AuthenticodeSignature -LiteralPath $installer
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'Microsoft Corporation') {
+            throw 'ODBC installer signature verification failed.'
+          }
+          $process = Start-Process msiexec.exe -Wait -PassThru -ArgumentList @(
+            '/i', "`"$installer`"", '/qn', '/norestart', 'IACCEPTMSODBCSQLLICENSETERMS=YES', 'ADDLOCAL=ALL')
+          if ($process.ExitCode -notin 0,3010) { throw "ARM64 ODBC installation failed: $($process.ExitCode)" }
+          Remove-Item -LiteralPath $installer
+      - name: Restore pinned native Python driver
+        working-directory: sqlpysim
+        run: |
+          python -c "import mssql_python; import importlib.metadata as m; assert m.version('mssql-python') == '1.19.0'"
+          if ($LASTEXITCODE -ne 0) {
+            python -m pip install --only-binary=:all: -r requirements.txt `
+              --report "$env:RUNNER_TEMP\arm64-validation\pip-install.json"
+            if ($LASTEXITCODE -ne 0) { throw 'Native Python driver restoration failed.' }
+          }
+          python -m pip check
+          if ($LASTEXITCODE -ne 0) { throw 'Python dependency validation failed.' }
+      - name: Fresh x64 and ARM64 source build
+        working-directory: sqlsim
+        run: |
+          ./check-prerequisites.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'Build prerequisites failed.' }
+          ./build.ps1 -Clean
+          if ($LASTEXITCODE -ne 0) { throw 'Fresh VS 2026 build failed.' }
+      - name: Execute native engines and regression checks
+        if: ${{ !inputs.arm64_live_config && !inputs.arm64_sql_config }}
+        run: |
+          ./scripts/test-windows-arm64.ps1 -OutputDirectory "$env:RUNNER_TEMP\arm64-validation"
+      - name: Validate disposable SQL fixture and publish runner IPv4
+        id: sql-config
+        if: ${{ inputs.arm64_sql_config != '' }}
+        run: |
+          $config = $env:ARM64_SQL_CONFIG | ConvertFrom-Json
+          if ($config.run_id -notmatch '^[a-f0-9]{32}$' -or $config.ref -ne $env:GITHUB_REF_NAME -or
+              $config.database -ne 'validation' -or
+              $config.secret_name -cne "SQLSIM_ARM64_SQL_$($config.run_id.ToUpperInvariant())") { throw 'Invalid disposable SQL fixture configuration.' }
+          if ($config.target -eq 'AzureSqlSqlAuth') {
+            if ($config.username -ne 'sqlsim' -or $config.server -ne "sqlsim-arm64-$($config.run_id).database.windows.net") {
+              throw 'Invalid dedicated Azure SQL SQL-auth target.'
+            }
+          } elseif (-not $config.target -or $config.target -eq 'SqlServerVm') {
+            if ($config.username -ne 'sa' -or $config.server -notmatch '^(\d{1,3}\.){3}\d{1,3},1433$') {
+              throw 'Invalid SQL Server VM target.'
+            }
+            [Net.IPAddress]::Parse(($config.server -split ',')[0]) | Out-Null
+          } else { throw 'Unsupported SQL-auth target type.' }
+          "secret_name=$($config.secret_name)" | Add-Content -LiteralPath $env:GITHUB_OUTPUT
+          $ipText = (Invoke-RestMethod 'https://api.ipify.org').Trim()
+          $ip = [Net.IPAddress]::Parse($ipText)
+          if ($ip.AddressFamily -ne [Net.Sockets.AddressFamily]::InterNetwork) { throw 'Runner IPv4 required.' }
+          New-Item -ItemType Directory -Path "$env:RUNNER_TEMP\arm64-network" | Out-Null
+          @{ipv4=$ipText;github_run=$env:GITHUB_RUN_ID;source_commit=(git rev-parse HEAD)} |
+            ConvertTo-Json | Set-Content "$env:RUNNER_TEMP\arm64-network\runner-network.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ inputs.arm64_sql_config != '' }}
+        with:
+          name: arm64-runner-network
+          path: ${{ runner.temp }}/arm64-network/
+          if-no-files-found: error
+      - name: Execute native live suites with run-only SQL authentication
+        if: ${{ inputs.arm64_sql_config != '' }}
+        env:
+          SQLSIM_SQL_PASSWORD: ${{ secrets[steps.sql-config.outputs.secret_name] }}
+        run: |
+          if (-not $env:SQLSIM_SQL_PASSWORD) { throw 'Run-only SQL secret is missing.' }
+          $config = $env:ARM64_SQL_CONFIG | ConvertFrom-Json
+          $retry = @{}
+          if ($null -ne $config.retry_count) {
+            if ($config.retry_count -isnot [long] -and $config.retry_count -isnot [int]) { throw 'Invalid retry count.' }
+            if ($config.retry_delay -isnot [long] -and $config.retry_delay -isnot [int]) { throw 'Invalid retry delay.' }
+            $retry = @{RetryCount=$config.retry_count;RetryDelay=$config.retry_delay}
+          }
+          ./scripts/test-windows-arm64.ps1 -OutputDirectory "$env:RUNNER_TEMP\arm64-validation" `
+            -Live -Server $config.server -Database $config.database -Username $config.username -Password $env:SQLSIM_SQL_PASSWORD @retry
+      - name: Validate ephemeral target configuration
+        id: live-config
+        if: ${{ inputs.arm64_live_config != '' }}
+        run: |
+          $config = $env:ARM64_LIVE_CONFIG | ConvertFrom-Json
+          foreach ($field in 'subscription_id','tenant_id','client_id') {
+            if ($config.$field -notmatch '^[0-9a-fA-F-]{36}$') { throw "Invalid $field." }
+          }
+          if ($config.run_id -notmatch '^[a-f0-9]{32}$' -or
+              $config.resource_group -ne "rg-sqlsim-arm64-$($config.run_id)" -or
+              $config.server -ne "sqlsim-arm64-$($config.run_id)" -or
+              $config.database -ne 'validation' -or $config.ref -ne $env:GITHUB_REF_NAME) {
+            throw 'Live validation accepts only a dedicated controller-created target on this branch.'
+          }
+          foreach ($field in 'subscription_id','tenant_id','client_id') {
+            "$field=$($config.$field)" | Add-Content -LiteralPath $env:GITHUB_OUTPUT
+          }
+      - name: Authenticate with ephemeral GitHub OIDC identity
+        id: azure-login
+        if: ${{ inputs.arm64_live_config != '' }}
+        uses: Azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2.3.1
+        with:
+          client-id: ${{ steps.live-config.outputs.client_id }}
+          tenant-id: ${{ steps.live-config.outputs.tenant_id }}
+          subscription-id: ${{ steps.live-config.outputs.subscription_id }}
+      - name: Open single-runner firewall and execute live suites
+        if: ${{ inputs.arm64_live_config != '' }}
+        run: |
+          $config = $env:ARM64_LIVE_CONFIG | ConvertFrom-Json
+          $group = az group show --name $config.resource_group --only-show-errors -o json | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $group.tags.'sqlsimtools-purpose' -ne 'sqlsimtools-arm64-ephemeral' -or
+              $group.tags.'sqlsimtools-run' -ne $config.run_id) { throw 'Target ownership verification failed.' }
+          $policy = az sql server ad-only-auth get -g $config.resource_group -n $config.server --only-show-errors -o json | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $policy.azureADOnlyAuthentication -ne $true) { throw 'SQL authentication must be disabled.' }
+          $ipText = (Invoke-RestMethod 'https://api.ipify.org').Trim()
+          $ip = [Net.IPAddress]::Parse($ipText)
+          if ($ip.AddressFamily -ne [Net.Sockets.AddressFamily]::InterNetwork) { throw 'Runner IPv4 address required.' }
+          az sql server firewall-rule create -g $config.resource_group -s $config.server `
+            -n "runner-$env:GITHUB_RUN_ID" --start-ip-address $ipText --end-ip-address $ipText `
+            --only-show-errors -o none
+          if ($LASTEXITCODE -ne 0) { throw 'Runner firewall creation failed.' }
+          $token = az account get-access-token --resource https://database.windows.net --query accessToken -o tsv
+          if ($LASTEXITCODE -ne 0 -or -not $token) { throw 'SQL token acquisition failed.' }
+          Write-Output "::add-mask::$token"
+          ./scripts/test-windows-arm64.ps1 -OutputDirectory "$env:RUNNER_TEMP\arm64-validation" `
+            -Live -Server "$($config.server).database.windows.net" -Database $config.database -UseToken $token
+      - name: Remove ephemeral runner firewall
+        if: ${{ always() && inputs.arm64_live_config != '' && steps.azure-login.outcome == 'success' }}
+        run: |
+          $config = $env:ARM64_LIVE_CONFIG | ConvertFrom-Json
+          $rules = az sql server firewall-rule list -g $config.resource_group -s $config.server --only-show-errors -o json | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot verify runner firewall cleanup.' }
+          if ($rules.name -contains "runner-$env:GITHUB_RUN_ID") {
+            az sql server firewall-rule delete -g $config.resource_group -s $config.server -n "runner-$env:GITHUB_RUN_ID" --only-show-errors
+            if ($LASTEXITCODE -ne 0) { throw 'Runner firewall deletion failed.' }
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: native-arm64-validation
+          path: ${{ runner.temp }}/arm64-validation/
+          if-no-files-found: error
+
+  connection-diagnostics:
+    name: Native connection diagnostics (${{ matrix.architecture }})
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.arm64_sql_config && fromJSON(inputs.arm64_sql_config).compare_architectures }}
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include:
+          - os: windows-11-arm
+            architecture: ARM64
+            odbc_link: '2378647'
+          - os: windows-2025-vs2026
+            architecture: x64
+            odbc_link: '2378279'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      ARM64_SQL_CONFIG: ${{ inputs.arm64_sql_config }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify native host and dedicated diagnostic target
+        id: diagnostic-config
+        run: |
+          $config = $env:ARM64_SQL_CONFIG | ConvertFrom-Json
+          if ($config.compare_architectures -ne $true -or $config.target -ne 'AzureSqlSqlAuth' -or
+              $config.run_id -notmatch '^[a-f0-9]{32}$' -or $config.ref -ne $env:GITHUB_REF_NAME -or
+              $config.server -ne "sqlsim-arm64-$($config.run_id).database.windows.net" -or
+              $config.database -ne 'validation' -or $config.username -ne 'sqlsim' -or
+              $config.connection_policy -notin 'Proxy','Redirect' -or
+              $config.secret_name -cne "SQLSIM_ARM64_SQL_$($config.run_id.ToUpperInvariant())") {
+            throw 'Invalid dedicated architecture comparison target.'
+          }
+          if ([Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString() -ne '${{ matrix.architecture }}' -or
+              [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString() -ne '${{ matrix.architecture }}') {
+            throw 'Native matching hardware/PowerShell required; emulation is not a comparison.'
+          }
+          "secret_name=$($config.secret_name)" | Add-Content -LiteralPath $env:GITHUB_OUTPUT
+          New-Item -ItemType Directory -Path "$env:RUNNER_TEMP\connection-diagnostics" | Out-Null
+      - name: Install matching ODBC Driver 18.7.1.1
+        run: |
+          $products = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*' |
+            Where-Object DisplayName -eq 'Microsoft ODBC Driver 18 for SQL Server'
+          foreach ($product in $products) {
+            if ($product.PSChildName -notmatch '^\{[0-9A-Fa-f-]{36}\}$') { throw 'Unexpected ODBC product key.' }
+            $remove = Start-Process msiexec.exe -Wait -PassThru -ArgumentList @('/x',$product.PSChildName,'/qn','/norestart')
+            if ($remove.ExitCode -notin 0,3010) { throw "ODBC removal failed: $($remove.ExitCode)" }
+          }
+          $installer = Join-Path $env:RUNNER_TEMP 'diagnostic-odbc.msi'
+          Invoke-WebRequest 'https://go.microsoft.com/fwlink/?linkid=${{ matrix.odbc_link }}' -OutFile $installer
+          $signature = Get-AuthenticodeSignature -LiteralPath $installer
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'Microsoft Corporation') {
+            throw 'ODBC installer signature verification failed.'
+          }
+          $install = Start-Process msiexec.exe -Wait -PassThru -ArgumentList @(
+            '/i',"`"$installer`"",'/qn','/norestart','IACCEPTMSODBCSQLLICENSETERMS=YES','ADDLOCAL=ALL')
+          if ($install.ExitCode -notin 0,3010) { throw "ODBC installation failed: $($install.ExitCode)" }
+          Remove-Item -LiteralPath $installer
+      - name: Clean source build
+        working-directory: sqlsim
+        run: |
+          ./check-prerequisites.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'Build prerequisites failed.' }
+          ./build.ps1 -Clean
+          if ($LASTEXITCODE -ne 0) { throw 'Diagnostic source build failed.' }
+      - name: Publish exact runner IPv4 for controller ingress
+        run: |
+          $ipv4 = (Invoke-RestMethod 'https://api.ipify.org').Trim()
+          if ([Net.IPAddress]::Parse($ipv4).AddressFamily -ne [Net.Sockets.AddressFamily]::InterNetwork) {
+            throw 'Runner IPv4 required.'
+          }
+          New-Item -ItemType Directory -Path "$env:RUNNER_TEMP\diagnostic-network" | Out-Null
+          @{ipv4=$ipv4;github_run=$env:GITHUB_RUN_ID;source_commit=(git rev-parse HEAD)} |
+            ConvertTo-Json | Set-Content "$env:RUNNER_TEMP\diagnostic-network\runner-network.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sqlsim-network-${{ matrix.architecture }}
+          path: ${{ runner.temp }}/diagnostic-network/
+          if-no-files-found: error
+      - name: Run bounded comparison with TCP control-packet tracing
+        env:
+          SQLSIM_SQL_PASSWORD: ${{ secrets[steps.diagnostic-config.outputs.secret_name] }}
+        run: |
+          if (-not $env:SQLSIM_SQL_PASSWORD) { throw 'Run-only SQL secret is missing.' }
+          $config = $env:ARM64_SQL_CONFIG | ConvertFrom-Json
+          if (($config.retry_count -isnot [long] -and $config.retry_count -isnot [int]) -or
+              ($config.retry_delay -isnot [long] -and $config.retry_delay -isnot [int])) { throw 'Invalid retry settings.' }
+          ./scripts/test-sqlsim-connection-diagnostics.ps1 -Architecture '${{ matrix.architecture }}' `
+            -OutputDirectory "$env:RUNNER_TEMP\connection-diagnostics" `
+            -Server $config.server -Database $config.database -Username $config.username -Password $env:SQLSIM_SQL_PASSWORD `
+            -RetryCount $config.retry_count -RetryDelay $config.retry_delay -ConnectionPolicy $config.connection_policy
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: sqlsim-diagnostics-${{ matrix.architecture }}
+          path: |
+            ${{ runner.temp }}/connection-diagnostics/*.json
+            ${{ runner.temp }}/connection-diagnostics/*.log
+            ${{ runner.temp }}/connection-diagnostics/*.txt
+          if-no-files-found: error
+          retention-days: 7
+
   ubuntu-26:
     name: Same Linux archive on Ubuntu 26.04
     needs: build
@@ -171,7 +491,7 @@ jobs:
           if-no-files-found: ignore
 
   candidate:
-    name: Validated Private Preview candidate
+    name: Validated Studio development candidate
     needs: [build, ubuntu-26]
     runs-on: ubuntu-24.04
     steps:

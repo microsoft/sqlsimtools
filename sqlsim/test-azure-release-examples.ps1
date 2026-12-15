@@ -107,7 +107,7 @@ try {
         
         # The examples get their own token from az and pipe it to sqlsim on stdin,
         # so no secret is written into the copy. The copy sits beside the original
-        # so $PSScriptRoot still resolves the package's sqlsim.exe and sql folder.
+        # so $PSScriptRoot still resolves the package's executable and shared SQL inputs.
         $tempScript = Join-Path (Split-Path $ScriptName -Parent) ".$([System.IO.Path]::GetFileNameWithoutExtension($ScriptName)).test-$PID.ps1"
         $scriptContent | Out-File -FilePath $tempScript -Encoding UTF8
         
@@ -151,7 +151,7 @@ try {
             ..\sqlsim.exe -S $ServerName -d $DatabaseName -A -Q "SELECT @@VERSION" | Out-Null
             $exitCode1 = $LASTEXITCODE
             
-            ..\sqlsim.exe -S $ServerName -d $DatabaseName -A -i sql\01-simple-queries.sql | Out-Null
+            ..\sqlsim.exe -S $ServerName -d $DatabaseName -A -i ..\..\examples\sql\01-simple-queries.sql | Out-Null
             $exitCode2 = $LASTEXITCODE
             
             if (($exitCode1 -eq 0 -or $null -eq $exitCode1) -and ($exitCode2 -eq 0 -or $null -eq $exitCode2)) {

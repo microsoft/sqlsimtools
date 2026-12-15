@@ -52,6 +52,7 @@ var builder = WebApplication.CreateBuilder(new WebApplicationOptions
 });
 builder.Logging.ClearProviders();
 builder.Services.AddSingleton<StudioRunManager>();
+builder.Services.AddSingleton<StudioLiveComparison>();
 builder.Services.AddSingleton(new StudioSettingsStore(StudioSettingsStore.DefaultDirectory()));
 builder.WebHost.ConfigureKestrel(serverOptions =>
 {
@@ -63,6 +64,8 @@ builder.WebHost.ConfigureKestrel(serverOptions =>
 var app = builder.Build();
 var runManager = app.Services.GetRequiredService<StudioRunManager>();
 app.Lifetime.ApplicationStopping.Register(runManager.Cleanup);
+var liveComparison = app.Services.GetRequiredService<StudioLiveComparison>();
+app.Lifetime.ApplicationStopping.Register(liveComparison.Cleanup);
 var sessionToken = CreateToken();
 var bootstrapToken = CreateToken();
 // Set once Kestrel publishes its address, so the request pipeline can rewrite
@@ -164,6 +167,7 @@ app.MapGet("/", (StudioSettingsStore settings) => ServeIndex(settings));
 app.MapGet("/index.html", (StudioSettingsStore settings) => ServeIndex(settings));
 app.MapGet("/styles.css", () => Results.File(assets["styles.css"], "text/css; charset=utf-8"));
 app.MapGet("/app.js", () => Results.File(assets["app.js"], "text/javascript; charset=utf-8"));
+app.MapGet("/live-ab.js", () => Results.File(assets["live-ab.js"], "text/javascript; charset=utf-8"));
 app.MapGet("/vendor/lucide.min.js", () => Results.File(assets["vendor/lucide.min.js"], "text/javascript; charset=utf-8"));
 app.MapGet("/assets/sqlsim-icon.svg", () => Results.File(assets["sqlsim-icon.svg"], "image/svg+xml"));
 
@@ -186,7 +190,13 @@ app.MapGet("/api/runs/current", (StudioRunManager runs) => Results.Ok(runs.GetSn
 app.MapGet("/api/runs/history", (StudioRunManager runs) => Results.Ok(runs.GetHistory()));
 
 app.MapGet("/api/settings", (StudioSettingsStore settings) =>
-    Results.Ok(new { theme = settings.ReadTheme() }));
+    Results.Ok(new { theme = settings.ReadTheme(), recentConnections = settings.ReadRecentConnections() }));
+
+app.MapDelete("/api/settings/recent-connections", (StudioSettingsStore settings) =>
+    settings.ClearRecentConnections()
+        ? Results.Ok(new { recentConnections = Array.Empty<RecentConnection>() })
+        : Results.Json(new { error = "Studio could not clear its saved connection history." },
+            statusCode: StatusCodes.Status500InternalServerError));
 
 app.MapPut("/api/settings", (AppSettingsRequest request, StudioSettingsStore settings) =>
 {
@@ -203,9 +213,9 @@ app.MapPut("/api/settings", (AppSettingsRequest request, StudioSettingsStore set
         : Results.Json(new { error = "Studio could not save its settings file." }, statusCode: StatusCodes.Status500InternalServerError);
 });
 
-app.MapPost("/api/runs", (QueryRunRequest request, StudioRunManager runs) =>
+app.MapPost("/api/runs", (QueryRunRequest request, StudioLiveComparison live) =>
 {
-    var result = runs.Start(request);
+    var result = live.StartSingle(request);
     return result.Success
         ? Results.Accepted("/api/runs/current", result)
         : Results.BadRequest(result);
@@ -216,6 +226,21 @@ app.MapPost("/api/connection-test", async (QueryRunRequest request, StudioRunMan
 
 app.MapDelete("/api/runs/current", (StudioRunManager runs) =>
     runs.Stop() ? Results.Accepted() : Results.NotFound());
+
+app.MapGet("/api/live-comparison", (StudioLiveComparison live) => Results.Ok(live.GetSnapshot()));
+app.MapPost("/api/live-comparison", (LiveComparisonRequest request, StudioLiveComparison live) =>
+{
+    var result = live.Start(request);
+    return result.Success
+        ? Results.Accepted("/api/live-comparison", result)
+        : Results.BadRequest(result);
+});
+app.MapDelete("/api/live-comparison", (StudioLiveComparison live) =>
+    live.Stop() ? Results.Accepted() : Results.NotFound());
+app.MapDelete("/api/live-comparison/{side}", (string side, StudioLiveComparison live) =>
+    side is not ("a" or "b")
+        ? Results.BadRequest(new { error = "Source must be a or b." })
+        : live.Stop(side) ? Results.Accepted() : Results.NotFound());
 
 // The only deliberate way to stop Studio. There is no console to press Ctrl+C
 // in: the binary is a GUI subsystem process, so a double click gives no
@@ -424,6 +449,7 @@ internal static class StudioAssets
             ["index.html"] = Read(assembly, "SqlsimStudio.Assets.index.html"),
             ["styles.css"] = Read(assembly, "SqlsimStudio.Assets.styles.css"),
             ["app.js"] = Read(assembly, "SqlsimStudio.Assets.app.js"),
+            ["live-ab.js"] = Read(assembly, "SqlsimStudio.Assets.live-ab.js"),
             ["vendor/lucide.min.js"] = Read(assembly, "SqlsimStudio.Assets.vendor.lucide.min.js"),
             ["sqlsim-icon.svg"] = Read(assembly, "SqlsimStudio.Assets.sqlsim-icon.svg")
         };

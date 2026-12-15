@@ -31,9 +31,12 @@ bash ./build-linux.sh --clean
 
 The build output is `build/linux-x64/sqlsim`.
 
-### macOS Apple Silicon ARM64 (Private Preview)
+### macOS Apple Silicon ARM64 (Public Preview, 1.1.0)
 
-macOS is an invitation-only Private Preview platform. To test the native Apple Silicon build on a Mac or through the manual GitHub Actions workflow:
+For normal use on macOS 15+, install the versioned Homebrew bottle; see
+[Install on macOS](../INSTALL.md#install-on-macos-arm64-homebrew) and the
+[macOS guide](MACOS-PRIVATE-PREVIEW.md). The following is the secondary
+source-development path on an Apple Silicon Mac:
 
 ```bash
 brew install cmake unixodbc
@@ -41,7 +44,10 @@ bash ./build-macos.sh --clean
 bash ./smoke-test-macos.sh --skip-build
 ```
 
-The Private Preview output is `build/macos-arm64/sqlsim`. `build-macos.sh` verifies that it is a Mach-O ARM64 executable and prints its dynamic-library dependencies. Run the `sqlsim macOS ARM64 Private Preview` workflow to produce a downloadable `sqlsim-macos-arm64-private-preview` artifact for invited customer and tester validation.
+The source build output is `build/macos-arm64/sqlsim`. `build-macos.sh`
+verifies that it is a Mach-O ARM64 executable and prints its dynamic-library
+dependencies. Source/offline success is not human Mac or Safari acceptance.
+Signing/notarization are not provided; never bypass Gatekeeper.
 
 ### Windows Option 1: PowerShell (Recommended)
 ```powershell
@@ -175,6 +181,10 @@ Builds are organized by architecture:
 
 After building, validate your build with the test suites:
 
+Both full suites retain complete command output when a command check fails,
+including connection errors at the end of verbose scale runs. Successful
+checks remain concise unless verbose output is requested.
+
 ### Ubuntu Offline and Live Tests
 
 The Linux suites are native Bash counterparts of the PowerShell suites, so a
@@ -252,7 +262,7 @@ Run the smoke test for quick validation (typically under 30 seconds against a lo
 
 The smoke test validates essential core functionality:
 - Help text and basic parameters
-- Connection and authentication (Windows, SQL, or Token)
+- Connection and authentication (Windows, SQL, or Token), using the configured server and database
 - Query execution with and without output
 - High repetition (100 iterations)
 - Concurrency (25 threads x 10 iterations = 250 queries)
@@ -267,9 +277,33 @@ The smoke test validates essential core functionality:
 - Timestamp format and output features
 - **Performance regression checks** (`SELECT 1` ratios and per-iteration slopes; machine-independent, so no baseline file is used)
 
+Performance probes also select the configured database, rather than relying on
+the login's default database. Failed invocations and invalid performance JSON
+are reported explicitly; the scaling thresholds are unchanged.
+Other failed smoke checks retain their complete command output as well.
+Windows smoke/full accept opt-in `-RetryCount 3 -RetryDelay 5`; Bash counterparts
+accept `--retry-count 3 --retry-delay 5`. These set sqlsim's ODBC connection
+recovery flags on live probes, not test-level retries. Zero leaves driver
+defaults unchanged; explicit retry tests retain their own settings.
+
 **JSON Output Validation**: All tests that use `-json` validate the output is proper JSON using PowerShell's `ConvertFrom-Json`.
 
 ### Comprehensive Testing
+
+For focused file-path regression checks without SQL Server:
+
+```powershell
+.\test-file-paths.ps1
+```
+
+The same script runs under `pwsh` on Linux. It checks OS reasons for input,
+replay, workload, workload-script, and output open failures, plus Windows
+extended-length input/replay paths longer than 4,096 characters. Empty fixtures
+verify that the long paths open successfully without executing SQL.
+Caller-relative executable probes also verify that smoke connection and
+thread-scaling checks use the supplied remote target and database.
+The native `replay-parser-tests --connection-barrier` check exercises concurrent
+startup, a failed final connection, and cancellation without contacting SQL.
 
 For complete validation, run the full test suite (typically a few minutes against a local server; much longer against Azure SQL, where every round trip crosses the network).
 The full suite runs smoke-test.ps1 first, then executes extended tests:
@@ -346,7 +380,7 @@ The example validation tests cover:
 - **Help text examples** (from `sqlsim -?`) - Connection tests, queries, load test patterns
 - **Documentation examples** (from sqlsim.md) - All code examples in the user manual
 - **Example scripts** (from examples/powershell/ folder) - localhost-simple-test.ps1, json-output-examples.ps1 patterns
-- **SQL files** (from examples/sql/ folder) - 01-simple-queries.sql through 09-reporting-queries-adventureworkslt.sql
+- **SQL files** (from ../examples/sql/ folder) - 01-simple-queries.sql through 09-reporting-queries-adventureworkslt.sql
 
 ### Replay Tests
 
@@ -362,6 +396,49 @@ The offline checks cover replay option validation, capture XML parsing, and
 error messages. The online checks replay `testing\replay-test-data.xml` against
 the target with Windows authentication unless `-UseToken` or
 `-Username`/`-Password` is supplied.
+
+The normal build also produces `replay-parser-tests`, covering inline prepared
+RPC handles, session isolation, handle reuse/reset, exact parameter values,
+missing/unsupported lifecycle diagnostics, and RAM/forced-spill preservation.
+Out-of-order timestamp regressions cover preparation, execution, unprepare,
+handle reuse, and stable timestamp ties before fast/stress preparation.
+Raw-RPC regressions cover exact `datetime2` fractions and NULLs, malformed
+payload rejection, reordered named inputs, text-only compatibility, and
+RAM/forced-spill parity. The live RPC test also verifies recovery from a
+deliberately malformed display fraction without changing its raw value.
+To validate a private capture without connecting to SQL Server or executing
+its SQL, use `.\build\x64\Release\replay-parser-tests.exe --file C:\temp\trace.xml`.
+An optional final argument sets the memory budget in MiB (for example, `16`
+to exercise disk spill). This test-only command validates both fast preparation
+and stress flattening and prints event counts, not captured SQL.
+The PowerShell and Bash full suites include ten deterministic live replay
+checks using `testing/prepared-replay.xml`, `testing/replay-late-error.xml`,
+`testing/raw-temporal-replay.xml`, and `testing/temporal-text-error.xml`.
+They verify repeated fast/stress prepared execution, named `sp_executesql`
+inputs, and late-result failure accounting with and without stop-on-error.
+The wholly synthetic raw-temporal fixture checks exact whole seconds,
+seven-digit fractions, NULL transitions, named input order and prepared reuse;
+its displayed values deliberately differ from the raw values. Valid text-only
+timestamps remain supported, but ten-digit text without raw evidence must fail.
+Both suites verify final JSON and query-statistics counts. No private reporter
+capture, SQL, backup or credential is needed.
+
+For a real-driver capture regression (SQL Server, Windows or SQL authentication,
+and server XEvent permissions required), run:
+
+```powershell
+.\replay\test-prepared-xevent.ps1 -Server localhost -Database tempdb -OutputDirectory C:\temp\prepared-xevent-evidence
+```
+
+This creates one uniquely named, application-filtered, bounded ring-buffer
+session. Two real ODBC connections issue `sp_prepexec`, `sp_prepare`,
+`sp_execute`, `sp_unprepare`, and `sp_executesql` with arbitrary parameter names.
+The test requires the captured inline
+assignment/trailing-SELECT wrapper, exports the original event XML, and replays
+it in fast and stress modes. It checks exact JSON/query-statistics counts and
+verifies session deletion even after a failure. The evidence includes raw XML,
+replay JSON, and a receipt identifying the engine and capture hashes. This is
+an actual XEvent test, not the reporter's full HammerDB trace.
 
 ### HTML Report Tests
 
@@ -398,7 +475,7 @@ The full test suite validates:
 - Basic functionality (help, queries, connection modes)
 - Prepared statements
 - File parsing and GO batch separators
-- Timeout handling (query and login)
+- Timeout handling (query and login), plus whole-run `-maxruntime` cancellation and final JSON
 - Parameter validation (all command-line options)
 - TDS 8.0 encryption modes
 - Connection-only testing
@@ -569,8 +646,8 @@ locally with `-PerfTag pre-release` and review the results under
 **Triggering manually:** the workflow also supports `workflow_dispatch`, so
 you can re-run it from the **Actions** tab without opening a PR.
 
-**Other tools' CI:** sqlpysim, sqlsim Studio, plugin validation, and the macOS
-Private Preview each have their own workflow under `.github/workflows/`. A new
+**Other tools' CI:** sqlpysim, sqlsim Studio, plugin validation, and macOS
+checks each have their own workflow under `.github/workflows/`. A new
 tool should follow the same pattern: copy this file to
 `.github/workflows/<tool>-ci.yml` and adjust the `paths:` filter and
 build/test commands.

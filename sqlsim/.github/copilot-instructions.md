@@ -11,14 +11,20 @@ bash ./smoke-test-linux.sh --skip-build
 
 The Ubuntu Release binary is `build/linux-x64/sqlsim`. Do not invoke CMake directly.
 
-For the Private Preview macOS Apple Silicon path, use:
+For source development on macOS Apple Silicon, use:
 
 ```bash
 bash ./build-macos.sh
 bash ./smoke-test-macos.sh --skip-build
 ```
 
-The Private Preview macOS ARM64 binary is `build/macos-arm64/sqlsim`. Do not invoke CMake directly. Treat macOS as invitation-only while customer and tester validation, live SQL testing, signing, and notarization decisions remain incomplete.
+The source-built macOS ARM64 binary is `build/macos-arm64/sqlsim`. Do not
+invoke CMake directly. Starting with 1.1.0, macOS 15+ ARM64 is Public Preview
+via the versioned `sqlsimtools` Homebrew bottle; see
+`../../INSTALL.md#install-on-macos-arm64-homebrew` from this directory.
+Do not equate public availability or offline checks with human Mac/Safari
+acceptance. Signing/notarization are not provided; never bypass Gatekeeper.
+Windows ARM64 remains Private Preview.
 
 On Windows, always use the build script to compile **both architectures**:
 
@@ -36,6 +42,16 @@ Use `-Architecture x64` or `-Architecture ARM64` to build only one architecture 
 
 **Note:** There is NO `build\Release\` folder - always use the architecture-specific paths.
 
+For native Windows ARM64 validation, use the engine-only dispatch mode of
+`.github/workflows/studio-private-preview.yml` and
+`scripts/test-windows-arm64.ps1`. A cross-build alone does not pass execution:
+the gate checks ARM64 hardware, process and PE/driver architectures, and the
+Python wheel before running tests. Pass `-SqlsimExecutable` explicitly to
+Windows smoke/full/replay suites; full must forward the same executable to
+smoke. Resolve explicit paths against the caller's PowerShell location before
+changing directory. Do not substitute the default x64 binary through emulation
+or claim offline checks validate live SQL/authentication.
+
 After a successful build, ask the user whether to run:
 - `.\full-test-suite.ps1 -SkipBuild` (comprehensive validation, ~15 seconds)
 - `.\publish.ps1` (create release package for distribution)
@@ -48,6 +64,13 @@ PowerShell, `with_secret` in Bash). The launcher hands the token or password ove
 on stdin; calling the executable directly with the auth arguments fails, because
 `-T -` expects the secret on stdin. Add the test to the PowerShell and Bash suites
 together; `scripts/check-suite-parity.ps1` checks.
+Live connection and performance probes must also select the suite's configured
+server and database. Do not silently use localhost/Windows authentication or
+Azure SQL's logical `master`; literal local examples require a local-target guard.
+Native connection startup uses the shared `ConnectionBarrier` for normal and
+replay workers: failed attempts must arrive, and stop/error paths must cancel.
+Never change a condition-variable predicate outside its waiter's mutex; atomics
+alone do not prevent lost notifications.
 
 ## Checking Terminal Output Before Acting
 
@@ -83,7 +106,7 @@ together; `scripts/check-suite-parity.ps1` checks.
 .\build\x64\Release\sqlsim.exe -S localhost -E -Q "SELECT 1" -json
 
 # Input file
-.\build\x64\Release\sqlsim.exe -S localhost -E -i examples\sql\01-simple-queries.sql
+.\build\x64\Release\sqlsim.exe -S localhost -E -i ..\examples\sql\01-simple-queries.sql
 
 # Quiet mode (suppress results)
 .\build\x64\Release\sqlsim.exe -S localhost -E -Q "SELECT 1" -q
@@ -154,7 +177,7 @@ If Copilot skips this step, stop it immediately and ask: "What does your copilot
    - Source files (src/*.cpp, include/*.h)
    - Tests (smoke-test.ps1, full-test-suite.ps1)
    - Documentation (sqlsim.md, BUILD.md, README.md, SETUP.md)
-   - Examples (examples/sql/*.sql, examples/powershell/*.ps1)
+   - Examples (../examples/sql/*.sql, examples/powershell/*.ps1)
    
    **List all files that will need changes BEFORE proceeding.**
 
@@ -170,7 +193,7 @@ If Copilot skips this step, stop it immediately and ask: "What does your copilot
    - Source code (src/*.cpp, include/*.h)
    - Tests (smoke-test.ps1, full-test-suite.ps1)
    - Documentation (sqlsim.md, BUILD.md, README.md, SETUP.md)
-   - Examples (examples/sql/*.sql, examples/powershell/*.ps1)
+   - Examples (../examples/sql/*.sql, examples/powershell/*.ps1)
    
    **Do NOT wait for user to ask "what about docs?" - include them proactively.**
 

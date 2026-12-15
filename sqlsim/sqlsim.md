@@ -37,8 +37,8 @@ SQL Workload Simulator (sqlsim) is a command-line tool for testing SQL Server, A
 
 **Key Capabilities:**
 - Single native application binary with no sqlsim installer or language runtime required
-- Native builds for Windows x64/ARM64 and Ubuntu 24.04/26.04 LTS x64
-- Platform ODBC dependencies: ODBC Driver 18 on Windows; unixODBC and ODBC Driver 18 on Linux
+- Native builds for Windows x64, Ubuntu 24.04/26.04 LTS x64, and macOS 15+ ARM64 in Public Preview; Windows ARM64 in Private Preview
+- Platform ODBC dependencies: ODBC Driver 18 on Windows; unixODBC and ODBC Driver 18 on Linux and macOS
 - Execute single queries or SQL script files
 - Multi-threaded workload simulation
 - Multiple authentication methods (Windows, Entra, SQL Auth, Access Token)
@@ -75,12 +75,18 @@ SQL Workload Simulator (sqlsim) is a command-line tool for testing SQL Server, A
 
 ### Prerequisites
 
-sqlsim ships as one native application binary per platform and has no application installer. It does not require the source tree or a language runtime. It is not fully static: Windows runtime connections require Microsoft ODBC Driver 18; Linux runtime connections require unixODBC and Microsoft ODBC Driver 18. These platform ODBC components are installed separately and are not bundled in the release archive.
+sqlsim ships as one native application binary per platform. Windows and Ubuntu
+packages need no application installer; macOS uses the `sqlsimtools` Homebrew
+formula. sqlsim itself requires neither the source tree nor a language runtime.
+It is not fully static: Windows connections require Microsoft ODBC Driver 18;
+Linux and macOS connections require unixODBC and Microsoft ODBC Driver 18.
+These ODBC components are installed separately, not bundled.
 
 **Supported Platforms:**
 - Windows x64 (Intel/AMD 64-bit processors)
-- Windows ARM64 (Qualcomm Snapdragon, Microsoft SQ, Apple Silicon via Parallels)
+- Windows ARM64 (Private Preview; Qualcomm Snapdragon, Microsoft SQ, Apple Silicon via Parallels)
 - Ubuntu 24.04 and 26.04 LTS x64
+- macOS 15+ Apple Silicon ARM64 (Public Preview from 1.1.0; Homebrew bottle)
 
 Download the appropriate version for your platform:
 - `sqlsim/x64/sqlsim.exe` - For standard Windows PCs and servers
@@ -192,17 +198,13 @@ You need access to one of the following SQL Server platforms. Choose the option 
 
 sqlsim supports all SQL Server versions and editions through ODBC Driver 18, including bare metal servers, virtual machines (Hyper-V, VMware), SQL Server on Linux, SQL Server in a container, and SQL Server containers running in a Kubernetes cluster:
 
-**Supported Versions:**
-- **SQL Server 2025** (all editions)
-- **SQL Server 2022** (all editions)
-- **SQL Server 2019** (all editions)
-- **SQL Server 2017** (all editions)
-- **SQL Server 2016** (all editions)
-- **SQL Server 2014** (all editions)
-- **SQL Server 2012** (all editions)
-- **SQL Server 2008 R2** (all editions, basic support)
-- **SQL Server 2008** (all editions, basic support)
-- **SQL Server 2005 and earlier** (may work with limited functionality)
+**SQL Server validation policy (1.1.0+):**
+SQL Server 2025 is fully tested and validated. Earlier SQL Server versions are
+expected to work but are not fully tested and verified. If you encounter a
+problem with an earlier version, please
+[file an issue](https://github.com/microsoft/sqlsimtools/issues/new/choose).
+Feature-specific authentication/encryption minimums still apply; they do not
+mean every server version or edition has been validated.
 
 **Supported Editions:**
 - **Developer Edition** (free, full-featured, for non-production use only)
@@ -277,21 +279,25 @@ Regardless of which option you choose, your account needs:
 
 Official Linux support is limited to **Ubuntu 24.04 LTS x64** and **Ubuntu 26.04 LTS x64**. Other Linux distributions may work when they provide compatible system libraries, unixODBC, and Microsoft ODBC Driver 18 packages, but they are currently untested and unsupported. Linux ARM64 is not currently supported.
 
-The release archive contains the native Linux executable `x64/sqlsim`; Linux executables do not use the Windows `.exe` extension. The binary needs no sqlsim installation or language runtime, but it is dynamically linked rather than fully static. unixODBC and Microsoft ODBC Driver 18 for SQL Server must be installed on the target system and are not bundled in the archive. The Linux build uses the same workload engine and command-line implementation as Windows. macOS ARM64 is available only through an invitation-only Private Preview for customers and testers helping validate the platform.
+The release archive contains the native Linux executable `x64/sqlsim`; Linux executables do not use the Windows `.exe` extension. The binary needs no sqlsim installation or language runtime, but it is dynamically linked rather than fully static. unixODBC and Microsoft ODBC Driver 18 for SQL Server must be installed on the target system and are not bundled in the archive. The Linux build uses the same workload engine and command-line implementation as Windows.
 
-### macOS ARM64 Private Preview
+### macOS ARM64 Public Preview (1.1.0)
 
-A native Apple Silicon build is available to Private Preview participants through the manually triggered `sqlsim macOS ARM64 Private Preview` GitHub Actions workflow. It builds on the `macos-15` ARM64 runner, verifies the Mach-O architecture, runs offline smoke checks, and uploads a `sqlsim-macos-arm64-private-preview` artifact. This artifact is not part of the public sqlsim release. Customer and tester feedback will help complete native live connection validation and inform the signing and notarization decision.
+On Apple Silicon with macOS 15+, install the versioned `sqlsimtools` Homebrew
+bottle. Follow [Install on macOS](../INSTALL.md#install-on-macos-arm64-homebrew)
+or the [macOS guide](MACOS-PRIVATE-PREVIEW.md) for the manual Microsoft ODBC
+Driver 18 prerequisite and local tap installation. Invoke `sqlsim` on PATH;
+the same formula supplies `sqlpysim` and `sqlsimstudio`, isolated Python 3.11
+and wheels, and the OpenSSL-aware `libexec/python` launcher for CLI and
+Studio. No user-created Python venv is needed.
 
-On an Apple Silicon Mac, the equivalent local commands are:
+Public assets are `sqlsimtools-<version>-macos-arm64.tar.gz` (binary source
+payload for the formula), `sqlsimtools.rb`,
+`sqlsimtools-<version>.arm64_sequoia.bottle.tar.gz`, and `SHA256SUMS-macos.txt`.
+The bottle is the normal installation path, not manual extraction or a
+workflow artifact.
 
-```bash
-brew install cmake unixodbc
-bash ./build-macos.sh --clean
-bash ./smoke-test-macos.sh --skip-build
-```
-
-Live database connections also require Microsoft ODBC Driver 18 for SQL Server, installed separately through Microsoft's Homebrew tap.
+Source developers can use the secondary [macOS build path](BUILD.md#macos-apple-silicon-arm64-public-preview-110).
 
 ### Build and Runtime
 
@@ -562,6 +568,7 @@ if ($LASTEXITCODE -eq 0) {
 | `-Q <query>` | Query or queries to execute (GO on its own line separates batches) | `-Q "SELECT * FROM Users"` |
 | `-i <input_file>` | File containing SQL queries (GO on its own line separates batches) | `-i queries.sql` |
 | `-t <seconds>` | Query timeout (default: driver default, range: 0-86400) | `-t 60` |
+| `-maxruntime <seconds>` | Whole-run cancellation deadline (1-86400 seconds; excludes replay) | `-maxruntime 60` |
 
 See [Limits and Resource Considerations](#limits-and-resource-considerations)
 for query, script, workload, replay, result, and concurrency limits.
@@ -657,6 +664,7 @@ with sqlsim.
 |-----------|-------------|---------|
 | `-replay <mode>` | Replay mode: `fast` (session-ordered, as-fast-as-possible replay) or `stress` (flattened workload for max throughput) | - |
 | `-replayfile <xmlfile>` | XML replay file generated by `convert-xel.ps1` from XEvent `.xel` traces | - |
+| `-replaymemory <MiB>` | 1.1.0+: retained replay data/cache budget, 16-65536 MiB; larger captures spill to private temporary storage, not a total-process RAM cap | 256 |
 
 **Notes:**
 - `-replay` and `-replayfile` are mutually exclusive with `-Q`, `-i`, and `-workload`
@@ -680,11 +688,12 @@ with sqlsim.
 | `-h`, `-?`, `--help` | Show help message |
 | `--version` | Show version information |
 
-> **Note:** All output lines (except JSON mode) are automatically prefixed with timestamps in `YYYY-MM-DD HH:MM:SS.mmm | ` format for millisecond-precision timing.
+> **Note:** All output lines (except JSON mode) are automatically prefixed with timestamps in `YYYY-MM-DD HH:MM:SS.mmm | ` format for millisecond-precision timing. Concurrent messages are formatted privately and written under one shared stdout/stderr lock, including when both streams are redirected with `-o`. Existing field names, layouts, and numeric precision are preserved; repeated timestamps within a single SPID list and interleaved messages are corrected.
 
 `-querystats-interval` writes a first snapshot immediately, then one per
 interval, then a final snapshot marked `complete` after the last thread
-finishes. Each file is written to a temporary name in the same directory and
+finishes and the periodic snapshot writer has stopped. A periodic write cannot
+overwrite the final `complete` snapshot. Each file is written to a temporary name in the same directory and
 renamed over the target, so a reader polling the file never sees a partially
 written document.
 
@@ -778,8 +787,9 @@ size.
 | Item | Limit | Behavior |
 |------|-------|----------|
 | Command-line query (`-Q`) | 1,048,576 bytes (1 MiB) | sqlsim rejects a larger value. Use `-i` for large scripts. |
-| Replay XML file (`-replayfile`) | 100 MiB | sqlsim rejects a larger file before parsing it. |
-| Replay events | 100,000 events | sqlsim rejects replay XML containing more events. |
+| Replay XML file/events (`-replayfile`) | Memory and available temporary disk space | 1.1.0 streams XML and spills retained events to private temporary storage instead of enforcing the former 100 MiB / 100,000-event caps. |
+| Replay memory (`-replaymemory`) | 16 to 65,536 MiB; default 256 | Budget for estimated retained event data and shared cache; not a total-process RAM cap. |
+| Individual replay XML element / decoded event | One quarter of the replay budget | Oversized elements/events fail explicitly; raise `-replaymemory` for unusually large SQL text. |
 | Replay XML nesting | 64 levels | sqlsim rejects more deeply nested XML. |
 | Input and replay file paths | 4,096 characters | The operating system may impose a lower practical path limit. |
 | Command-line threads (`-n`) | 1 to 2,147,483,647 | This is a parser range, not a safe or practical thread count. |
@@ -787,6 +797,7 @@ size.
 | Displayed column value | 1,048,576 wide characters | Larger values are truncated and marked with a warning in result output. |
 
 Replay limits apply only to sqlsim; sqlpysim does not support replay.
+Version 1.0.0 retains its documented 100 MiB and 100,000-event caps.
 
 ### Memory-, Disk-, and Server-Dependent Limits
 
@@ -1181,23 +1192,30 @@ sqlsim.exe -S myserver.database.windows.net -d ProductionDB -A -R -M -i analytic
 - Verify replica routing with `SELECT @@SERVERNAME`
 
 
-The `examples/` directory contains example scripts and test files demonstrating sqlsim capabilities, organized into subdirectories:
+Reusable inputs are centralized in the project-root `examples/` directory.
+The `sqlsim/examples/` directory retains the native runners and reports:
 
 ```
 examples/
-    sql/           ← .sql files
-    powershell/    ← .ps1 scripts
-    workload/      ← .json workload files
-    reports/       ← analysis/chart scripts
-    results/       ← saved JSON results for comparisons
-    README.md
+    sql/
+    workload/
+    replay/
+tutorials/
+sqlsim/examples/
+    powershell/
+    reports/
+    results/
 ```
 
 > **Note:** All PowerShell scripts (`.ps1`) are compatible with Windows PowerShell 5.1 and later, including PowerShell 7.x.
 
+Start with the [tutorials](../tutorials/README.md) or
+[shared input catalog](../examples/README.md). Commands below run from the
+`sqlsim` directory, hence `../examples/` for shared inputs.
+
 ### Example Files
 
-**SQL Query Files (`examples/sql/`):**
+**SQL Query Files (`../examples/sql/`):**
 - **01-simple-queries.sql** - Catalog view queries to verify connectivity (works on **any** database)
 - **02-customer-queries-adventureworkslt.sql** - Customer table queries with various filters (requires AdventureWorksLT)
 - **03-product-queries-adventureworkslt.sql** - Product catalog queries (requires AdventureWorksLT)
@@ -1209,7 +1227,7 @@ examples/
 - **09-reporting-queries-adventureworkslt.sql** - Analytical queries simulating reporting workload (requires AdventureWorksLT)
 - **setup-managed-identity-access.sql** - SQL script to grant Managed Identity access to Azure SQL Database (run as Azure AD admin)
 
-**Workload Definition Files (`examples/workload/`):**
+**Workload Definition Files (`../examples/workload/`):**
 - **workload-test.json** - Two-group workload using system catalog queries (works on **any** database)
 - **workload-example-adventureworkslt.json** - Three-group mixed workload simulating OLTP, reporting, and monitoring (requires AdventureWorksLT)
 - **mixed-workload-adventureworkslt.json** - Ten-group AdventureWorksLT workload used by the live query-statistics dashboard example
@@ -1246,7 +1264,7 @@ examples/
 - **index-candidate.json** - The same lookup after adding the index; import both into sqlsim Studio Compare or pass them to `comparison-report.ps1`
 - **README.md** - Measured results, comparison steps, and reproduction commands
 
-**Managed Identity Scripts (`examples/powershell/` and `examples/sql/`):**
+**Managed Identity Scripts (`examples/powershell/` and `../examples/sql/`):**
 - **setup-managed-identity-access.sql** (in `sql/`) - SQL script to grant Managed Identity access to Azure SQL Database (run as Azure AD admin)
 - **test-managed-identity.ps1** (in `powershell/`) - Tests System and User-assigned Managed Identity authentication (`-A ActiveDirectoryMsi`)
 
@@ -1300,10 +1318,10 @@ examples/
 5. **Run load testing (requires AdventureWorksLT):**
    ```powershell
    # 10 threads, 100 iterations each (1000 total queries)
-   sqlsim.exe -S localhost -d AdventureWorksLT -E -i examples\sql\08-mixed-workload-adventureworkslt.sql -n 10 -r 100 -q
+   sqlsim.exe -S localhost -d AdventureWorksLT -E -i ..\examples\sql\08-mixed-workload-adventureworkslt.sql -n 10 -r 100 -q
 
    # High concurrency: 50 threads
-   sqlsim.exe -S localhost -d AdventureWorksLT -E -i examples\sql\08-mixed-workload-adventureworkslt.sql -n 50 -r 50 -q
+   sqlsim.exe -S localhost -d AdventureWorksLT -E -i ..\examples\sql\08-mixed-workload-adventureworkslt.sql -n 50 -r 50 -q
    ```
 
 6. **Use the advanced benchmark script (requires AdventureWorksLT):**
@@ -1330,28 +1348,28 @@ sqlsim.exe -S localhost -d AdventureWorksLT -E -n 100 -r 10 -q
 **Scenario 2: Query Performance Baseline**
 ```powershell
 # Establish single-threaded query performance baseline
-sqlsim.exe -S localhost -d AdventureWorksLT -E -i examples\sql\08-mixed-workload-adventureworkslt.sql -r 100 -q
+sqlsim.exe -S localhost -d AdventureWorksLT -E -i ..\examples\sql\08-mixed-workload-adventureworkslt.sql -r 100 -q
 ```
 
 **Scenario 3: Concurrency Impact Analysis**
 ```powershell
 # Measure how performance changes with increasing threads
-sqlsim.exe -S localhost -d AdventureWorksLT -E -i examples\sql\08-mixed-workload-adventureworkslt.sql -n 1 -r 100 -q
-sqlsim.exe -S localhost -d AdventureWorksLT -E -i examples\sql\08-mixed-workload-adventureworkslt.sql -n 10 -r 100 -q
-sqlsim.exe -S localhost -d AdventureWorksLT -E -i examples\sql\08-mixed-workload-adventureworkslt.sql -n 50 -r 100 -q
+sqlsim.exe -S localhost -d AdventureWorksLT -E -i ..\examples\sql\08-mixed-workload-adventureworkslt.sql -n 1 -r 100 -q
+sqlsim.exe -S localhost -d AdventureWorksLT -E -i ..\examples\sql\08-mixed-workload-adventureworkslt.sql -n 10 -r 100 -q
+sqlsim.exe -S localhost -d AdventureWorksLT -E -i ..\examples\sql\08-mixed-workload-adventureworkslt.sql -n 50 -r 100 -q
 ```
 
 **Scenario 4: Prepared Statement Performance**
 ```powershell
 # Compare prepared vs non-prepared statement performance
-sqlsim.exe -S localhost -d AdventureWorksLT -E -i examples\sql\02-customer-queries-adventureworkslt.sql -n 10 -r 1000 -q
-sqlsim.exe -S localhost -d AdventureWorksLT -E -i examples\sql\02-customer-queries-adventureworkslt.sql -n 10 -r 1000 -p -q
+sqlsim.exe -S localhost -d AdventureWorksLT -E -i ..\examples\sql\02-customer-queries-adventureworkslt.sql -n 10 -r 1000 -q
+sqlsim.exe -S localhost -d AdventureWorksLT -E -i ..\examples\sql\02-customer-queries-adventureworkslt.sql -n 10 -r 1000 -p -q
 ```
 
 **Scenario 5: Azure SQL Performance Testing**
 ```powershell
 # Test Azure SQL Database performance with Entra authentication
-sqlsim.exe -S myserver.database.windows.net -d AdventureWorksLT -A -i examples\sql\08-mixed-workload-adventureworkslt.sql -n 25 -r 100 -q
+sqlsim.exe -S myserver.database.windows.net -d AdventureWorksLT -A -i ..\examples\sql\08-mixed-workload-adventureworkslt.sql -n 25 -r 100 -q
 ```
 
 ### Notes on Example Files
@@ -1450,6 +1468,47 @@ When `duration_seconds` is set:
 
 This enables demo scenarios like: "Run 100 OLTP users for 60 seconds at 128 vCores, then run 200 users for 60 seconds at 192 vCores" — comparing throughput between configurations.
 
+### Whole-run cancellation deadline
+
+New in 1.1.0, `-maxruntime <seconds>` sets an opt-in whole-run limit for
+`-Q`, `-i`, `-workload`, and connection tests. Use an integer from 1 to 86400.
+The timer starts before worker connections and ramp-up. It does not replace
+iteration counts or JSON `duration_seconds`: whichever finishes first wins.
+
+At the deadline, no new work is admitted, ramp-up and think-time waits end,
+and active statement operations receive cancellation requests, including
+prepared execution and result fetching. This differs from JSON
+`duration_seconds`, which finishes the current iteration gracefully, and
+from `-t`, which times out each query independently.
+
+This is a cancellation deadline, **not an exact process-exit guarantee**.
+An in-progress login (including driver-managed connection retries) cannot be
+cancelled through the statement API; use `-l` to bound login attempts.
+Cancellation, connection cleanup, and server-side rollback may outlast the
+deadline. Cancellation cannot undo already completed server work. Replay
+explicitly rejects `-maxruntime` in this release.
+
+Reaching the limit is normal bounded completion: exit code 0 and
+`success: true` unless an unrelated error or a cancellation-request failure
+occurred. Queries interrupted with cancellation diagnostics are reported
+separately as `cancelled_executions`; they are not successful executions and
+do not contribute to completed-query throughput or error totals.
+Other SQL errors and per-query timeouts remain failures.
+
+When opted in, final JSON and the completed stream event include
+`stop_reason` (`maxruntime`, `completed`, or `error`) and
+`cancelled_executions`. If the deadline was reached, `maxruntime` takes
+precedence as the stop reason; check `success` and error totals too.
+Text output prints the same stop reason and count. Without this option,
+existing output shapes and duration semantics are unchanged.
+
+When enabled, normal and verbose configuration output (including saved
+text output with `-o`) prints `Maximum runtime: <seconds> seconds`.
+Final JSON records the limit as `configuration.max_runtime_seconds`, and
+the initial `started` stream event includes `max_runtime_seconds`.
+Saved-result HTML execution reports display the limit, and comparison
+reports treat different limits as different execution options.
+
 ### Think Time
 
 Each workload group can specify a `think_time_ms` delay between iterations. This simulates the real-world pause between transactions — the time an application or user spends processing results, rendering UI, or waiting before issuing the next request.
@@ -1496,10 +1555,10 @@ Server: localhost
 Database: master
 Authentication: Windows
 Threads: 3
-Workload file: examples\workload\workload-test.json
+Workload file: ..\examples\workload\workload-test.json
 Total batches to execute: 52
 Workload groups: 2
-  Group 1: 2 thread(s), 3 iteration(s), 7 batch(es) [examples\sql\01-simple-queries.sql]
+  Group 1: 2 thread(s), 3 iteration(s), 7 batch(es) [..\examples\sql\01-simple-queries.sql]
   Group 2: 1 thread(s), 5 iteration(s), 2 batch(es)
 ```
 
@@ -1530,7 +1589,7 @@ With think time enabled:
 sqlsim.exe -S localhost -E -d testdb -workload workload.json -querystats -q
 
 # Run with verbose output
-sqlsim.exe -S localhost -E -workload examples\workload\workload-test.json -v
+sqlsim.exe -S localhost -E -workload ..\examples\workload\workload-test.json -v
 ```
 
 Create a workload file (`workload.json`):
@@ -1557,8 +1616,8 @@ Create a workload file (`workload.json`):
 ```
 
 **Included Example Files:**
-- `examples/workload/workload-test.json` — Two-group workload using system catalog queries (works on any database)
-- `examples/workload/workload-example-adventureworkslt.json` — Three-group mixed workload with OLTP, reporting, and monitoring (requires AdventureWorksLT)
+- `../examples/workload/workload-test.json` — Two-group workload using system catalog queries (works on any database)
+- `../examples/workload/workload-example-adventureworkslt.json` — Three-group mixed workload with OLTP, reporting, and monitoring (requires AdventureWorksLT)
 
 ### Thread Assignment
 
@@ -1581,6 +1640,16 @@ All threads launch concurrently — the order in the JSON file determines thread
 ## Query Stats
 
 The `-querystats` parameter enables per-query server statistics collection using SET STATISTICS TIME and SET STATISTICS IO. Statistics are aggregated across all threads and displayed after execution completes.
+
+**Throughput versus diagnostic detail:** `-querystats` adds server message
+generation and client parsing/aggregation work. Adding `-json` or `-q` does not
+remove that collection overhead. For throughput-focused Studio runs that still
+need aggregate per-query server metrics, start with **Final results only +
+Query Store** rather than Runtime messages. Studio collects Query Store deltas
+separately; the sqlsim CLI does not collect Query Store statistics itself.
+Query Store has its own overhead and capture-policy limitations, and matching
+queries from other sessions can affect the deltas. Keep collection settings
+identical when comparing runs.
 
 Use the included `querystats-chart.ps1` script (or `run-querystats-report-adventureworkslt.ps1` for a one-step workflow) to generate interactive HTML performance reports from `-querystats -json` output:
 
@@ -1705,7 +1774,7 @@ With `-json -querystats`, a `query_stats` section is included before `metrics`:
 sqlsim.exe -S localhost -E -Q "SELECT * FROM sys.databases" -querystats
 
 # Query stats with workload file
-sqlsim.exe -S localhost -E -workload examples\workload\workload-test.json -querystats -q
+sqlsim.exe -S localhost -E -workload ..\examples\workload\workload-test.json -querystats -q
 
 # JSON query stats for programmatic consumption
 sqlsim.exe -S localhost -E -i queries.sql -n 10 -r 100 -querystats -json -q
@@ -1802,10 +1871,10 @@ sqlsim.exe -S localhost -E -i queries.sql -n 10 -r 100 -querystats -json -q -o r
 .\examples\reports\querystats-chart.ps1 -JsonFile results.json
 
 # Run sqlsim and generate chart in one step
-.\examples\reports\querystats-chart.ps1 -SqlFile examples\sql\01-simple-queries.sql -Threads 4 -Iterations 50
+.\examples\reports\querystats-chart.ps1 -SqlFile ..\examples\sql\01-simple-queries.sql -Threads 4 -Iterations 50
 
 # Workload file
-.\examples\reports\querystats-chart.ps1 -WorkloadFile examples\workload\workload-test.json
+.\examples\reports\querystats-chart.ps1 -WorkloadFile ..\examples\workload\workload-test.json
 ```
 
 ### Execution Report
@@ -1825,7 +1894,7 @@ sqlsim.exe -S localhost -E -Q "SELECT @@VERSION" -n 4 -r 100 -json -q -o results
 .\examples\reports\execution-report.ps1 -JsonFile results.json
 
 # Workload file
-.\examples\reports\execution-report.ps1 -WorkloadFile examples\workload\workload-test.json
+.\examples\reports\execution-report.ps1 -WorkloadFile ..\examples\workload\workload-test.json
 
 # Save without opening browser
 .\examples\reports\execution-report.ps1 -JsonFile results.json -OutputFile report.html -NoOpen
@@ -1846,13 +1915,13 @@ Starts a sqlsim workload and serves a live HTML dashboard on a local HTTP server
 
 ```powershell
 # Live dashboard for a SQL file
-.\examples\reports\live-querystats-dashboard.ps1 -SqlFile examples\sql\08-mixed-workload-adventureworkslt.sql -Threads 8 -Iterations 200
+.\examples\reports\live-querystats-dashboard.ps1 -SqlFile ..\examples\sql\08-mixed-workload-adventureworkslt.sql -Threads 8 -Iterations 200
 
 # Live dashboard for workload file
-.\examples\reports\live-querystats-dashboard.ps1 -WorkloadFile examples\workload\workload-test.json
+.\examples\reports\live-querystats-dashboard.ps1 -WorkloadFile ..\examples\workload\workload-test.json
 
 # AdventureWorks mixed workload with custom database
-.\examples\reports\live-querystats-dashboard.ps1 -WorkloadFile examples\workload\mixed-workload-adventureworkslt.json -DatabaseName AdventureWorksLT
+.\examples\reports\live-querystats-dashboard.ps1 -WorkloadFile ..\examples\workload\mixed-workload-adventureworkslt.json -DatabaseName AdventureWorksLT
 
 # Custom port and interval
 .\examples\reports\live-querystats-dashboard.ps1 -Query "SELECT @@VERSION" -Threads 4 -Iterations 50 -Port 9090 -Interval 3
@@ -2002,6 +2071,91 @@ This is valuable for identifying:
 }
 ```
 
+### Larger Replay Captures (1.1.0+)
+
+sqlsim validates the complete XML before executing replay SQL. It parses one
+top-level element at a time, keeping smaller captures in memory and automatically
+spilling larger captures to private, delete-on-close files in the operating
+system's temporary directory. SQL text and parameters are stored once; session
+sequences use links rather than copies. No temporary replay files are published
+as artifacts.
+
+`-replaymemory <MiB>` controls estimated retained data memory (default 256,
+range 16-65536). Disk-backed reads share a cache capped at half that budget;
+the remainder leaves headroom for preparation and indexing. The budget is not
+a cap on total process RAM: XML parsing buffers, allocator overhead, session
+connections, prepared handles, JSON replay-capture aggregation, and query-statistics
+aggregation consume additional memory. XML elements and decoded events larger
+than one quarter of the budget are rejected. Session metadata and stress-sort
+metadata and active captured prepared-SQL definitions also have budget checks;
+resource failures are reported rather than silently dropping events.
+
+JSON replay-capture aggregates grow with distinct SQL text; query statistics
+also retain per-query details. Use text output with `-q` and omit `-querystats`
+when those growing aggregates are not needed and memory is the priority.
+
+XEvent file buffers can be written out of chronological order, even within one
+session. Before resolving prepared handles, sqlsim restores timestamp order
+using bounded external merge passes when disk-backed. Fast mode keeps that
+chronological order within each session, including prepared-handle lifecycles.
+Stress mode filters unsupported lifecycle events and orders by timestamp.
+Equal timestamps keep XML input order. Each thread/iteration has an independent
+cursor. Captures without timestamps retain input order.
+
+Prepared RPC handles are resolved per captured session, including an inline
+`DECLARE`/constant `SET` wrapper and the trailing `SELECT` emitted by capture
+tools. The wrapper's handle-display `SELECT` is not replayed as application SQL.
+`sp_prepexec` prepares, executes, and registers the handle; later `sp_execute`
+uses that session's prepared statement. Unprepare, handle reuse, connection-reset
+boundaries, and repeated fast iterations release the corresponding local handles.
+Reset boundaries clear prepared state; they do not issue a server-side connection
+reset or restore every original session setting.
+
+Captured SQL and parameter declarations are retained in a parameterized
+`sys.sp_executesql` wrapper, including direct `sp_executesql` RPCs with arbitrary
+parameter names and named argument assignments. This preserves repeated/reordered parameter names,
+quoted SQL, and declared conversions without replacing variable names inside
+strings or comments. Input values are bound separately, preserving decimal
+literal precision. This normalization adds client/server work and is not an
+exact reproduction of the original application's preparation cost.
+Stress preparation resolves each prepared execution before flattening it, so
+workers never send captured server-handle numbers to a new connection.
+
+Missing preparation history, unresolved handle variables, mismatched input
+counts, nonliteral input expressions, and prepared output parameters fail
+preparation with an explicit diagnostic rather than falling back to stale-handle
+SQL. Capture the complete prepared lifecycle. The parser recognizes captured
+constant assignments; it is not a general T-SQL interpreter.
+
+For these prepared RPCs, a captured `data_stream` can recover exact
+`datetime2(0..7)` input values, including NULL, when XEvent's displayed
+statement has incorrect fractional seconds. Enable `collect_data_stream=(1)`
+on `rpc_completed` when capturing. Recovery uses the typed binary payload and
+its scale, not a guessed or truncated display string. The supported trace-RPC
+envelope is strictly checked; malformed or unsupported raw records fail
+preparation explicitly. Other parameter types retain declaration-preserving
+text conversion. This is not a general TDS decoder.
+
+Text-only captures retain their existing behavior: invalid temporal text is
+not repaired or silently truncated. Without usable typed evidence, retain the
+original capture and investigate the original values.
+
+Replay outcomes are finalized after all result sets are consumed. A fetch or
+later-result error records one failed event and one failed query-statistics
+entry, including with `-stoponerror`; it is not also counted as successful.
+
+Disk-backed preparation and cache misses can reduce replay throughput. The
+implementation uses buffered file I/O and a shared LRU cache; it does not promise
+asynchronous read-ahead or in-memory-equivalent speed. Measure preparation,
+first-pass replay, and repeat-pass replay separately on a dedicated client.
+Use local fast temporary storage with enough free space for records and indexes.
+Spools are flushed before replay; creation, write, seek, read, and flush failures
+fail the operation. Cancellation/process exit closes and deletes owned spools.
+
+This changes the **sqlsim CLI**, not Studio's upload limits. Studio still accepts
+at most 100 MB and 100,000 events because its upload/validation path has separate
+memory constraints.
+
 ### Replay Options Reference
 
 #### Connection Requirements
@@ -2034,6 +2188,7 @@ The following parameters work with replay mode:
 | `-t <seconds>` | Query timeout applied to all replay events. Timeouts show as "abort" in the replay summary |
 | `-n <threads>` | Thread count — **stress mode only**. In fast mode, thread count is determined by session count (specifying `-n` produces a warning) |
 | `-r <iterations>` | Repeat the entire replay N times per thread |
+| `-replaymemory <MiB>` | 1.1.0+: retained-data/cache budget, 16-65536 MiB, default 256; larger captures spill to private temporary disk |
 | `-v` | Verbose — shows each event as it replays with event type and SQL preview |
 | `-q` | Quiet — suppresses query result output during replay |
 | `-json` | JSON output including `replay_summary` section |
@@ -2067,19 +2222,21 @@ The following parameters are **not supported** in replay mode and produce an err
 
 ### Supported Event Types
 
-sqlsim replays the following XEvent types with full ODBC method fidelity:
+sqlsim replays the following XEvent types using these ODBC methods:
 
 | Event | Replay Method | Description |
 |-------|--------------|-------------|
 | `sql_batch_completed` | `SQLExecDirect` | Ad-hoc SQL batches |
 | `rpc_completed` (sp_executesql) | `SQLPrepare` + `SQLBindParameter` + `SQLExecute` | Parameterized queries |
-| `rpc_completed` (sp_prepexec) | `SQLPrepare` + `SQLBindParameter` + `SQLExecute` | Prepared+executed queries |
+| `rpc_completed` (sp_prepexec) | `SQLPrepare` + `SQLBindParameter` + `SQLExecute` | Prepare, execute, and register a session-local handle |
 | `rpc_completed` (sp_prepare) | `SQLPrepare` | Prepare-only operations |
 | `rpc_completed` (sp_execute) | `SQLExecute` | Execute prepared handle |
-| `rpc_completed` (sp_unprepare) | `SQLFreeStmt` | Release prepared handle |
+| `rpc_completed` (sp_unprepare) | `SQLFreeHandle` | Release prepared handle |
+| `rpc_completed` (sp_reset_connection) | Local prepared-handle cleanup | Clear captured/prepared state in fast mode; omit in stress mode |
 | `rpc_completed` (user proc) | `SQLPrepare` + `SQLBindParameter` + `SQLExecute` | User stored procedures with parameters |
 
-Events like `sp_cursor*` and `sp_reset_connection` are recognized but skipped (they are ODBC driver internal operations).
+`sp_cursor*` events are recognized but skipped. Prepared RPC normalization and
+connection-reset handling have the limits described above.
 
 ### Replay Examples
 
@@ -2389,6 +2546,9 @@ With the `-v` flag, detailed per-operation metrics are included:
 | `configuration.prepared_statements` | boolean | Set to true when `-p` used (shown only when enabled) |
 | `configuration.login_timeout` | number | Login timeout in seconds (shown only when `-l` used) |
 | `configuration.query_timeout` | number | Query timeout in seconds (shown only when `-t` used) |
+| `configuration.max_runtime_seconds` | number | Whole-run cancellation limit in seconds (only with `-maxruntime`) |
+| `stop_reason` | string | `maxruntime`, `completed`, or `error` (only with `-maxruntime`) |
+| `cancelled_executions` | number | Executions interrupted by the maximum-runtime limit, excluded from completed execution counts (only with `-maxruntime`) |
 | `configuration.reconnect_per_iteration` | boolean | Set to true when `-reconnect` used (shown only when enabled) |
 | `configuration.connection_pooling` | boolean | Set to true when `-usepool` used (shown only when enabled) |
 | `configuration.stop_on_error` | boolean | Set to true when `-stoponerror` used (shown only when enabled) |
@@ -3169,9 +3329,9 @@ sqlsim.exe -S localhost -T "not-a-valid-token"
 #### File Errors
 
 ```powershell
-# Cannot open input file
+# Cannot open input file (the operating system's reason follows the path)
 sqlsim.exe -S localhost -E -i nonexistent.sql
-# Output: Error: Cannot open input file: nonexistent.sql
+# Output: Error: Cannot open input file: nonexistent.sql (No such file or directory)
 
 # Empty file or no valid SQL
 sqlsim.exe -S localhost -E -i empty.sql
@@ -3179,12 +3339,20 @@ sqlsim.exe -S localhost -E -i empty.sql
 
 # Cannot open workload file
 sqlsim.exe -S localhost -E -workload missing.json
-# Output: sqlsim error: Cannot open workload file: missing.json
+# Output: Error: Cannot open workload file: missing.json (No such file or directory)
 
 # Cannot create output file
 sqlsim.exe -S localhost -E -Q "SELECT 1" -o "C:\InvalidPath\output.txt"
-# Output: sqlsim error: Cannot open output file: C:\InvalidPath\output.txt
+# Output: sqlsim error: Cannot open output file: C:\InvalidPath\output.txt (No such file or directory)
 ```
+
+sqlsim does not impose a fixed file-path length limit; the operating system and
+file APIs enforce their own path and component limits. On Windows, long ordinary
+paths can fail with a misleading "not found" error. In that case sqlsim also
+reports the full path length and suggests the `\\?\` extended-length prefix.
+Use an absolute path, for example `-i "\\?\C:\project\scripts\query.sql"`;
+for UNC paths use `\\?\UNC\server\share\...`. The prefix does not bypass
+permissions, missing directories, or individual component-length limits.
 
 #### Query Validation Errors
 
@@ -4102,9 +4270,11 @@ sqlsim displays two types of error messages:
 - Timeout must be numeric and between 0-86400 (24 hours)
 - Use: `-t 30` for 30 seconds
 
-**"sqlsim error: Cannot open output file: filename"**
+**"sqlsim error: Cannot open output file: filename (reason)"**
+- The reason in parentheses comes from the operating system, such as `No such file or directory` or `Permission denied`
 - File path is incorrect or file cannot be written
 - Use absolute path or correct relative path: `-o C:\output.txt`
+- On Windows, a long-path hint suggests shortening the full path or using the `\\?\` prefix
 
 **"sqlsim fatal error: ..."**
 

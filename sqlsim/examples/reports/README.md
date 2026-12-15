@@ -26,10 +26,10 @@ Run from the `sqlsim` folder:
 .\examples\reports\comparison-report.ps1 -BaselineFile examples\results\index-baseline.json -CandidateFile examples\results\index-candidate.json
 
 # Run a workload and chart its query statistics
-.\examples\reports\querystats-chart.ps1 -SqlFile examples\sql\01-simple-queries.sql -Threads 2 -Iterations 3
+.\examples\reports\querystats-chart.ps1 -SqlFile ..\examples\sql\01-simple-queries.sql -Threads 2 -Iterations 3
 
 # Live dashboard while a workload runs
-.\examples\reports\live-querystats-dashboard.ps1 -SqlFile examples\sql\08-mixed-workload-adventureworkslt.sql -DatabaseName AdventureWorksLT -Threads 8 -Iterations 200
+.\examples\reports\live-querystats-dashboard.ps1 -SqlFile ..\examples\sql\08-mixed-workload-adventureworkslt.sql -DatabaseName AdventureWorksLT -Threads 8 -Iterations 200
 ```
 
 When a script runs sqlsim for you, it connects with Windows authentication to
@@ -37,6 +37,11 @@ When a script runs sqlsim for you, it connects with Windows authentication to
 yourself with `-json -o <file>` and pass the file with `-JsonFile`. Add
 `-NoOpen` to skip opening the browser, and `-OutputFile` to choose where the
 report is written.
+
+For `-maxruntime` runs, generate the result file with sqlsim directly,
+then pass it to `execution-report.ps1 -JsonFile`. The configuration shows
+the maximum runtime in seconds. Comparison reports mark different runtime
+limits (including enabled versus disabled) as different execution options.
 
 The scripts find sqlsim in the package (`x64` or `ARM64`), then a source build,
 then `PATH`.

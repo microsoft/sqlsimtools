@@ -54,6 +54,10 @@ testing/*.xml
 # Keep test fixtures (override the *.xml exclusion above)
 !testing/clean-replay.xml
 !testing/replay-test-data.xml
+!testing/prepared-replay.xml
+!testing/replay-late-error.xml
+!testing/raw-temporal-replay.xml
+!testing/temporal-text-error.xml
 
 # Workspace files (personal preference)
 *.code-workspace

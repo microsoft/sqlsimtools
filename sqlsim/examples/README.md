@@ -1,12 +1,13 @@
 # sqlsim Examples
 
-Ready-to-run SQL files, workloads, scripts, reports, and saved results for
-sqlsim. Each folder has its own README.
+PowerShell runners, reports, and saved results for sqlsim. SQL, workload JSON,
+and replay inputs now share the project-root [examples folder](../../examples/README.md).
+Start with the [tutorials](../../tutorials/README.md).
 
 | Folder | Contents |
 | --- | --- |
-| [sql/](sql/README.md) | T-SQL files for `-i`: a catalog query that works anywhere, eight AdventureWorksLT workloads, and a managed identity setup script |
-| [workload/](workload/README.md) | Workload JSON definitions for `-workload` |
+| [sql/](../../examples/sql/README.md) | T-SQL files for `-i`: a catalog query that works anywhere, eight AdventureWorksLT workloads, and a managed identity setup script |
+| [workload/](../../examples/workload/README.md) | Workload JSON definitions for `-workload` |
 | [powershell/](powershell/README.md) | Scripts that run the SQL files with common authentication and load patterns |
 | [reports/](reports/README.md) | HTML report generators for execution summaries, query statistics, A/B comparisons, and a live dashboard |
 | [results/](results/README.md) | Saved before-and-after results from an index experiment, ready to compare |
@@ -71,20 +72,20 @@ use `.\ARM64\sqlsim.exe`; on Ubuntu use `./x64/sqlsim`; in a source checkout use
 .\x64\sqlsim.exe -E -Q "SELECT @@VERSION"
 
 # A SQL file that works on any database
-.\x64\sqlsim.exe -S localhost -E -i examples\sql\01-simple-queries.sql
+.\x64\sqlsim.exe -S localhost -E -i ..\examples\sql\01-simple-queries.sql
 
 # AdventureWorksLT load test: 10 threads x 100 iterations, quiet
-.\x64\sqlsim.exe -S localhost -d AdventureWorksLT -E -i examples\sql\08-mixed-workload-adventureworkslt.sql -n 10 -r 100 -q
+.\x64\sqlsim.exe -S localhost -d AdventureWorksLT -E -i ..\examples\sql\08-mixed-workload-adventureworkslt.sql -n 10 -r 100 -q
 
 # A workload that works on any database
-.\x64\sqlsim.exe -S localhost -d tempdb -E -workload examples\workload\workload-test.json -q
+.\x64\sqlsim.exe -S localhost -d tempdb -E -workload ..\examples\workload\workload-test.json -q
 
 # SQL authentication, password read from stdin
-$password | .\x64\sqlsim.exe -S localhost -U myuser -P - -i examples\sql\01-simple-queries.sql
+$password | .\x64\sqlsim.exe -S localhost -U myuser -P - -i ..\examples\sql\01-simple-queries.sql
 
 # Azure SQL with an access token read from stdin
 $token = (az account get-access-token --resource https://database.windows.net --query accessToken -o tsv)
-$token | .\x64\sqlsim.exe -S myserver.database.windows.net -d mydb -T - -i examples\sql\01-simple-queries.sql
+$token | .\x64\sqlsim.exe -S myserver.database.windows.net -d mydb -T - -i ..\examples\sql\01-simple-queries.sql
 
 # Scripts
 .\examples\powershell\localhost-simple-test.ps1

@@ -190,6 +190,7 @@ function Get-ExecutionOptions {
         stopOnError = & $option 'stop_on_error' $false
         loginTimeout = & $option 'login_timeout' 0
         queryTimeout = & $option 'query_timeout' 0
+        maxRuntime = & $option 'max_runtime_seconds' 0
         retryCount = & $option 'retry_count' 1
         retryDelay = & $option 'retry_delay' 10
         encryption = & $option 'encryption' $null

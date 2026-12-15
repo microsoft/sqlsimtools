@@ -23,12 +23,19 @@
 
 .PARAMETER SkipBuild
     Skip the build step and use existing executable.
+.PARAMETER SqlsimExecutable
+    Explicit executable to test, for example an ARM64 build. Use -SkipBuild
+    when testing an existing executable.
 
 .PARAMETER Verbose
     Show sqlsim output for each test (0=quiet, 1=show output). Default: 0
 
 .PARAMETER OutputFile
     Write all test output to the specified file (captures console output via transcript).
+.PARAMETER RetryCount
+    Optional ODBC connection recovery count (1-255); zero leaves driver defaults unchanged.
+.PARAMETER RetryDelay
+    Seconds between ODBC recovery attempts (1-60), used only with RetryCount.
 
 .EXAMPLE
     .\smoke-test.ps1
@@ -48,10 +55,14 @@ param(
     [string]$Password = "",
     [int]$Verbose = 0,
     [string]$OutputFile = "",
-    [string]$PerfTag = ""
+    [string]$PerfTag = "",
+    [string]$SqlsimExecutable = "",
+    [ValidateRange(0,255)][int]$RetryCount = 0,
+    [ValidateRange(1,60)][int]$RetryDelay = 5
 )
 
 $ErrorActionPreference = "Continue"
+if ($SqlsimExecutable) { $SqlsimExecutable = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($SqlsimExecutable) }
 
 # Start transcript if output file requested
 if ($OutputFile) {
@@ -75,10 +86,10 @@ if (-not $SkipBuild) {
     Write-Host "Skipping build (using existing executable)`n" -ForegroundColor Yellow
 }
 
-$sqlsimPath = ".\build\x64\Release\sqlsim.exe"
+$sqlsimPath = if ($SqlsimExecutable) { $SqlsimExecutable } else { ".\build\x64\Release\sqlsim.exe" }
 
 # Verify sqlsim.exe exists
-if (-not (Test-Path $sqlsimPath)) {
+if (-not (Test-Path -LiteralPath $sqlsimPath -PathType Leaf)) {
     Write-Host "ERROR: sqlsim.exe not found at $sqlsimPath" -ForegroundColor Red
     Write-Host "Run build.ps1 first to build the project" -ForegroundColor Yellow
     exit 1
@@ -101,6 +112,11 @@ if ($UseToken) {
     $authMethod = "Windows"
     $authArgs = @("-E")
     $script:AuthSecret = $null
+}
+
+if ($RetryCount -gt 0) {
+    $authArgs += @("-retry", "$RetryCount", "-retrydelay", "$RetryDelay")
+    Write-Host "ODBC connection recovery: retry=$RetryCount, delay=${RetryDelay}s (tests are not rerun)"
 }
 
 # Runs sqlsim, writing the secret to stdin when the arguments ask for it with
@@ -189,9 +205,7 @@ function Test-SqlSim {
     } else {
         Write-Host "  ✗ FAILED" -ForegroundColor Red
         Write-Host "    Exit Code: $exitCode" -ForegroundColor Gray
-        if ($output.Length -lt 500) {
-            Write-Host "    Output: $($output.Trim())" -ForegroundColor Gray
-        }
+        Write-Host "    Output: $($output.Trim())" -ForegroundColor Gray
         $script:testsFailed++
     }
     
@@ -239,9 +253,9 @@ Test-SqlSim -TestName "Help text displays" `
 Test-SqlSim -TestName "Basic connection to server" `
     -Arguments (@("-S", $Server, "-d", $Database) + $authArgs + @("-Q", "SELECT * FROM sys.objects", "-q"))
 
-# Test 3: Connection with explicit -S and -d flags (localhost/tempdb)
-Test-SqlSim -TestName "Explicit -S localhost -d tempdb" `
-    -Arguments (@("-S", "localhost", "-d", "tempdb", "-E", "-Q", "SELECT * FROM sys.objects", "-q"))
+# Test 3: Connection with explicit server and database flags
+Test-SqlSim -TestName "Explicit -S/-d use configured target" `
+    -Arguments (@("-S", $Server, "-d", $Database) + $authArgs + @("-Q", "SELECT * FROM sys.objects", "-q"))
 
 # Test 4: Simple query execution (without -q to verify output)
 Test-SqlSim -TestName "Simple SELECT query with output" `
@@ -936,7 +950,7 @@ Write-Host ""
 # Test 35: Basic workload file
 # ============================================================
 Write-Host "Test 35: Basic workload file" -ForegroundColor White
-$output = & $runSqlsim @("-S", $Server, "-d", $Database) @authArgs @("-workload", "examples\workload\workload-test.json", "-q") 2>&1 | Out-String
+$output = & $runSqlsim @("-S", $Server, "-d", $Database) @authArgs @("-workload", "..\examples\workload\workload-test.json", "-q") 2>&1 | Out-String
 $exitCode = $LASTEXITCODE
 if ($exitCode -eq 0 -and $output -match "Workload groups: 2" -and $output -match "Total Runtime:") {
     Write-Host "  `u{2713} PASSED" -ForegroundColor Green
@@ -955,7 +969,7 @@ Write-Host ""
 # Test 36: Workload with querystats
 # ============================================================
 Write-Host "Test 36: Workload with querystats" -ForegroundColor White
-$output = & $runSqlsim @("-S", $Server, "-d", $Database) @authArgs @("-workload", "examples\workload\workload-test.json", "-q", "-querystats") 2>&1 | Out-String
+$output = & $runSqlsim @("-S", $Server, "-d", $Database) @authArgs @("-workload", "..\examples\workload\workload-test.json", "-q", "-querystats") 2>&1 | Out-String
 $exitCode = $LASTEXITCODE
 if ($exitCode -eq 0 -and $output -match "Query Stats" -and $output -match "Totals:" -and $output -match "Executions:") {
     Write-Host "  `u{2713} PASSED" -ForegroundColor Green
@@ -1029,9 +1043,23 @@ Write-Host ""
 
 function Invoke-PerfRun {
     param([string[]]$ExtraArgs)
-    $out = & $runSqlsim @("-S", $Server) @authArgs @("-q", "-Q", "SELECT 1", "-json") @ExtraArgs 2>&1 | Out-String
-    if ($LASTEXITCODE -ne 0) { return $null }
-    try { return [double](($out | ConvertFrom-Json).metrics.total_runtime_seconds) } catch { return $null }
+    $out = & $runSqlsim @("-S", $Server, "-d", $Database) @authArgs @("-q", "-Q", "SELECT 1", "-json") @ExtraArgs 2>&1 | Out-String
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "Performance invocation failed (exit $LASTEXITCODE): $out" -ForegroundColor Red
+        return $null
+    }
+    try {
+        $runtime = ($out | ConvertFrom-Json).metrics.total_runtime_seconds
+        if (($runtime -isnot [int] -and $runtime -isnot [long] -and $runtime -isnot [double]) -or
+            $runtime -le 0 -or -not [double]::IsFinite([double]$runtime)) {
+            throw 'metrics.total_runtime_seconds must be a positive finite number.'
+        }
+        return [double]$runtime
+    }
+    catch {
+        Write-Host "Invalid performance JSON: $($_.Exception.Message)`n$out" -ForegroundColor Red
+        return $null
+    }
 }
 
 # ------------------------------------------------------------
@@ -1104,7 +1132,7 @@ if ($t_r2k -and $t_r10k -and $t_n1 -and $t_n4) {
     if (-not (Test-Path $measureDir)) { New-Item -ItemType Directory -Path $measureDir -Force | Out-Null }
     $ts = Get-Date -Format "yyyy-MM-dd-HHmmss"
     $blCpu = (Get-CimInstance Win32_Processor | Select-Object -First 1)
-    $blVerOut = & $runSqlsim -S $Server @authArgs -Q "SELECT 1" -v -json -q 2>$null
+    $blVerOut = & $runSqlsim -S $Server -d $Database @authArgs -Q "SELECT 1" -v -json -q 2>$null
     try { $blVerJson = ($blVerOut -join "`n" | ConvertFrom-Json) } catch { $blVerJson = $null }
     $blSqlEd = if ($blVerJson -and $blVerJson.server_edition) { $blVerJson.server_edition } else { "" }
     $blSqlVer = if ($blVerJson -and $blVerJson.server_version) { $blVerJson.server_version } else { "Unknown" }

@@ -8,6 +8,8 @@ This package contains every sqlsimtools tool:
 | `sqlsim/` | sqlsim, the native C++/ODBC workload engine and command-line tool | `sqlsim/sqlsim.html` |
 | `sqlpysim/` | sqlpysim, the Python port on `mssql-python` (Public Preview) | `sqlpysim/sqlpysim.html` |
 | `.github/` | Agent skills for each tool and the sqlsimtools Workload Builder agent | `sqlsim/AGENTS.md`, `sqlpysim/AGENTS.md` |
+| `examples/` | Shared SQL, JSON workload, and replay inputs | `examples/README.md` |
+| `tutorials/` | Step-by-step guides using those inputs | `tutorials/README.md` |
 
 The `sqlsim/` and `sqlpysim/` folders are the same as the separate sqlsim and
 sqlpysim downloads. Studio runs workloads with them, so there is one copy of
@@ -25,7 +27,7 @@ each engine.
 .\sqlsimstudio\sqlsimstudio.exe
 ```
 
-Studio opens in your browser. Its examples are in `sqlsimstudio/examples/`,
+Studio opens in your browser. Shared examples are in `examples/`,
 including any-database and AdventureWorksLT queries, workloads, and Replay
 captures. To compare two runs without a database, import
 `sqlsim/examples/results/index-baseline.json` and `index-candidate.json` on the

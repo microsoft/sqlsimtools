@@ -1,17 +1,19 @@
 # sqlpysim Examples
 
-Ready-to-run SQL files, workloads, and scripts for sqlpysim. The layout matches
-sqlsim's examples, and each folder has its own README.
+PowerShell runners and integration guidance for sqlpysim. SQL and workload JSON
+now share the project-root [examples folder](../../examples/README.md).
+Start with the [tutorials](../../tutorials/README.md). Replay inputs in that
+shared folder are native-only, not supported by sqlpysim.
 
 | Folder | Contents |
 | --- | --- |
-| [sql/](sql/README.md) | T-SQL files for `-i`: a catalog query that works anywhere, eight AdventureWorksLT workloads, and a managed identity setup script |
-| [workload/](workload/README.md) | Workload JSON definitions for `-workload` |
+| [sql/](../../examples/sql/README.md) | T-SQL files for `-i`: a catalog query that works anywhere, eight AdventureWorksLT workloads, and a managed identity setup script |
+| [workload/](../../examples/workload/README.md) | Workload JSON definitions for `-workload` |
 | [powershell/](powershell/README.md) | Scripts that run the SQL files with common authentication and load patterns |
 | [github-actions-ci/](github-actions-ci/README.md) | Community guide, contributed by Aaryabrat Chhatkuli: run sqlpysim as a workload gate in GitHub Actions. A written walkthrough with inline YAML and scripts, not runnable files |
 
 **Naming:** any example that needs the AdventureWorksLT sample database ends in
-`-adventureworkslt`, for example `sql/08-mixed-workload-adventureworkslt.sql`.
+`-adventureworkslt`, for example `sql/08-mixed-workload-light-adventureworkslt.sql`.
 Everything else runs against any database.
 
 For HTML reports, use the sqlsim report scripts in `sqlsim/examples/reports/`.
@@ -42,17 +44,17 @@ a local SQL Server usually needs.
 python sqlpysim.py -E -C -Q "SELECT @@VERSION"
 
 # A SQL file that works on any database
-python sqlpysim.py -S localhost -E -C -i examples\sql\01-simple-queries.sql
+python sqlpysim.py -S localhost -E -C -i ..\examples\sql\01-simple-queries.sql
 
 # AdventureWorksLT load test: 10 threads x 100 iterations, quiet
-python sqlpysim.py -S localhost -d AdventureWorksLT -E -C -i examples\sql\08-mixed-workload-adventureworkslt.sql -n 10 -r 100 -q
+python sqlpysim.py -S localhost -d AdventureWorksLT -E -C -i ..\examples\sql\08-mixed-workload-light-adventureworkslt.sql -n 10 -r 100 -q
 
 # A workload that works on any database
-python sqlpysim.py -S localhost -d tempdb -E -C -workload examples\workload\workload-basic.json -q
+python sqlpysim.py -S localhost -d tempdb -E -C -workload ..\examples\workload\workload-basic.json -q
 
 # Azure SQL with an access token read from stdin
 $token = (az account get-access-token --resource https://database.windows.net --query accessToken -o tsv)
-$token | python sqlpysim.py -S myserver.database.windows.net -d mydb -T - -i examples\sql\01-simple-queries.sql
+$token | python sqlpysim.py -S myserver.database.windows.net -d mydb -T - -i ..\examples\sql\01-simple-queries.sql
 
 # JSON output parsed in PowerShell
 $result = python sqlpysim.py -E -C -Q "SELECT 1" -json | ConvertFrom-Json

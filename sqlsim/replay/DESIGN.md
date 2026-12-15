@@ -11,6 +11,7 @@ Replay mode allows sqlsim to replay SQL workloads captured via SQL Server Extend
 ```
 -replay <mode>          Replay mode: "fast" or "stress"
 -replayfile <xmlfile>   Path to the XML replay file (from convert-xel.ps1)
+-replaymemory <MiB>    1.1.0 retained-data/cache budget (default 256)
 ```
 
 - `-replay` and `-replayfile` must both be specified together
@@ -56,6 +57,51 @@ Replay mode allows sqlsim to replay SQL workloads captured via SQL Server Extend
 | `-usepool` | ❌ Auto | ❌ Ignored | fast: auto-detected from trace; stress: ignored |
 
 ## Phase 1: Two Replay Modes
+
+### 1.1.0 Hybrid Capture Storage
+
+The parser validates one top-level XML element at a time and creates shared
+replay records. Smaller captures use memory; larger captures spill to private
+delete-on-close temporary files. Fixed-size disk locators and per-session next
+links avoid in-memory event-offset lists and duplicate SQL/parameter storage.
+The retained-data budget is not a whole-process RAM cap.
+
+Disk reads use a shared, bounded LRU cache. Stress mode builds a timestamp
+index with bounded merge passes and keeps input order for equal timestamps.
+Workers retain independent cursors for every iteration. XML validation and
+spool flush complete before SQL execution. Failures stop replay explicitly;
+prepared handles and spools unwind on exceptional paths. Buffered I/O/cache
+misses can affect throughput; asynchronous read-ahead is not implemented.
+Studio's upload/parser limits are independent and are not raised here.
+
+#### Storage lifecycle and invariants
+
+- `ReplayEvents` views share a `ReplayStore`; copying `ReplayData` does not copy
+  SQL text or parameter values. Session views keep head/tail IDs and counts.
+  Disk locators are 16-byte records containing the data offset and next session
+  event ID, so large captures need no in-memory offset array.
+- Append/link operations, sealing, and stress promotion/sorting run before
+  workers start. `main.cpp` builds stress ordering before moving the parsed
+  data into `WorkloadConfig`. These mutation operations are not concurrent APIs.
+- Each iterator pins its current event until increment and must not outlive
+  its view. Workers finish execution/fetching before incrementing. Disk reads
+  and LRU updates share the store mutex; disk stress-order cursors use a
+  separate mutex. Pinned events are not evicted: exhausted capacity fails
+  explicitly rather than invalidating worker references.
+- Retained RAM events use the configured budget; the disk cache uses half.
+  Individual XML elements and decoded events are limited to one quarter.
+  Session metadata and external-sort run metadata have separate budget guards.
+  Stress sorting merges at most 16 runs per pass, preserving input IDs for
+  timestamp ties. The budget excludes connections and output/statistics
+  aggregation; it is not a total-process memory ceiling.
+- Spool records are a private process-local format, not a durable archive.
+  Windows uses owner-only, exclusive delete-on-close handles; POSIX uses
+  unlinked temporary files. Writes are flushed before workers start, with
+  checked 64-bit offsets and explicit I/O errors.
+- Windows targets require explicit `/EHsc`: the build script overrides
+  `CMAKE_CXX_FLAGS`, so relying on CMake's default exception flags loses RAII
+  unwinding. Worker exceptions stop replay; scope-based cleanup releases
+  prepared statements while shared ownership closes spools after the last view.
 
 ### Mode 1: Fast Replay (`-replay fast`)
 
@@ -253,8 +299,10 @@ is never silently compared against a `stress` replay.
 
 | File | Purpose |
 |---|---|
-| `include/xel_replay.h` | `ReplayEvent`, `ReplaySession` structs, XML parser class, parameter binding helpers |
-| `src/xel_replay.cpp` | XML parsing, session grouping, event ordering, parameter type inference |
+| `include/xel_replay.h` | Replay event/session models, shared `ReplayEvents` views and iterators, streaming parser API |
+| `src/xel_replay.cpp` | Streaming XML validation, session grouping, event extraction and parameter type inference |
+| `src/replay_store.cpp` | Hybrid event storage, private spools, session links, pinned LRU cache and external stress ordering |
+| `testing/replay-parser-tests.cpp` | Offline memory/spill parity, cursor/error-path checks, generated large and multi-GB fixtures |
 
 ### Changes to Existing Files
 
@@ -263,16 +311,16 @@ is never silently compared against a `stress` replay.
 | `include/workload_simulator.h` | Add replay fields to `WorkloadConfig`, handle map support |
 | `src/workload_simulator.cpp` | Replay branch in `workerThread()` — fast mode: per-session dispatch; stress mode: shared sequence |
 | `include/command_line_parser.h` | Add `-replay` and `-replayfile` parameter validation |
-| `src/command_line_parser.cpp` | Parse `-replay <mode>` and `-replayfile <file>`, mutual exclusion with `-Q`/`-i`, validate mode |
+| `src/command_line_parser.cpp` | Parse replay mode/file and `-replaymemory`, validate budget/ranges and mutually exclusive inputs |
 | `src/main.cpp` | Replay-specific configuration output, help text |
 | `include/odbc_connection.h` | Add `executeWithParameters()` and handle map methods |
 | `src/odbc_connection.cpp` | `SQLBindParameter` implementation |
-| `CMakeLists.txt` | Add `src/xel_replay.cpp` to sources |
+| `CMakeLists.txt` | Build replay parser/store and offline test target; explicitly enable Windows exception unwinding |
 
 ### Fast Mode: Worker Thread Logic
 
 ```
-for each event in session (ordered by timestamp):
+for each event in session (original input order):
     if event is sql_batch_completed:
         SQLExecDirect(batch_text)
 

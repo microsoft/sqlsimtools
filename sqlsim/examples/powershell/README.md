@@ -1,6 +1,6 @@
 # PowerShell Example Scripts
 
-Scripts that run the [SQL examples](../sql/README.md) with common
+Scripts that run the [SQL examples](../../../examples/sql/README.md) with common
 authentication and load patterns. They find sqlsim themselves (the package's
 `x64` or `ARM64` binary, then a source build, then `PATH`) and locate the SQL
 files from their own folder, so you can run them from any directory. They work

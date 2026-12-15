@@ -2,6 +2,12 @@
 
 This guide helps new developers set up the complete development environment for sqlpysim using VS Code.
 
+For released 1.1.0+ use on macOS 15+ Apple Silicon, use the
+[Homebrew installation guide](../INSTALL.md#install-on-macos-arm64-homebrew).
+The `sqlsimtools` formula provides isolated Python 3.11 and wheels plus the
+OpenSSL-aware `libexec/python` launcher for CLI and Studio; no user-created
+venv is needed. The setup below is for source development only.
+
 **How This Tool Was Built:**
 100% of the code, scripts, and documentation for sqlpysim was developed with GitHub Copilot in Visual Studio Code using various AI models, but 100% orchestrated by Bob Ward.
 
@@ -33,9 +39,11 @@ You need access to one of the following:
 - Azure SQL Managed Instance
 - SQL Database in Fabric
 
-### 4. Dependency Baseline
+### 4. Development Dependency
 
-Use `mssql-python==1.15.0` for development and validation.
+Use `mssql-python==1.19.0` for development and validation. It is the 1.1.0
+candidate and adds `Cursor.cancel()` for `-maxruntime`. The earlier Windows
+x64 live results apply to 1.18.0; validation of 1.19.0 is pending.
 For ongoing policy and cadence, see [../DRIVER-COMPATIBILITY.md](../DRIVER-COMPATIBILITY.md).
 
 ## VS Code Extensions
@@ -86,13 +94,18 @@ python -m venv .venv
 # Activate (Windows)
 .\.venv\Scripts\Activate.ps1
 
-# Activate (Linux/macOS)
+# Activate (Linux/macOS source development; Homebrew users need no venv)
 source .venv/bin/activate
 ```
 
 ### 3. Install Dependencies
+
+If your Windows environment requires Microsoft's package-feed proxy, first
+run the [pip configuration commands](BUILD.md#microsoft-package-feed-proxy-windows).
+Then install the pinned requirements using the activated environment:
+
 ```powershell
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
 ```
 
 ### 4. Verify Your Environment

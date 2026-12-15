@@ -210,6 +210,22 @@ try {
         $html = [IO.File]::ReadAllText($output)
         if (-not $html.Contains('Configurations differ: Telemetry.')) { throw 'Live progress was compared with Final results.' }
     }
+
+    Test-Case 'maximum runtime is displayed and guarded in reports' {
+        $data = Get-Content -LiteralPath (Join-Path $examples 'index-candidate.json') -Raw | ConvertFrom-Json
+        $data.configuration | Add-Member -NotePropertyName max_runtime_seconds -NotePropertyValue 60 -Force
+        $changed = Join-Path $temporary 'maxruntime-candidate.json'
+        $data | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $changed -Encoding UTF8
+        $output = Join-Path $temporary 'maxruntime-execution.html'
+        Invoke-Report 'execution-report.ps1' @('-JsonFile', $changed, '-OutputFile', $output, '-NoOpen')
+        $html = [IO.File]::ReadAllText($output)
+        if ($html -notmatch 'Maximum runtime</span>60 seconds') { throw 'Maximum runtime was omitted from the execution configuration.' }
+        $comparison = Join-Path $temporary 'maxruntime-comparison.html'
+        Invoke-Report 'comparison-report.ps1' @('-BaselineFile', (Join-Path $examples 'index-baseline.json'),
+            '-CandidateFile', $changed, '-OutputFile', $comparison, '-NoOpen')
+        $html = [IO.File]::ReadAllText($comparison)
+        if (-not $html.Contains('Configurations differ: Execution options.')) { throw 'Different maximum runtimes were treated as comparable.' }
+    }
 } finally {
     Remove-Item -LiteralPath $temporary -Recurse -Force -ErrorAction SilentlyContinue
 }

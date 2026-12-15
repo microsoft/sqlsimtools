@@ -77,7 +77,7 @@ else
 fi
 
 run_test "help" zero "Usage: sqlsim" -h
-run_test "version" zero "sqlsim 1.0.0" --version
+run_test "version" zero "sqlsim 1.1.0" --version
 run_test "unknown option rejected" nonzero "Unknown option" --not-a-real-option
 run_test "missing token rejected" nonzero "requires a value" -T
 run_test "zero threads rejected" nonzero "Number of threads must be between 1 and 2147483647" -E -n 0

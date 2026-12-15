@@ -39,9 +39,9 @@ Write-Host "========================================`n" -ForegroundColor Cyan
 # -i = Input SQL file to execute
 # -v = Verbose mode
 
-Invoke-Example 'Test 1: Simple queries (verbose)' @('-S', 'localhost', '-d', 'AdventureWorksLT', '-E', '-C', '-i', (Join-Path $PSScriptRoot '..\sql\01-simple-queries.sql'), '-v')
-Invoke-Example 'Test 2: Customer queries (verbose)' @('-S', 'localhost', '-d', 'AdventureWorksLT', '-E', '-C', '-i', (Join-Path $PSScriptRoot '..\sql\02-customer-queries-adventureworkslt.sql'), '-v')
-Invoke-Example 'Test 3: Product queries (verbose)' @('-S', 'localhost', '-d', 'AdventureWorksLT', '-E', '-C', '-i', (Join-Path $PSScriptRoot '..\sql\03-product-queries-adventureworkslt.sql'), '-v')
-Invoke-Example 'Test 4: Sales queries (verbose)' @('-S', 'localhost', '-d', 'AdventureWorksLT', '-E', '-C', '-i', (Join-Path $PSScriptRoot '..\sql\04-sales-queries-adventureworkslt.sql'), '-v')
+Invoke-Example 'Test 1: Simple queries (verbose)' @('-S', 'localhost', '-d', 'AdventureWorksLT', '-E', '-C', '-i', (Join-Path $PSScriptRoot '..\..\..\examples\sql\01-simple-queries.sql'), '-v')
+Invoke-Example 'Test 2: Customer queries (verbose)' @('-S', 'localhost', '-d', 'AdventureWorksLT', '-E', '-C', '-i', (Join-Path $PSScriptRoot '..\..\..\examples\sql\02-customer-queries-adventureworkslt.sql'), '-v')
+Invoke-Example 'Test 3: Product queries (verbose)' @('-S', 'localhost', '-d', 'AdventureWorksLT', '-E', '-C', '-i', (Join-Path $PSScriptRoot '..\..\..\examples\sql\03-product-queries-adventureworkslt.sql'), '-v')
+Invoke-Example 'Test 4: Sales queries (verbose)' @('-S', 'localhost', '-d', 'AdventureWorksLT', '-E', '-C', '-i', (Join-Path $PSScriptRoot '..\..\..\examples\sql\04-sales-queries-adventureworkslt.sql'), '-v')
 
 Complete-Examples 'Verbose tests'

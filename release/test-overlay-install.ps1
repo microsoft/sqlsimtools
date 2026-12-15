@@ -80,6 +80,12 @@ try {
         if (@($r.Report.created).Count -lt 8) { return "expected the overlay to be created, report listed $(@($r.Report.created).Count) files" }
         if (@($r.Report.replaced).Count -ne 0) { return 'a fresh install reported replacements' }
         if (-not (Test-Path -LiteralPath (Join-Path $workspace "sqlsim\$Architecture\sqlsim.exe"))) { return 'executable not installed' }
+        foreach ($relative in 'examples\sql\01-simple-queries.sql', 'examples\workload\workload-basic.json',
+            'examples\replay\catalog-replay.xml', 'tutorials\README.md') {
+            $installed = Join-Path $workspace $relative
+            if (-not (Test-Path -LiteralPath $installed)) { return "shared input/tutorial not installed: $relative" }
+            if ((Get-FileHash $installed).Hash -ne (Get-FileHash (Join-Path $repositoryRoot $relative)).Hash) { return "shared file differs: $relative" }
+        }
     }
 
     Test-Case 'republishing the same release changes nothing' {
@@ -122,6 +128,8 @@ try {
         $r = Invoke-Publish $sqlpysimPublish $sqlpysimArguments
         if ($r.ExitCode -ne 0) { return "publish failed:`n$($r.Output)" }
         if (@($r.Report.unchanged) -notcontains '.github/agents/sqlsimtools-workload-builder.agent.md') { return 'the shared agent was not recognised as already installed' }
+        if (@($r.Report.unchanged) -notcontains 'examples/sql/01-simple-queries.sql') { return 'the shared input was not recognised as already installed' }
+        if (@($r.Report.unchanged) -notcontains 'tutorials/README.md') { return 'the shared tutorial was not recognised as already installed' }
         if (-not (Test-Path -LiteralPath (Join-Path $workspace 'sqlpysim\sqlpysim.py'))) { return 'sqlpysim was not installed' }
     }
 
@@ -131,6 +139,17 @@ try {
         $r = Invoke-Publish $sqlpysimPublish $sqlpysimArguments
         if ($r.ExitCode -eq 0) { return 'publish succeeded although the shared agent would have been replaced' }
         if ((Get-FileHash -LiteralPath $agent).Hash -ne $before) { return 'the shared agent was changed anyway' }
+        $forced = Invoke-Publish $sqlpysimPublish ($sqlpysimArguments + @{ Force = $true })
+        if ($forced.ExitCode -ne 0) { return "forced publish failed:`n$($forced.Output)" }
+    }
+
+    Test-Case 'a shared SQL input edited by the user is preserved without Force' {
+        $shared = Join-Path $workspace 'examples\sql\01-simple-queries.sql'
+        Add-Content -LiteralPath $shared -Value "`n-- local edit"
+        $before = (Get-FileHash $shared).Hash
+        $r = Invoke-Publish $sqlpysimPublish $sqlpysimArguments
+        if ($r.ExitCode -eq 0) { return 'publish replaced a differing shared input without Force' }
+        if ((Get-FileHash $shared).Hash -ne $before) { return 'publish changed the shared input' }
         $forced = Invoke-Publish $sqlpysimPublish ($sqlpysimArguments + @{ Force = $true })
         if ($forced.ExitCode -ne 0) { return "forced publish failed:`n$($forced.Output)" }
     }

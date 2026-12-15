@@ -33,27 +33,27 @@ Write-Host "`n----------------------------------------`n" -ForegroundColor Cyan
 # -q = Quiet mode (suppress result output)
 
 Write-Host "Load Test 1: 1 thread x 50 iterations" -ForegroundColor Yellow
-$token | python $script -S $server -d $database -T - -i (Join-Path $PSScriptRoot "..\sql\08-mixed-workload-adventureworkslt.sql") -n 1 -r 50 -q
+$token | python $script -S $server -d $database -T - -i (Join-Path $PSScriptRoot "..\..\..\examples\sql\08-mixed-workload-light-adventureworkslt.sql") -n 1 -r 50 -q
 
 Write-Host "`n----------------------------------------`n" -ForegroundColor Cyan
 
 Write-Host "Load Test 2: 5 threads x 50 iterations" -ForegroundColor Yellow
-$token | python $script -S $server -d $database -T - -i (Join-Path $PSScriptRoot "..\sql\08-mixed-workload-adventureworkslt.sql") -n 5 -r 50 -q
+$token | python $script -S $server -d $database -T - -i (Join-Path $PSScriptRoot "..\..\..\examples\sql\08-mixed-workload-light-adventureworkslt.sql") -n 5 -r 50 -q
 
 Write-Host "`n----------------------------------------`n" -ForegroundColor Cyan
 
 Write-Host "Load Test 3: 10 threads x 50 iterations" -ForegroundColor Yellow
-$token | python $script -S $server -d $database -T - -i (Join-Path $PSScriptRoot "..\sql\08-mixed-workload-adventureworkslt.sql") -n 10 -r 50 -q
+$token | python $script -S $server -d $database -T - -i (Join-Path $PSScriptRoot "..\..\..\examples\sql\08-mixed-workload-light-adventureworkslt.sql") -n 10 -r 50 -q
 
 Write-Host "`n----------------------------------------`n" -ForegroundColor Cyan
 
 Write-Host "Load Test 4: 25 threads x 50 iterations" -ForegroundColor Yellow
-$token | python $script -S $server -d $database -T - -i (Join-Path $PSScriptRoot "..\sql\08-mixed-workload-adventureworkslt.sql") -n 25 -r 50 -q
+$token | python $script -S $server -d $database -T - -i (Join-Path $PSScriptRoot "..\..\..\examples\sql\08-mixed-workload-light-adventureworkslt.sql") -n 25 -r 50 -q
 
 Write-Host "`n----------------------------------------`n" -ForegroundColor Cyan
 
 Write-Host "Load Test 5: 50 threads x 50 iterations" -ForegroundColor Yellow
-$token | python $script -S $server -d $database -T - -i (Join-Path $PSScriptRoot "..\sql\08-mixed-workload-adventureworkslt.sql") -n 50 -r 50 -q
+$token | python $script -S $server -d $database -T - -i (Join-Path $PSScriptRoot "..\..\..\examples\sql\08-mixed-workload-light-adventureworkslt.sql") -n 50 -r 50 -q
 
 Write-Host "`n========================================" -ForegroundColor Cyan
 Write-Host "Azure load tests completed!" -ForegroundColor Green

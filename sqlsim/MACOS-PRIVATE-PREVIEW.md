@@ -1,8 +1,10 @@
-# sqlsim macOS ARM64 Private Preview
+# sqlsim macOS ARM64 Public Preview
 
-This invitation-only package is for validating sqlsim on Apple Silicon. It is
-not a supported public release. Use a dedicated test database, never a
-production workload.
+Starting with 1.1.0, all three tools are Public Preview on Apple Silicon
+running macOS 15 or later, distributed through a versioned Homebrew bottle.
+This filename is retained for compatibility. See the canonical
+[macOS Homebrew installation guide](../INSTALL.md#install-on-macos-arm64-homebrew).
+Use a dedicated test database, never a production workload.
 
 ## Requirements
 
@@ -10,21 +12,37 @@ production workload.
 - Homebrew
 - Microsoft ODBC Driver 18 for SQL Server
 
-Install the runtime dependencies:
+Install Microsoft's ODBC prerequisite manually, then install the bottle:
 
 ```bash
 brew tap microsoft/mssql-release https://github.com/Microsoft/homebrew-mssql-release
 brew trust microsoft/mssql-release
-HOMEBREW_ACCEPT_EULA=Y brew install unixodbc msodbcsql18
+HOMEBREW_ACCEPT_EULA=Y brew install msodbcsql18
+brew tap-new --no-git microsoft/sqlsimtools
+curl -fL https://github.com/microsoft/sqlsimtools/releases/download/v1.1.0/sqlsimtools.rb \
+  -o "$(brew --repository microsoft/sqlsimtools)/Formula/sqlsimtools.rb"
+brew trust microsoft/sqlsimtools
+brew install --force-bottle microsoft/sqlsimtools/sqlsimtools
 ```
+
+For an existing local tap, skip `brew tap-new`. The formula is named
+`sqlsimtools`; it installs the public commands `sqlsim`, `sqlpysim`, and
+`sqlsimstudio`. No user-created Python virtual environment is needed: the
+formula installs isolated Python 3.11 and wheels, with the OpenSSL-aware
+`libexec/python` launcher used by both sqlpysim CLI and Studio.
+
+The public release assets are `sqlsimtools-<version>-macos-arm64.tar.gz`
+(binary source payload for the formula), `sqlsimtools.rb`,
+`sqlsimtools-<version>.arm64_sequoia.bottle.tar.gz`, and `SHA256SUMS-macos.txt`.
+Use the formula/bottle installation rather than extracting the payload as
+the normal install path.
 
 Verify the driver and package:
 
 ```bash
 odbcinst -q -d
-chmod +x ./sqlsim/arm64/sqlsim
-./sqlsim/arm64/sqlsim --version
-./sqlsim/arm64/sqlsim --help
+sqlsim --version
+sqlsim --help
 ```
 
 ## First live test
@@ -35,7 +53,7 @@ Prefer an access token for Azure SQL and pass it through standard input:
 az account get-access-token \
   --resource https://database.windows.net \
   --query accessToken -o tsv |
-  ./sqlsim/arm64/sqlsim -S <server>.database.windows.net -d <database> \
+  sqlsim -S <server>.database.windows.net -d <database> \
     -T - -N m -Q "SELECT @@VERSION"
 ```
 
@@ -43,7 +61,7 @@ For SQL authentication, pass the password through standard input:
 
 ```bash
 printf '%s\n' "$SQLSIM_PASSWORD" |
-  ./sqlsim/arm64/sqlsim -S <server> -d <database> -U <user> -P - \
+  sqlsim -S <server> -d <database> -U <user> -P - \
     -N m -Q "SELECT @@VERSION"
 ```
 
@@ -64,8 +82,7 @@ authentication, or SQL authentication.
 
 ## Feedback
 
-Report non-sensitive results through the sqlsimtools macOS ARM64 Private
-Preview channel or the repository welcome discussion:
+Report non-sensitive results through repository issues or the welcome discussion:
 <https://github.com/microsoft/sqlsimtools/discussions/11>.
 
 Include the tool version, macOS version, architecture, ODBC driver version,

@@ -32,9 +32,9 @@ try {
 	Write-Host "`n----------------------------------------`n" -ForegroundColor Cyan
 
 	Write-Host "Example 3: Run queries from file" -ForegroundColor Yellow
-	Write-Host "Command: python sqlpysim.py -S $ServerName -d $DatabaseName -U $Username -P - -C -i ..\sql\01-simple-queries.sql`n" -ForegroundColor Gray
+	Write-Host "Command: python sqlpysim.py -S $ServerName -d $DatabaseName -U $Username -P - -C -i ..\..\..\examples\sql\01-simple-queries.sql`n" -ForegroundColor Gray
 	$plainPassword | python $script -S $ServerName -d $DatabaseName -U $Username -P - -C `
-		-i (Join-Path $PSScriptRoot "..\sql\01-simple-queries.sql")
+		-i (Join-Path $PSScriptRoot "..\..\..\examples\sql\01-simple-queries.sql")
 
 	Write-Host "`n========================================" -ForegroundColor Cyan
 	Write-Host "SQL auth examples completed!" -ForegroundColor Green

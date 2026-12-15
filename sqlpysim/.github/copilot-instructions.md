@@ -105,6 +105,15 @@ and metrics differences:
 
 ## Dependencies
 
+For released macOS 15+ Apple Silicon use, 1.1.0 is Public Preview through the
+versioned `sqlsimtools` Homebrew bottle (see
+`../../INSTALL.md#install-on-macos-arm64-homebrew` from this directory).
+The formula supplies isolated Python 3.11, wheels, and the OpenSSL-aware
+`libexec/python` launcher for both CLI and Studio; no user-created venv is
+needed. Windows ARM64 remains Private Preview. Do not claim human Mac/Safari
+acceptance; signing/notarization are not provided and Gatekeeper must never
+be bypassed. The dependencies below describe source/standalone development.
+
 - Python 3.10+
 - mssql-python driver (`pip install mssql-python`)
 

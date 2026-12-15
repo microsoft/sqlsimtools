@@ -30,22 +30,22 @@ Write-Host "`n----------------------------------------`n" -ForegroundColor Cyan
 # -i = Input SQL file to execute
 
 Write-Host "Test 1: Simple queries" -ForegroundColor Yellow
-$token | python $script -S $server -d $database -T - -i (Join-Path $PSScriptRoot "..\sql\01-simple-queries.sql")
+$token | python $script -S $server -d $database -T - -i (Join-Path $PSScriptRoot "..\..\..\examples\sql\01-simple-queries.sql")
 
 Write-Host "`n----------------------------------------`n" -ForegroundColor Cyan
 
 Write-Host "Test 2: Customer queries" -ForegroundColor Yellow
-$token | python $script -S $server -d $database -T - -i (Join-Path $PSScriptRoot "..\sql\02-customer-queries-adventureworkslt.sql")
+$token | python $script -S $server -d $database -T - -i (Join-Path $PSScriptRoot "..\..\..\examples\sql\02-customer-queries-adventureworkslt.sql")
 
 Write-Host "`n----------------------------------------`n" -ForegroundColor Cyan
 
 Write-Host "Test 3: Product queries" -ForegroundColor Yellow
-$token | python $script -S $server -d $database -T - -i (Join-Path $PSScriptRoot "..\sql\03-product-queries-adventureworkslt.sql")
+$token | python $script -S $server -d $database -T - -i (Join-Path $PSScriptRoot "..\..\..\examples\sql\03-product-queries-adventureworkslt.sql")
 
 Write-Host "`n----------------------------------------`n" -ForegroundColor Cyan
 
 Write-Host "Test 4: Sales queries" -ForegroundColor Yellow
-$token | python $script -S $server -d $database -T - -i (Join-Path $PSScriptRoot "..\sql\04-sales-queries-adventureworkslt.sql")
+$token | python $script -S $server -d $database -T - -i (Join-Path $PSScriptRoot "..\..\..\examples\sql\04-sales-queries-adventureworkslt.sql")
 
 Write-Host "`n========================================" -ForegroundColor Cyan
 Write-Host "Azure basic tests completed!" -ForegroundColor Green

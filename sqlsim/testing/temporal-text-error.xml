@@ -1,0 +1,9 @@
+<replay>
+  <!-- Synthetic negative case: missing raw evidence must not permit fractional truncation. -->
+  <event name="rpc_completed">
+    <data name="object_name"><value>sp_executesql</value></data>
+    <data name="statement"><value><![CDATA[EXEC sp_executesql
+N'SELECT @v',N'@v datetime2(7)','2032-02-29 10:11:12.1991286848']]></value></data>
+    <action name="session_id"><value>7</value></action>
+  </event>
+</replay>

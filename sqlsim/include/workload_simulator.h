@@ -5,6 +5,7 @@
 #include "query_stats.h"
 #include "workload_config.h"
 #include "xel_replay.h"
+#include "connection_barrier.h"
 #include <vector>
 #include <string>
 #include <memory>
@@ -47,6 +48,7 @@ struct WorkloadConfig {
     // Timeout options (in seconds, 0 = driver default)
     int loginTimeout = 0;              // Connection login timeout
     int queryTimeout = 0;              // Query execution timeout
+    int maxRuntime = 0;                // Whole-run cancellation deadline (seconds)
     
     // Output options
     bool verbose = false;              // Show detailed phases and metrics
@@ -80,6 +82,8 @@ struct WorkloadConfig {
     // Replay mode options
     std::string replayMode;                // "fast" or "stress" (empty = not replay mode)
     std::string replayFile;                // Path to XML replay file
+    size_t replayMemoryMiB = 256;          // Retained replay-data/cache budget
+    bool hasReplayMemory = false;
     ReplayData replayData;                 // Parsed replay data (populated by main.cpp)
     
     // Query stats options
@@ -107,6 +111,7 @@ public:
     bool run();
     void stop();
     void printJsonResult() const;
+    bool maxRuntimeReached() const { return maxRuntimeReached_.load(); }
     
     // Results
     const MetricsCollector& getMetrics() const { return metrics_; }
@@ -123,6 +128,16 @@ public:
     WorkloadSimulator& operator=(const WorkloadSimulator&) = delete;
 
 private:
+    void runtimeTimerThread();
+    bool waitForStop(std::chrono::milliseconds delay);
+    std::thread runtimeThread_;
+    std::condition_variable runtimeCV_;
+    std::mutex runtimeMutex_;
+    bool workersFinished_ = false;
+    std::atomic<bool> maxRuntimeReached_{false};
+    std::atomic<uint64_t> cancelledExecutions_{0};
+    std::mutex activeConnectionsMutex_;
+    std::vector<std::weak_ptr<ODBCConnection>> activeConnections_;
     struct ReplayConnectionInfo {
         int worker;
         int64_t capturedSpid;
@@ -155,9 +170,8 @@ private:
     
     // For buffering connection messages to prevent garbled output
     std::vector<std::string> connectionMessages_;
-    std::condition_variable connectionCV_;
     std::mutex connectionMessagesMutex_;
-    std::atomic<int> connectionsCompleted_{0};
+    sqlsim::ConnectionBarrier connectionBarrier_;
     
     // Server identity captured from the first successful connection.
     std::string serverEdition_;
@@ -173,10 +187,6 @@ private:
     // Mutex for thread-safe stderr output and buffered errors
     std::mutex stderrMutex_;
     std::vector<std::string> bufferedErrors_;
-
-    // Serializes result-set writes to stdout. Separate from stderrMutex_ so
-    // error reporting never contends with the result path.
-    std::mutex resultOutputMutex_;
     
     // Querystats snapshot timer
     std::thread snapshotThread_;

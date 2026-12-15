@@ -6,7 +6,7 @@ sqlsimtools offers four ways to run the same kinds of SQL workloads:
 
 - **sqlsim**: a native C++ command-line tool using Microsoft ODBC Driver 18 for low-overhead queries, scripts, concurrent load tests, and workload replay. Public Preview on Windows and Ubuntu x64.
 - **sqlpysim**: a Python command-line port of sqlsim built on Microsoft's `mssql-python` driver. Public Preview; shares sqlsim's core workload interface with documented compatibility gaps.
-- **sqlsim Studio**: a self-contained local browser app that configures, runs, monitors, replays, and compares sqlsim and sqlpysim workloads. Public Preview on Windows x64.
+- **sqlsim Studio**: a self-contained local browser app that configures, runs, monitors, replays, and compares sqlsim and sqlpysim workloads. Public Preview on Windows x64; starting with 1.1.0, also Ubuntu 24.04/26.04 LTS x64, Windows ARM64, and macOS 15+ ARM64 via Homebrew.
 - **sqlsimtools Workload Builder**: a GitHub Copilot custom agent, plus Agent Skills for Copilot, Claude Code, Codex, Cursor, and other clients, that designs, runs, and compares workloads from plain-language requests.
 
 Every command must specify authentication: `-E` (Windows), `-A` (Microsoft Entra), `-T <token>` (access token), or `-U`/`-P` (SQL login). Results can be written as JSON with `-json`. Download releases from https://github.com/microsoft/sqlsimtools/releases/latest.

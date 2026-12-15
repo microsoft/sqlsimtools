@@ -1,9 +1,412 @@
 #include "xel_replay.h"
+#include "file_open_error.h"
 #include <fstream>
 #include <sstream>
 #include <algorithm>
 #include <cctype>
 #include <iostream>
+#include <stdexcept>
+#include <charconv>
+#include <iomanip>
+
+namespace {
+struct SqlToken {
+    size_t begin, end;
+    std::string text;
+    bool literal = false;
+    bool identifier = false;
+};
+
+std::vector<SqlToken> replayTokens(const std::string& sql) {
+    std::vector<SqlToken> tokens;
+    for (size_t i = 0; i < sql.size();) {
+        const auto start = i;
+        const unsigned char c = static_cast<unsigned char>(sql[i]);
+        if (std::isspace(c)) { ++i; continue; }
+        if (sql.compare(i, 2, "--") == 0) {
+            i = sql.find('\n', i + 2);
+            if (i == std::string::npos) break;
+            continue;
+        }
+        if (sql.compare(i, 2, "/*") == 0) {
+            size_t depth = 1; i += 2;
+            while (i < sql.size() && depth) {
+                if (sql.compare(i, 2, "/*") == 0) { ++depth; i += 2; }
+                else if (sql.compare(i, 2, "*/") == 0) { --depth; i += 2; }
+                else ++i;
+            }
+            if (depth) throw std::runtime_error("Unterminated comment in replay RPC");
+            continue;
+        }
+        if (c == '\'' || c == '"' || c == '[') {
+            const char closing = c == '[' ? ']' : static_cast<char>(c);
+            bool closed = false; ++i;
+            while (i < sql.size()) {
+                if (sql[i++] != closing) continue;
+                if (i < sql.size() && sql[i] == closing) { ++i; continue; }
+                closed = true; break;
+            }
+            if (!closed) throw std::runtime_error("Unterminated quoted token in replay RPC");
+            std::string text = c == '\'' ? "" : sql.substr(start + 1, i - start - 2);
+            std::transform(text.begin(), text.end(), text.begin(),
+                [](unsigned char value) { return static_cast<char>(std::tolower(value)); });
+            tokens.push_back({start, i, std::move(text), c == '\'', c != '\''});
+            continue;
+        }
+        if (std::isalnum(c) || c == '@' || c == '_' || c == '#') {
+            while (i < sql.size()) {
+                const auto value = static_cast<unsigned char>(sql[i]);
+                if (!std::isalnum(value) && value != '@' && value != '_' && value != '#' && value != '$') break;
+                ++i;
+            }
+        } else ++i;
+        auto text = sql.substr(start, i - start);
+        std::transform(text.begin(), text.end(), text.begin(),
+            [](unsigned char value) { return static_cast<char>(std::tolower(value)); });
+        tokens.push_back({start, i, std::move(text), false});
+    }
+    return tokens;
+}
+
+std::string trimReplaySql(const std::string& text) {
+    const auto first = text.find_first_not_of(" \t\r\n");
+    return first == std::string::npos ? "" : text.substr(first, text.find_last_not_of(" \t\r\n") - first + 1);
+}
+
+std::string replayArgumentValue(const std::string& argument) {
+    const auto tokens = replayTokens(argument);
+    if (tokens.size() > 2 && tokens[0].text.rfind("@", 0) == 0 && tokens[1].text == "=")
+        return trimReplaySql(argument.substr(tokens[2].begin));
+    return trimReplaySql(argument);
+}
+
+int replayHandleNumber(const std::string& text) {
+    int handle = 0;
+    const auto result = std::from_chars(text.data(), text.data() + text.size(), handle);
+    if (result.ec != std::errc{} || result.ptr != text.data() + text.size() || handle <= 0)
+        throw std::runtime_error("Replay prepared handle must be a positive captured integer");
+    return handle;
+}
+
+bool replayNumberLiteral(const std::string& text) {
+    size_t i = 0;
+    if (i < text.size() && (text[i] == '-' || text[i] == '+')) ++i;
+    size_t digits = 0;
+    while (i < text.size() && std::isdigit(static_cast<unsigned char>(text[i]))) { ++i; ++digits; }
+    if (i < text.size() && text[i] == '.') {
+        ++i;
+        while (i < text.size() && std::isdigit(static_cast<unsigned char>(text[i]))) { ++i; ++digits; }
+    }
+    if (!digits) return false;
+    if (i < text.size() && (text[i] == 'e' || text[i] == 'E')) {
+        ++i;
+        if (i < text.size() && (text[i] == '-' || text[i] == '+')) ++i;
+        const auto start = i;
+        while (i < text.size() && std::isdigit(static_cast<unsigned char>(text[i]))) ++i;
+        if (i == start) return false;
+    }
+    return i == text.size();
+}
+
+struct PreparedReplaySql {
+    std::string sql;
+    std::vector<std::string> names;
+    size_t bytes() const {
+        size_t result = sql.size() + 128;
+        for (const auto& name : names) result += name.size() + sizeof(std::string);
+        return result;
+    }
+};
+
+struct PreparedReplaySession {
+    std::unordered_map<std::string, int> variables;
+    std::unordered_map<int, PreparedReplaySql> handles;
+    size_t bytes = 0;
+};
+
+// XEvent data_stream is a trace RPC record envelope, not a TDS network packet.
+// Only datetime2 payloads are interpreted; other values retain the existing
+// declaration-preserving text path.
+std::vector<std::string> rawReplayTemporalValues(const std::string& hex,
+                                                const std::string& procedure, size_t arguments) {
+    if (hex.empty()) return {};
+    const auto invalid = []() { throw std::runtime_error("Invalid or unsupported replay RPC data_stream"); };
+    const size_t prefix = hex.compare(0, 2, "0x") == 0 || hex.compare(0, 2, "0X") == 0 ? 2 : 0;
+    if ((hex.size() - prefix) % 2 != 0) invalid();
+    const auto digit = [&](char value) -> unsigned {
+        if (value >= '0' && value <= '9') return value - '0';
+        if (value >= 'a' && value <= 'f') return value - 'a' + 10;
+        if (value >= 'A' && value <= 'F') return value - 'A' + 10;
+        invalid(); return 0;
+    };
+    std::vector<unsigned char> data;
+    data.reserve((hex.size() - prefix) / 2);
+    for (size_t i = prefix; i < hex.size(); i += 2)
+        data.push_back(static_cast<unsigned char>((digit(hex[i]) << 4) | digit(hex[i + 1])));
+    const auto number = [&](size_t offset, size_t bytes) -> uint32_t {
+        if (offset > data.size() || bytes > data.size() - offset) invalid();
+        uint32_t value = 0;
+        for (size_t i = 0; i < bytes; ++i) value |= static_cast<uint32_t>(data[offset + i]) << (8 * i);
+        return value;
+    };
+    const auto text = [&](size_t offset, size_t bytes) {
+        if (bytes % 2 || offset > data.size() || bytes > data.size() - offset) invalid();
+        std::string result;
+        for (size_t i = 0; i < bytes; i += 2) {
+            const auto c = number(offset + i, 2);
+            if (c < 32 || c > 126) invalid();
+            result += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        }
+        return result;
+    };
+    if (number(0, 4) != 0 || number(4, 4) != arguments + 1) invalid();
+    const size_t nameBytes = number(8, 2);
+    const auto name = text(10, nameBytes);
+    const auto dot = name.find_last_of('.');
+    if (name.substr(dot == std::string::npos ? 0 : dot + 1) != procedure) invalid();
+    size_t offset = 10 + nameBytes;
+    std::vector<std::string> values(arguments);
+    for (size_t i = 0; i <= arguments; ++i) {
+        const size_t size = number(offset, 4);
+        if (offset > data.size() || size > data.size() - offset || size < 10) invalid();
+        const auto flags = number(offset + 4, 2);
+        const size_t labelBytes = number(offset + 6, 2);
+        const auto type = number(offset + 8, 2);
+        if (labelBytes > size - 10) invalid();
+        const auto label = text(offset + 10, labelBytes);
+        const size_t payload = offset + 10 + labelBytes;
+        const size_t payloadBytes = size - 10 - labelBytes;
+        if (i == arguments) {
+            if (type != 0x438 || flags != 3 || label != "int" || payloadBytes != 4) invalid();
+        } else if (type & 0x400) {
+            invalid();
+        } else if ((type & 0xff) == 0x2a) {
+            if (flags != 0x87 || (type != 0x2a && type != 0x402a) ||
+                label.size() != 12 || label.compare(0, 10, "datetime2(") != 0 ||
+                label[10] < '0' || label[10] > '7' || label[11] != ')') invalid();
+            if (type == 0x402a) {
+                if (payloadBytes != 0) invalid();
+                values[i] = "NULL";
+            } else {
+                if (payloadBytes != 16) invalid();
+                const auto year = number(payload, 2), month = number(payload + 2, 2);
+                const auto day = number(payload + 4, 2), hour = number(payload + 6, 2);
+                const auto minute = number(payload + 8, 2), second = number(payload + 10, 2);
+                const auto fraction = number(payload + 12, 4);
+                const bool leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+                const unsigned days[] = {31, leap ? 29U : 28U, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+                const unsigned scale = label[10] - '0';
+                uint32_t unit = 1;
+                for (unsigned place = scale; place < 9; ++place) unit *= 10;
+                if (year < 1 || year > 9999 || month < 1 || month > 12 || day < 1 ||
+                    day > days[month - 1] || hour > 23 || minute > 59 || second > 59 ||
+                    fraction >= 1000000000 || fraction % unit != 0) invalid();
+                std::ostringstream value;
+                value << '\'' << std::setfill('0') << std::setw(4) << year << '-'
+                    << std::setw(2) << month << '-' << std::setw(2) << day << 'T'
+                    << std::setw(2) << hour << ':' << std::setw(2) << minute << ':' << std::setw(2) << second;
+                if (scale) value << '.' << std::setw(static_cast<int>(scale)) << fraction / unit;
+                value << '\'';
+                values[i] = value.str();
+            }
+        }
+        offset += size;
+    }
+    if (offset != data.size()) invalid();
+    return values;
+}
+
+// Only executable tokens participate: strings, comments and quoted identifiers
+// must not manufacture handle assignments or split an RPC at a trailing SELECT.
+std::vector<std::string> normalizeReplayRpc(ReplayEvent& event, PreparedReplaySession& state,
+                                          size_t& stateBytes, size_t budget) {
+    const auto charge = [&](size_t bytes) {
+        if (bytes > budget - stateBytes)
+            throw std::runtime_error("Replay prepared-statement metadata exceeds memory budget");
+        stateBytes += bytes; state.bytes += bytes;
+    };
+    if (event.eventType == ReplayEventType::RpcResetConnection) {
+        stateBytes -= state.bytes; state = PreparedReplaySession{};
+        return {};
+    }
+    const bool batch = event.eventType == ReplayEventType::SqlBatchCompleted;
+    const bool executeSql = event.eventType == ReplayEventType::RpcExecuteSql;
+    if (batch && event.statementText.find('@') == std::string::npos) return {};
+    const auto tokens = replayTokens(event.statementText);
+    size_t procedure = tokens.size();
+    if (!batch) {
+        for (size_t i = 0; i < tokens.size(); ++i) {
+            if (tokens[i].literal || (tokens[i].text != "sp_prepare" && tokens[i].text != "sp_prepexec" &&
+                tokens[i].text != "sp_execute" && tokens[i].text != "sp_unprepare" &&
+                tokens[i].text != "sp_executesql")) continue;
+            size_t prefix = i;
+            while (prefix >= 2 && tokens[prefix - 1].text == ".") prefix -= 2;
+            if (prefix == 0 || tokens[prefix - 1].text == "exec" || tokens[prefix - 1].text == "execute") {
+                procedure = i; break;
+            }
+        }
+        if (procedure == tokens.size()) throw std::runtime_error("Cannot locate prepared RPC call");
+    }
+    for (size_t i = 0; i + 2 < procedure; ++i) {
+        const bool declaration = tokens[i].text == "declare" && tokens[i + 2].text == "int";
+        const bool assignment = (tokens[i].text == "set" || tokens[i].text == "select") && tokens[i + 2].text == "=";
+        if ((!declaration && !assignment) || tokens[i].identifier || tokens[i + 1].identifier ||
+            tokens[i + 1].text.rfind("@", 0) != 0) continue;
+        const auto& name = tokens[i + 1].text;
+        const auto prior = state.variables.find(name);
+        if (prior != state.variables.end()) {
+            const auto bytes = name.size() + 96;
+            stateBytes -= bytes; state.bytes -= bytes; state.variables.erase(prior);
+        }
+        const auto valueIndex = i + (declaration ? 4 : 3);
+        if (valueIndex >= procedure || (declaration && tokens[i + 3].text != "=")) continue;
+        if (valueIndex + 1 < procedure) {
+            const auto& next = tokens[valueIndex + 1].text;
+            if (next != ";" && next != "exec" && next != "execute" && next != "declare" &&
+                next != "set" && next != "select") continue;
+        }
+        const auto& number = tokens[valueIndex].text;
+        int handle = 0;
+        const auto parsed = std::from_chars(number.data(), number.data() + number.size(), handle);
+        if (parsed.ec != std::errc{} || parsed.ptr != number.data() + number.size() || handle <= 0) continue;
+        charge(name.size() + 96);
+        state.variables[name] = handle;
+    }
+    if (batch) return {};
+
+    std::vector<std::string> args;
+    size_t start = tokens[procedure].end;
+    size_t end = event.statementText.size();
+    int depth = 0;
+    for (size_t i = procedure + 1; i < tokens.size(); ++i) {
+        const auto& token = tokens[i];
+        if (token.literal) continue;
+        if (depth == 0 && (token.text == ";" || token.text == "select" || token.text == "exec" ||
+            token.text == "execute" || token.text == "declare")) { end = token.begin; break; }
+        if (token.text == "(") ++depth;
+        else if (token.text == ")") --depth;
+        if (depth == 0 && token.text == ",") {
+            args.push_back(trimReplaySql(event.statementText.substr(start, token.begin - start)));
+            start = token.end;
+        }
+    }
+    const auto last = trimReplaySql(event.statementText.substr(start, end - start));
+    if (!last.empty()) args.push_back(last);
+    if (args.empty()) throw std::runtime_error(executeSql ? "Missing sp_executesql SQL" : "Missing prepared RPC handle");
+    const auto temporalValues = rawReplayTemporalValues(event.rpcDataStream, tokens[procedure].text, args.size());
+    std::string{}.swap(event.rpcDataStream);
+    if (!executeSql) {
+        const auto handleTokens = replayTokens(replayArgumentValue(args[0]));
+        if (handleTokens.empty() || handleTokens.size() > 2 ||
+            (handleTokens.size() == 2 && handleTokens[1].text != "output" && handleTokens[1].text != "out"))
+            throw std::runtime_error("Unsupported prepared RPC handle expression");
+        const auto& handleText = handleTokens[0].text;
+        if (handleText.rfind("@", 0) == 0) {
+            const auto found = state.variables.find(handleText);
+            if (found == state.variables.end()) throw std::runtime_error("Unresolved captured prepared-handle variable " + handleText);
+            event.prepareHandle = found->second;
+        } else event.prepareHandle = replayHandleNumber(handleText);
+    }
+
+    const auto eraseHandle = [&]() {
+        const auto found = state.handles.find(event.prepareHandle);
+        if (found != state.handles.end()) {
+            const auto bytes = found->second.bytes();
+            stateBytes -= bytes; state.bytes -= bytes; state.handles.erase(found);
+        }
+    };
+    if (event.eventType == ReplayEventType::RpcUnprepare) {
+        if (args.size() != 1) throw std::runtime_error("Unexpected sp_unprepare arguments");
+        eraseHandle(); return {};
+    }
+
+    size_t valuesStart = 1;
+    PreparedReplaySql immediate;
+    if (executeSql || event.eventType == ReplayEventType::RpcPrepare || event.eventType == ReplayEventType::RpcPrepExec) {
+        if (!executeSql && args.size() < 3) throw std::runtime_error("Missing prepared RPC definitions or SQL");
+        if (event.eventType == ReplayEventType::RpcPrepare && args.size() > 4)
+            throw std::runtime_error("Unexpected sp_prepare arguments");
+        PreparedReplaySql definition;
+        const auto definitions = args.size() > 1 ? replayArgumentValue(args[1]) : "NULL";
+        const auto sql = replayArgumentValue(args[executeSql ? 0 : 2]);
+        const auto sqlTokens = replayTokens(sql);
+        const auto isString = [](const std::vector<SqlToken>& value) {
+            return (value.size() == 1 && value[0].literal) ||
+                (value.size() == 2 && value[0].text == "n" && value[1].literal);
+        };
+        if (!isString(sqlTokens)) throw std::runtime_error("Prepared RPC SQL must be a captured string literal");
+        definition.sql = std::string("EXEC sys.sp_executesql ") + (sqlTokens.size() == 1 ? "N" : "") + sql;
+        const auto definitionTokens = replayTokens(definitions);
+        if (!(definitionTokens.size() == 1 && definitionTokens[0].text == "null")) {
+            if (!isString(definitionTokens)) throw std::runtime_error("Prepared RPC definitions must be NULL or a string literal");
+            definition.sql += ", " + (definitionTokens.size() == 1 ? std::string("N") : std::string()) + definitions;
+            const auto& literal = definitionTokens.back();
+            const auto declaration = definitions.substr(literal.begin + 1, literal.end - literal.begin - 2);
+            int nesting = 0;
+            bool expectName = true;
+            for (const auto& token : replayTokens(declaration)) {
+                if (expectName) {
+                    if (token.text.rfind("@", 0) != 0) throw std::runtime_error("Invalid prepared parameter declaration");
+                    definition.names.push_back(token.text); expectName = false;
+                } else if (token.text == "output" || token.text == "out") {
+                    throw std::runtime_error("Prepared RPC output parameters are not supported");
+                }
+                if (token.text == "(") ++nesting;
+                else if (token.text == ")") --nesting;
+                else if (token.text == "," && nesting == 0) expectName = true;
+            }
+        }
+        for (size_t i = 0; i < definition.names.size(); ++i) definition.sql += ", ?";
+        if (executeSql) immediate = std::move(definition);
+        else {
+            eraseHandle(); charge(definition.bytes());
+            state.handles.emplace(event.prepareHandle, std::move(definition));
+        }
+        valuesStart = executeSql ? std::min(size_t(2), args.size()) : 3;
+    }
+    const PreparedReplaySql* definition = &immediate;
+    if (!executeSql) {
+        const auto found = state.handles.find(event.prepareHandle);
+        if (found == state.handles.end())
+            throw std::runtime_error("Unresolved captured prepared handle " + std::to_string(event.prepareHandle) +
+                " in session " + std::to_string(event.sessionId));
+        definition = &found->second;
+    }
+    event.parameterizedSql = definition->sql;
+    if (event.eventType == ReplayEventType::RpcPrepare) return {};
+    if (args.size() - valuesStart != definition->names.size())
+        throw std::runtime_error("Prepared RPC parameter count does not match captured definitions");
+    std::vector<std::string> values(definition->names.size());
+    for (size_t i = valuesStart; i < args.size(); ++i) {
+        const auto valueTokens = replayTokens(args[i]);
+        size_t position = i - valuesStart;
+        if (valueTokens.size() > 2 && valueTokens[0].text.rfind("@", 0) == 0 && valueTokens[1].text == "=") {
+            const auto name = std::find(definition->names.begin(), definition->names.end(), valueTokens[0].text);
+            if (name == definition->names.end()) throw std::runtime_error("Unknown named prepared RPC parameter");
+            position = static_cast<size_t>(name - definition->names.begin());
+        }
+        if (!values[position].empty()) throw std::runtime_error("Duplicate prepared RPC parameter");
+        values[position] = replayArgumentValue(args[i]);
+        const auto parsed = replayTokens(values[position]);
+        if (parsed.empty()) throw std::runtime_error("Missing prepared RPC parameter value");
+        values[position] = values[position].substr(parsed.front().begin, parsed.back().end - parsed.front().begin);
+        const bool string = (parsed.size() == 1 && parsed[0].literal) ||
+            (parsed.size() == 2 && parsed[0].text == "n" && parsed[1].literal);
+        const bool binary = parsed.size() == 1 && parsed[0].text.rfind("0x", 0) == 0 &&
+            parsed[0].text.size() % 2 == 0 && std::all_of(parsed[0].text.begin() + 2, parsed[0].text.end(),
+                [](unsigned char c) { return std::isxdigit(c) != 0; });
+        if (!string && !binary && !(parsed.size() == 1 && parsed[0].text == "null") &&
+            !replayNumberLiteral(values[position]))
+            throw std::runtime_error("Prepared RPC values must be captured literals, not variables or expressions");
+        if (!temporalValues.empty() && !temporalValues[i].empty()) {
+            if (!string && !(parsed.size() == 1 && parsed[0].text == "null"))
+                throw std::runtime_error("Raw replay datetime2 parameter does not match captured argument");
+            values[position] = temporalValues[i];
+        }
+    }
+    return values;
+}
+}
 
 // ============================================================================
 // XML Entity Decoding
@@ -83,11 +486,12 @@ bool XelReplayParser::skipWhitespace(const std::string& xml, size_t& pos) {
 }
 
 std::string XelReplayParser::parseQuotedValue(const std::string& xml, size_t& pos) {
-    if (pos >= xml.size() || xml[pos] != '"') return "";
+    if (pos >= xml.size() || (xml[pos] != '"' && xml[pos] != '\'')) return "";
+    const char quote = xml[pos];
     ++pos; // skip opening quote
     
     size_t start = pos;
-    while (pos < xml.size() && xml[pos] != '"') {
+    while (pos < xml.size() && xml[pos] != quote) {
         ++pos;
     }
     std::string value = xml.substr(start, pos - start);
@@ -128,11 +532,15 @@ bool XelReplayParser::parseAttributes(const std::string& xml, size_t& pos,
         std::string attrName = xml.substr(nameStart, pos - nameStart);
         
         skipWhitespace(xml, pos);
-        if (pos >= xml.size() || xml[pos] != '=') continue;
+        if (attrName.empty() || pos >= xml.size() || xml[pos] != '=') return false;
         ++pos; // skip '='
         skipWhitespace(xml, pos);
         
         // Parse attribute value
+        if (pos >= xml.size() || (xml[pos] != '"' && xml[pos] != '\'')) return false;
+        const char quote = xml[pos];
+        const size_t quoteEnd = xml.find(quote, pos + 1);
+        if (quoteEnd == std::string::npos) return false;
         std::string attrValue = parseQuotedValue(xml, pos);
         
         XmlAttribute attr;
@@ -244,6 +652,22 @@ bool XelReplayParser::parseElement(const std::string& xml, size_t& pos,
     while (pos < xml.size()) {
         skipWhitespace(xml, pos);
         if (pos >= xml.size()) break;
+        if (xml.compare(pos, 2, "<?") == 0) {
+            const auto end = xml.find("?>", pos + 2);
+            if (end == std::string::npos) { errorMsg = "Unterminated processing instruction"; return false; }
+            pos = end + 2; continue;
+        }
+        if (xml.compare(pos, 4, "<!--") == 0) {
+            const auto end = xml.find("-->", pos + 4);
+            if (end == std::string::npos) { errorMsg = "Unterminated comment"; return false; }
+            pos = end + 3; continue;
+        }
+        if (xml.compare(pos, 9, "<![CDATA[") == 0) {
+            const auto end = xml.find("]]>", pos + 9);
+            if (end == std::string::npos) { errorMsg = "Unterminated CDATA section"; return false; }
+            element.textContent += xml.substr(pos + 9, end - pos - 9);
+            pos = end + 3; continue;
+        }
         
         // Check for closing tag
         if (pos + 1 < xml.size() && xml[pos] == '<' && xml[pos + 1] == '/') {
@@ -251,6 +675,12 @@ bool XelReplayParser::parseElement(const std::string& xml, size_t& pos,
             size_t closeEnd = xml.find('>', pos);
             if (closeEnd == std::string::npos) {
                 errorMsg = "Unterminated closing tag for <" + element.tag + ">";
+                return false;
+            }
+            auto closing = xml.substr(pos + 2, closeEnd - pos - 2);
+            while (!closing.empty() && std::isspace(static_cast<unsigned char>(closing.back()))) closing.pop_back();
+            if (closing != element.tag) {
+                errorMsg = "Mismatched closing tag for <" + element.tag + ">";
                 return false;
             }
             pos = closeEnd + 1;
@@ -270,72 +700,161 @@ bool XelReplayParser::parseElement(const std::string& xml, size_t& pos,
             while (pos < xml.size() && xml[pos] != '<') {
                 ++pos;
             }
-            element.textContent = decodeXmlEntities(xml.substr(textStart, pos - textStart));
+            element.textContent += decodeXmlEntities(xml.substr(textStart, pos - textStart));
         }
     }
     
-    return true;
+    errorMsg = "Unterminated element <" + element.tag + ">";
+    return false;
 }
 
-bool XelReplayParser::parseXml(const std::string& xml, std::string& errorMsg) {
-    size_t pos = 0;
-    
-    // Skip BOM if present
-    if (xml.size() >= 3 && 
-        static_cast<unsigned char>(xml[0]) == 0xEF &&
-        static_cast<unsigned char>(xml[1]) == 0xBB &&
-        static_cast<unsigned char>(xml[2]) == 0xBF) {
-        pos = 3;
-    }
-    
-    skipWhitespace(xml, pos);
-    
-    // Skip XML declaration if present
-    if (pos + 1 < xml.size() && xml[pos] == '<' && xml[pos + 1] == '?') {
-        size_t endPI = xml.find("?>", pos);
-        if (endPI != std::string::npos) {
-            pos = endPI + 2;
+bool XelReplayParser::parseStream(std::istream& input, std::string& errorMsg, size_t memoryBytes) {
+    std::vector<std::string> stack;
+    std::unordered_map<int64_t, size_t> sessions;
+    std::string buffer;
+    bool rootSeen = false, closed = false;
+    size_t sessionBytes = 0;
+    size_t preparedBytes = 0;
+    std::unordered_map<int64_t, PreparedReplaySession> preparedSessions;
+    std::string previousTimestamp;
+    bool chronological = true;
+    const auto fail = [&](const std::string& message) { errorMsg = message; return false; };
+    const auto append = [&](const std::string& text) {
+        if (text.size() > memoryBytes / 4 - buffer.size())
+            throw std::runtime_error("Replay XML element exceeds one quarter of replay memory budget");
+        buffer += text;
+    };
+    const auto finishChild = [&]() {
+        XmlElement child;
+        size_t position = 0;
+        if (!parseElement(buffer, position, child, errorMsg, 1)) return false;
+        if (child.tag == "event") {
+            auto event = processEventElement(child);
+            if (event.timestamp < previousTimestamp) chronological = false;
+            previousTimestamp = event.timestamp;
+            ++data_.totalEvents;
+            const bool skipped = event.eventType == ReplayEventType::Skipped;
+            if (skipped) ++data_.skippedEvents; else ++data_.replayableEvents;
+            data_.allEvents.append(std::move(event));
         }
+        buffer.clear();
+        return true;
+    };
+    if (input.peek() == 0xEF) {
+        input.get();
+        if (input.get() != 0xBB || input.get() != 0xBF) return fail("Invalid replay XML BOM");
     }
-    
-    skipWhitespace(xml, pos);
-    
-    // Parse root element
-    XmlElement root;
-    if (!parseElement(xml, pos, root, errorMsg, 0)) {
-        return false;
-    }
-    
-    if (root.tag != "replay") {
-        errorMsg = "Expected root element <replay>, got <" + root.tag + ">";
-        return false;
-    }
-    
-    // Process each <event> child
-    constexpr size_t MAX_REPLAY_EVENTS = 100000;
-    for (const auto& child : root.children) {
-        if (child.tag != "event") continue;
-
-        if (data_.totalEvents >= MAX_REPLAY_EVENTS) {
-            errorMsg = "Replay XML exceeds maximum event count of " + std::to_string(MAX_REPLAY_EVENTS);
-            return false;
+    char c;
+    while (input.get(c)) {
+        if (c != '<') {
+            if (stack.size() > 1) append(std::string(1, c));
+            else if (!std::isspace(static_cast<unsigned char>(c))) return fail("Unexpected text outside replay event");
+            continue;
         }
-        
-        ReplayEvent event = processEventElement(child);
-        data_.totalEvents++;
-        
-        if (event.eventType == ReplayEventType::Skipped) {
-            data_.skippedEvents++;
+        std::string token(1, '<');
+        char quote = 0;
+        bool complete = false;
+        while (input.get(c)) {
+            if (token.size() >= memoryBytes / 4) return fail("Replay XML token exceeds memory budget");
+            token += c;
+            if (token.compare(0, 4, "<!--") == 0) {
+                complete = token.size() >= 7 && token.compare(token.size() - 3, 3, "-->") == 0;
+            } else if (token.compare(0, 9, "<![CDATA[") == 0) {
+                complete = token.size() >= 12 && token.compare(token.size() - 3, 3, "]]>") == 0;
+            } else if (token.compare(0, 2, "<?") == 0) {
+                complete = token.size() >= 4 && token.compare(token.size() - 2, 2, "?>") == 0;
+            } else {
+                if (quote) { if (c == quote) quote = 0; }
+                else if (c == '\'' || c == '"') quote = c;
+                else if (c == '>') complete = true;
+            }
+            if (complete) break;
+        }
+        if (!complete) return fail("Unterminated replay XML token");
+        if (token.compare(0, 4, "<!--") == 0 || token.compare(0, 2, "<?") == 0) {
+            if (stack.size() > 1) append(token);
+            continue;
+        }
+        if (token.compare(0, 9, "<![CDATA[") == 0) {
+            if (stack.size() <= 1) return fail("CDATA outside replay event");
+            append(token); continue;
+        }
+        if (token.compare(0, 2, "<!") == 0) return fail("Replay XML declarations are not supported");
+        const bool closing = token.size() > 2 && token[1] == '/';
+        size_t start = closing ? 2 : 1, end = start;
+        while (end < token.size() && token[end] != '>' && token[end] != '/' &&
+               !std::isspace(static_cast<unsigned char>(token[end]))) ++end;
+        const auto name = token.substr(start, end - start);
+        if (name.empty()) return fail("Empty replay XML tag");
+        const bool selfClosing = token.size() > 2 && token[token.size() - 2] == '/';
+        if (!rootSeen) {
+            if (closing || name != "replay") return fail("Expected root element <replay>, got <" + name + ">");
+            XmlElement root;
+            size_t position = 0;
+            const auto header = selfClosing ? token : token.substr(0, token.size() - 1) + "/>";
+            if (!parseElement(header, position, root, errorMsg, 0)) return false;
+            rootSeen = true; closed = selfClosing;
+            if (!closed) stack.push_back(name);
+            continue;
+        }
+        if (closed) return fail("Unexpected content after </replay>");
+        if (closing) {
+            if (stack.empty() || stack.back() != name) return fail("Mismatched replay XML closing tag");
+            for (size_t i = end; i + 1 < token.size(); ++i)
+                if (!std::isspace(static_cast<unsigned char>(token[i]))) return fail("Invalid replay XML closing tag");
+            if (stack.size() > 1) append(token);
+            stack.pop_back();
+            if (stack.empty()) closed = true;
+            else if (stack.size() == 1 && !finishChild()) return false;
         } else {
-            data_.replayableEvents++;
+            append(token);
+            if (!selfClosing) {
+                stack.push_back(name);
+                if (stack.size() > 65) return fail("Replay XML exceeds maximum nesting depth of 64");
+            } else if (stack.size() == 1 && !finishChild()) return false;
         }
-        
-        data_.allEvents.push_back(std::move(event));
     }
-    
-    // Group events into sessions
-    groupEventsBySessions();
-    
+    if (input.bad()) return fail("Replay XML read failed");
+    if (!rootSeen) return fail("Replay file is empty or has no <replay> root");
+    if (!closed) return fail("Unterminated replay XML");
+    // XEvent buffers can reach the file out of timestamp order, even within a session.
+    if (!chronological) data_.allEvents = data_.allEvents.chronologicalSequence();
+    for (auto it = data_.allEvents.begin(); it != data_.allEvents.end(); ++it) {
+        auto event = *it;
+        const bool parameterized = event.eventType == ReplayEventType::RpcExecuteSql ||
+            event.eventType == ReplayEventType::RpcPrepExec ||
+            event.eventType == ReplayEventType::RpcPrepare || event.eventType == ReplayEventType::RpcExecute ||
+            event.eventType == ReplayEventType::RpcUnprepare;
+        if (parameterized || event.eventType == ReplayEventType::SqlBatchCompleted ||
+            event.eventType == ReplayEventType::RpcResetConnection) {
+            const auto values = normalizeReplayRpc(event, preparedSessions[event.sessionId], preparedBytes, memoryBytes / 8);
+            for (const auto& value : values) {
+                const auto type = inferParamType(value);
+                // Preserve numeric literals for conversion by the captured SQL declaration.
+                const auto bindingType = type == ReplayParamType::Binary || type == ReplayParamType::Null
+                    ? type : ReplayParamType::WVarChar;
+                auto parameterValue = stripQuotes(value, type == ReplayParamType::WVarChar);
+                if (type == ReplayParamType::Binary) parameterValue.erase(0, 2);
+                event.parameters.emplace_back(bindingType, parameterValue, type == ReplayParamType::Null);
+            }
+            if (parameterized) data_.allEvents.replace(it.id(), event);
+        }
+        if (event.eventType == ReplayEventType::Skipped) continue;
+        const auto sessionId = event.sessionId;
+        if (sessions.find(sessionId) == sessions.end()) {
+            sessionBytes += sizeof(ReplaySession) + 128 + 2 * event.databaseName.size();
+            if (sessionBytes > memoryBytes / 8)
+                throw std::runtime_error("Replay session metadata exceeds memory budget");
+            ReplaySession session;
+            session.sessionId = sessionId; session.databaseName = event.databaseName;
+            session.events = data_.allEvents.session();
+            sessions.emplace(sessionId, data_.sessions.size());
+            data_.sessions.push_back(std::move(session));
+        }
+        auto& session = data_.sessions[sessions.at(sessionId)];
+        if (event.eventType == ReplayEventType::RpcResetConnection) session.usesPooling = true;
+        session.events.appendId(it.id());
+    }
     return true;
 }
 
@@ -383,6 +902,7 @@ ReplayEvent XelReplayParser::processEventElement(const XmlElement& element) {
         if (child.tag == "data") {
             if (nameAttr == "object_name") dataObjectName = valueText;
             else if (nameAttr == "statement") dataStatement = valueText;
+            else if (nameAttr == "data_stream") event.rpcDataStream = valueText;
             else if (nameAttr == "batch_text") dataBatchText = valueText;
             else if (nameAttr == "result") {
                 // Result field: 0=OK, 1=Error, 2=Abort
@@ -431,30 +951,10 @@ ReplayEvent XelReplayParser::processEventElement(const XmlElement& element) {
         switch (event.eventType) {
             case ReplayEventType::RpcExecuteSql:
             case ReplayEventType::RpcPrepExec:
-                parseExecuteSqlParams(event);
-                break;
-                
             case ReplayEventType::RpcPrepare:
-                // For sp_prepare, the statement is the SQL to prepare
-                // The prepare handle comes from the statement text as well
-                parseExecuteSqlParams(event);
-                break;
-                
             case ReplayEventType::RpcExecute:
-                // sp_execute has a handle reference and parameters
-                // Extract handle from statement text
-                if (!event.statementText.empty()) {
-                    // Statement text for sp_execute typically starts with the handle
-                    // The format is handle number followed by parameter values
-                    parseExecuteSqlParams(event);
-                }
-                break;
-                
             case ReplayEventType::RpcUnprepare:
-                // sp_unprepare just has the handle
-                if (!event.statementText.empty()) {
-                    try { event.prepareHandle = std::stoi(event.statementText); } catch (...) {}
-                }
+                // Resolved in capture order with per-session prepared state.
                 break;
                 
             case ReplayEventType::RpcUserProc:
@@ -468,6 +968,10 @@ ReplayEvent XelReplayParser::processEventElement(const XmlElement& element) {
     else {
         event.eventType = ReplayEventType::Skipped;
     }
+    if (event.eventType != ReplayEventType::RpcExecuteSql && event.eventType != ReplayEventType::RpcPrepExec &&
+        event.eventType != ReplayEventType::RpcPrepare && event.eventType != ReplayEventType::RpcExecute &&
+        event.eventType != ReplayEventType::RpcUnprepare)
+        std::string{}.swap(event.rpcDataStream);
     
     return event;
 }
@@ -599,31 +1103,6 @@ std::string XelReplayParser::stripQuotes(const std::string& value, bool isNvarch
     return value;
 }
 
-std::string XelReplayParser::replaceParamMarkers(const std::string& sql) {
-    // Replace @P1, @P2, ... and @pN with ? markers
-    std::string result;
-    result.reserve(sql.size());
-    
-    for (size_t i = 0; i < sql.size(); ++i) {
-        if (sql[i] == '@' && i + 1 < sql.size() && 
-            (sql[i + 1] == 'P' || sql[i + 1] == 'p')) {
-            // Check if this is @P<digits> or @p<digits>
-            size_t j = i + 2;
-            while (j < sql.size() && std::isdigit(static_cast<unsigned char>(sql[j]))) {
-                ++j;
-            }
-            if (j > i + 2) {
-                // Replace @P<n> with ?
-                result += '?';
-                i = j - 1;
-                continue;
-            }
-        }
-        result += sql[i];
-    }
-    return result;
-}
-
 std::vector<std::string> XelReplayParser::splitParamValues(const std::string& paramList) {
     return splitTopLevelArgs(paramList, 0);
 }
@@ -671,91 +1150,6 @@ std::vector<std::string> XelReplayParser::splitTopLevelArgs(const std::string& t
     }
     
     return args;
-}
-
-void XelReplayParser::parseExecuteSqlParams(ReplayEvent& event) {
-    // sp_executesql statement text from XEvent trace looks like:
-    //   exec sp_executesql N'SELECT @p1 AS val',N'@p1 INT',42
-    //   exec sp_executesql N'SELECT @p1 AS val, @p2 AS label',N'@p1 INT, @p2 NVARCHAR(50)',99,N'replay_test'
-    //
-    // Structure: exec sp_executesql <inner_sql>, <param_defs>, <val1>, <val2>, ...
-    // All three components are top-level comma-separated, but commas inside N'...' must be skipped.
-    //
-    // We need to:
-    // 1. Extract the inner SQL (first N'...' argument)
-    // 2. Replace @p1, @p2, ... with ? markers
-    // 3. Skip the param definitions (second N'...' argument)
-    // 4. Extract the remaining values as parameters
-    
-    if (event.statementText.empty()) return;
-    
-    const std::string& text = event.statementText;
-    
-    // Find "sp_executesql " (case-insensitive) to locate where args begin
-    std::string lower = text;
-    std::transform(lower.begin(), lower.end(), lower.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    
-    size_t spPos = lower.find("sp_executesql ");
-    if (spPos == std::string::npos) {
-        // Can't parse — leave as SQLExecDirect fallback
-        event.parameterizedSql = event.statementText;
-        return;
-    }
-    
-    size_t argsStart = spPos + 14; // length of "sp_executesql "
-    
-    // Split the arguments at top-level commas (not inside quotes)
-    std::vector<std::string> args = splitTopLevelArgs(text, argsStart);
-    
-    if (args.empty()) {
-        event.parameterizedSql = event.statementText;
-        return;
-    }
-    
-    // First arg: inner SQL (e.g., N'SELECT @p1 AS val')
-    std::string innerSql = args[0];
-    // Strip N'...' wrapping
-    if (innerSql.size() >= 3 && (innerSql[0] == 'N' || innerSql[0] == 'n') && innerSql[1] == '\'') {
-        innerSql = innerSql.substr(2, innerSql.size() - 3);
-        // Unescape doubled single quotes
-        std::string unescaped;
-        unescaped.reserve(innerSql.size());
-        for (size_t i = 0; i < innerSql.size(); ++i) {
-            unescaped += innerSql[i];
-            if (innerSql[i] == '\'' && i + 1 < innerSql.size() && innerSql[i + 1] == '\'') {
-                ++i; // skip doubled quote
-            }
-        }
-        innerSql = unescaped;
-    }
-    
-    // Replace @p1, @p2, @P1, @P2, etc. with ? markers
-    event.parameterizedSql = replaceParamMarkers(innerSql);
-    
-    // If we only have 1 arg (no params), we're done — just execute the inner SQL directly
-    if (args.size() <= 1) {
-        return;
-    }
-    
-    // Second arg is param definitions (e.g., N'@p1 INT, @p2 NVARCHAR(50)') — skip it
-    // Remaining args are the actual parameter values
-    if (args.size() > 2) {
-        for (size_t i = 2; i < args.size(); ++i) {
-            std::string val = args[i];
-            // Trim whitespace
-            size_t start = val.find_first_not_of(" \t\r\n");
-            size_t end = val.find_last_not_of(" \t\r\n");
-            if (start != std::string::npos) {
-                val = val.substr(start, end - start + 1);
-            }
-            
-            ReplayParamType ptype = inferParamType(val);
-            bool isNull = (ptype == ReplayParamType::Null);
-            std::string pval = stripQuotes(val, ptype == ReplayParamType::WVarChar);
-            event.parameters.emplace_back(ptype, pval, isNull);
-        }
-    }
 }
 
 void XelReplayParser::parseProcParams(ReplayEvent& event) {
@@ -871,80 +1265,28 @@ void XelReplayParser::parseProcParams(ReplayEvent& event) {
 // Session Grouping
 // ============================================================================
 
-void XelReplayParser::groupEventsBySessions() {
-    // Group events by session_id, preserving order
-    std::unordered_map<int64_t, size_t> sessionIndex;
-    
-    for (auto& event : data_.allEvents) {
-        if (event.eventType == ReplayEventType::Skipped) continue;
-        
-        auto it = sessionIndex.find(event.sessionId);
-        if (it == sessionIndex.end()) {
-            sessionIndex[event.sessionId] = data_.sessions.size();
-            ReplaySession session;
-            session.sessionId = event.sessionId;
-            session.databaseName = event.databaseName;
-            
-            if (event.eventType == ReplayEventType::RpcResetConnection) {
-                session.usesPooling = true;
-            } else {
-                session.events.push_back(event);
-            }
-            
-            data_.sessions.push_back(std::move(session));
-        } else {
-            auto& session = data_.sessions[it->second];
-            if (event.eventType == ReplayEventType::RpcResetConnection) {
-                session.usesPooling = true;
-            } else {
-                session.events.push_back(event);
-            }
-        }
-    }
-}
-
 // ============================================================================
 // File Parsing Entry Point
 // ============================================================================
 
-bool XelReplayParser::parseFile(const std::string& filePath, std::string& errorMsg) {
-    // Read the entire file
+bool XelReplayParser::parseFile(const std::string& filePath, std::string& errorMsg, size_t memoryBytes) {
+    data_ = ReplayData{};
+    errno = 0;
     std::ifstream file(filePath, std::ios::binary);
     if (!file.is_open()) {
-        errorMsg = "Cannot open replay file: " + filePath;
+        const int openError = errno;
+        errorMsg = "Cannot open replay file: " + filePath + " (" + describeFileOpenFailure(filePath, openError) + ")";
         return false;
     }
     
-    // Get file size for validation
-    file.seekg(0, std::ios::end);
-    auto fileSize = file.tellg();
-    file.seekg(0, std::ios::beg);
-    
-    if (fileSize == 0) {
-        errorMsg = "Replay file is empty: " + filePath;
-        return false;
-    }
-    
-    // Limit file size to prevent memory issues (100 MB)
-    const auto MAX_FILE_SIZE = static_cast<std::streamoff>(100 * 1024 * 1024);
-    if (fileSize > MAX_FILE_SIZE) {
-        errorMsg = "Replay file exceeds maximum size of 100 MB: " + filePath;
-        return false;
-    }
-    
-    std::string xml;
     try {
-        xml.resize(static_cast<size_t>(fileSize));
-    } catch (const std::bad_alloc&) {
-        errorMsg = "Out of memory reading replay file: " + filePath;
-        return false;
+        data_.allEvents = ReplayEvents::create(memoryBytes);
+        if (parseStream(file, errorMsg, memoryBytes)) { data_.allEvents.seal(); return true; }
+    } catch (const std::exception& error) {
+        errorMsg = error.what();
     }
-    
-    file.read(&xml[0], fileSize);
-    file.close();
-    
-    // Parse the XML
-    return parseXml(xml, errorMsg);
+    data_ = ReplayData{};
+    return false;
 }
 
 // ============================================================================
@@ -958,41 +1300,7 @@ void XelReplayParser::buildStressSequence() {
     // - Keep all other events
     // - Sort by timestamp
     
-    std::vector<ReplayEvent> stressEvents;
-    stressEvents.reserve(data_.replayableEvents);
-    
-    for (const auto& event : data_.allEvents) {
-        switch (event.eventType) {
-            case ReplayEventType::RpcPrepare:
-            case ReplayEventType::RpcUnprepare:
-            case ReplayEventType::RpcResetConnection:
-            case ReplayEventType::Skipped:
-                // Skip these in stress mode
-                break;
-                
-            case ReplayEventType::RpcExecute:
-                // Promote sp_execute to a one-shot execution
-                // In stress mode, we replay the statement text directly
-                if (!event.statementText.empty()) {
-                    ReplayEvent promoted = event;
-                    promoted.eventType = ReplayEventType::RpcExecuteSql; // Treat as one-shot
-                    stressEvents.push_back(std::move(promoted));
-                }
-                break;
-                
-            default:
-                stressEvents.push_back(event);
-                break;
-        }
-    }
-    
-    // Sort by timestamp
-    std::sort(stressEvents.begin(), stressEvents.end(),
-              [](const ReplayEvent& a, const ReplayEvent& b) {
-                  return a.timestamp < b.timestamp;
-              });
-    
-    data_.allEvents = std::move(stressEvents);
+    data_.allEvents = data_.allEvents.stressSequence();
 }
 
 // ============================================================================

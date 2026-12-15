@@ -14,22 +14,63 @@ specific item, open a
 | --- | --- | --- |
 | `sqlsim` | Windows x64, Windows ARM64, and Ubuntu x64 | Public Preview. |
 | `sqlpysim` | Source distribution validated on Windows x64 and Ubuntu 24.04 and 26.04 LTS x64 | Public Preview; compatibility work continues. |
-| `sqlsim Studio` | v1.0 Public Preview on Windows x64 | Ubuntu x64, Windows ARM64, and macOS ARM64 are in invitation-only Private Preview pending platform validation; macOS also requires signing and notarization decisions. |
+| `sqlsim Studio` | Public Preview on Windows x64; from 1.1.0 also Ubuntu x64, Windows ARM64, and macOS 15+ ARM64 via Homebrew | Platform-specific real-browser/desktop and fresh live coverage gaps remain explicit; Public Preview is not blanket acceptance. |
 
-Platform support targets SQL Server 2019, 2022, and 2025, Azure SQL Database,
-Azure SQL Managed Instance, and SQL database in Microsoft Fabric.
+Platform support targets SQL Server, Azure SQL Database, Azure SQL Managed
+Instance, and SQL database in Microsoft Fabric. Starting with 1.1.0, SQL Server
+2025 is fully tested and validated. Earlier SQL Server versions are expected to
+work but are not fully tested and verified; please
+[report problems](https://github.com/microsoft/sqlsimtools/issues/new/choose).
 
 ## Open
 
 ### Testing and validation
 
+- **Automate transitive NuGet audit enforcement (deferred beyond 1.1.0).**
+  [#54](https://github.com/microsoft/sqlsimtools/issues/54) tracks severity
+  policy and automatic Studio CI/release enforcement. Per the 2026-12-09
+  maintainer decision, this automation is not a 1.1.0 blocker. A fresh
+  transitive NuGet audit and verification of the final RC's packaged
+  dependencies remain required; an unavailable audit feed is not a clean audit.
+- **Investigate local native Azure SQL connection loss (deferred beyond 1.1.0).**
+  [#52](https://github.com/microsoft/sqlsimtools/issues/52) tracks the local
+  Windows x64 Entra run that authenticated successfully but later encountered
+  `08S01` communication-link failures. Compare a bounded long-lived sqlsim
+  connection with an independent ODBC client on the same target/auth/network
+  path and correlate diagnostics before assigning a root cause.
+  **Not a 1.1.0 blocker**, per the 2026-12-07 maintainer decision. Native local
+  full-suite coverage remains incomplete, not passed; the earlier ARM64
+  Redirect/SQL-auth success and local Python Entra passes remain separate.
+- **Diagnose GitHub-hosted runner Entra/OIDC login (deferred, 2026-12-07).**
+  [Run 47549616002](https://github.com/microsoft/sqlsimtools/actions/runs/47549616002)
+  obtained a GitHub OIDC token but Azure login returned `AADSTS53003` before
+  SQL access. Inspect the correlated Entra sign-in's failure details and
+  Conditional Access evaluation with an authorized tenant reader; the current
+  account cannot read these logs. The caller was a user-assigned managed
+  identity, so do not assume a standard workload-identity Conditional Access
+  policy applies or weaken policies without evidence and approval.
+  Acceptance: an approved GitHub federated identity obtains an Azure SQL token,
+  both engines pass live authentication checks, and temporary resources and
+  credentials are verified removed. **Not a 1.1.0 release blocker:** the
+  maintainer chose local Entra validation for release sign-off for now.
+  Local Windows x64 token queries pass in both engines. sqlpysim local Entra
+  smoke/full suites now pass; native full coverage is incomplete, with local
+  connection investigation deferred in #52. This does not establish hosted OIDC or ARM64
+  Entra coverage.
+  See the [release validation decision](RELEASE-PLAN-1.1.0.md#local-entra-release-validation-decision-2026-12-07).
+- **Collect real-Mac Homebrew feedback (non-blocking for 1.1.0).**
+  Waiting for private tester replies was waived by the maintainer on
+  2026-12-14. Keep human clean-Mac/quarantine/Safari acceptance explicitly
+  unverified and investigate reported launch blockers. CI success does not
+  establish human acceptance; see the
+  [release plan](RELEASE-PLAN-1.1.0.md#from-plan-to-release).
 - **Maintain macOS as a tested platform, not just a volunteer preview.**
   Follow [MACOS-SUPPORT-PLAN.md](MACOS-SUPPORT-PLAN.md): continuously validate
   extracted packages and the shared tester kit on Apple Silicon; evaluate
   maintainer-owned live-testing backends before selecting or provisioning one;
-  and complete clean-install, browser, signing/notarization, and release gates
-  before promoting each tool. Tester feedback supplements rather than replaces
-  a repeatable maintainer-owned validation baseline.
+  and track clean-install/browser gaps separately from the required automated
+  release/bottle checks. Tester feedback supplements rather than replaces a
+  repeatable maintainer-owned validation baseline.
 - **Close the sqlpysim workload and live-telemetry gaps.** Agreed as the next
   piece of work, in this order, because the three share plumbing and together
   restore what Studio currently disables for the Python engine:
@@ -165,10 +206,11 @@ Azure SQL Managed Instance, and SQL database in Microsoft Fabric.
 
 - **Provide a bash equivalent of `replay/convert-xel.ps1`.** Linux users cannot
   currently capture a trace for replay without PowerShell.
-- **Complete macOS ARM64 validation and decide its release path.** The native
-  Apple Silicon build, offline smoke tests, and packaging already succeed in
-  CI. Promotion to Public Preview depends on live validation against a real SQL
-  target on Apple Silicon and a decision on signing and notarization.
+- **Extend macOS ARM64 validation.** The 1.1.0 release path is a versioned
+  Homebrew bottle for all three tools. Keep automated source/kit/bottle gates
+  maintained and revalidate relevant runtime/driver changes. Obtain additional
+  clean-Mac and actual Safari evidence without claiming hosted CI establishes
+  Gatekeeper acceptance on testers' Macs.
 - **Publish release asset checksums.** Generating a `SHA256SUMS` file as part of
   the release workflow would let users verify downloads.
 - **Offer HTML reporting from sqlsim Studio.** Studio exports the canonical
@@ -180,17 +222,25 @@ Azure SQL Managed Instance, and SQL database in Microsoft Fabric.
   future revision should generate both reports directly from the Results and
   Compare views, reusing the shipped generators rather than reimplementing
   them in the browser.
-- **Adopt `mssql-python` 1.16.0 in sqlpysim.** 1.0.0 stays on 1.15.0; see
-  "sqlpysim stays on `mssql-python` 1.15.0 for now" in
-  [RELEASE-NOTES.md](RELEASE-NOTES.md). 1.16.0 passed the Windows x64 suites on
-  2026-10-13 (smoke 53/53, full 93/93, unit 21/21). Because it adds the Rust
-  runtime `mssql-python-rs`, before moving the pin: run the Ubuntu x64 and
-  Windows ARM64 suites, test Azure SQL Database with access-token and Microsoft
-  Entra authentication, confirm how 1.16.0 chooses between the Rust runtime and
-  the bundled ODBC driver, then update `requirements.txt`, `setup.py`,
-  `.github/driver-versions.json`, DRIVER-COMPATIBILITY.md, and RELEASE-NOTES.md.
-  The Windows test details are recorded in
-  [#15](https://github.com/microsoft/sqlsimtools/issues/15).
+- **Whole-run cancellation deadline (1.1.0, [#49](https://github.com/microsoft/sqlsimtools/issues/49)).**
+  `-maxruntime <seconds>` is implemented locally for sqlsim and sqlpysim.
+  Existing JSON `duration_seconds` remains graceful and `-t` remains a
+  per-query timeout. Native builds and live tests pass; source-built Python
+  driver 1.19.0 passes Windows x64 live smoke 53/53 and full suite 94/94.
+  Published-wheel and remaining platform validation remain release gates.
+  See the contract and validation status
+  in [RELEASE-PLAN-1.1.0.md](RELEASE-PLAN-1.1.0.md#maximum-runtime-feature-contract).
+- **Adopt `mssql-python` 1.19.0 in sqlpysim (1.1.0 candidate).** Its public
+  `Cursor.cancel()` API is required for `-maxruntime`, so older drivers are not
+  supported for the complete 1.1.0 feature set. Both requirements and package
+  metadata pin 1.19.0. Published-wheel checks now pass on Windows x64 and Ubuntu
+  x64 against SQL Server 2025, Windows ARM64 against Azure SQL with SQL auth,
+  and local Windows x64 Azure SQL Entra for Python. Native local Entra full
+  coverage remains incomplete and its investigation is deferred in #52.
+  See [Driver Compatibility](DRIVER-COMPATIBILITY.md) and the
+  [release plan](RELEASE-PLAN-1.1.0.md) for exact evidence and final candidate
+  checks. The machine-readable release baseline remains at the last published
+  1.0.0 version, 1.15.0, until RC sign-off; do not treat it as the 1.1.0 minimum.
 - **Compute sqlsim's displayed batch total in 64-bit arithmetic.** The
   "Total batches to execute" line and the JSON `total_batches` value multiply
   threads, iterations, and batches as `int` before widening
@@ -415,16 +465,6 @@ in [RELEASE-NOTES.md](RELEASE-NOTES.md); the rest are internal improvements.
   with self-signed certificates, so it needs a major-version decision, a
   migration note, and a Studio warning when trust is enabled for a remote
   server.
-- **Reassess release signing and provenance if distribution expands.** The
-  current sample/Public Preview tools can remain unsigned while their limited
-  distribution does not justify certificate, identity-validation, and signing
-  infrastructure. Revisit this if SmartScreen warnings become a support
-  burden, enterprise customers require a verified publisher or application
-  allow-listing, or the tools move beyond sample/preview use. Windows would use
-  Authenticode through Azure Artifact Signing for executables produced by this
-  repository. Linux would use authenticated checksums and build provenance for
-  release archives rather than per-ELF signing. Public macOS distribution
-  remains separately gated on Developer ID signing and notarization.
 - **Additional workload simulators.** TPC-inspired transactional and analytical
   workloads, and a vector search simulator. See the Futures section of
   [PROJECT-GUIDE.md](PROJECT-GUIDE.md) for what each would measure. Any

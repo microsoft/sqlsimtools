@@ -84,7 +84,7 @@ public:
 
     void reset();
     void printRuntime() const;
-    void printSummary() const;
+    void printSummary(bool queryStatsPrinted = false) const;
     void printJsonMetrics() const;  // Print metrics in JSON format
     void printJsonClose() const;     // Print success status and close JSON document
     

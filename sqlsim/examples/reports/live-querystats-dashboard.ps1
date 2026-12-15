@@ -54,19 +54,19 @@
 
 .EXAMPLE
     # Live dashboard for mixed workload
-    .\live-querystats-dashboard.ps1 -SqlFile examples\sql\08-mixed-workload-adventureworkslt.sql -Threads 8 -Iterations 200
+    .\live-querystats-dashboard.ps1 -SqlFile ..\examples\sql\08-mixed-workload-adventureworkslt.sql -Threads 8 -Iterations 200
 
 .EXAMPLE
     # Live dashboard for workload JSON with varied threads/iterations per query
-    .\live-querystats-dashboard.ps1 -WorkloadScript examples\workload\mixed-workload-adventureworkslt.json -DatabaseName AdventureWorksLT
+    .\live-querystats-dashboard.ps1 -WorkloadScript ..\examples\workload\mixed-workload-adventureworkslt.json -DatabaseName AdventureWorksLT
 
 .EXAMPLE
     # Live dashboard for workload file
-    .\live-querystats-dashboard.ps1 -WorkloadFile examples\workload\workload-test.json
+    .\live-querystats-dashboard.ps1 -WorkloadFile ..\examples\workload\workload-test.json
 
 .EXAMPLE
     # Live dashboard on custom port
-    .\live-querystats-dashboard.ps1 -SqlFile examples\sql\08-mixed-workload-adventureworkslt.sql -Port 9090 -Threads 16 -Iterations 500
+    .\live-querystats-dashboard.ps1 -SqlFile ..\examples\sql\08-mixed-workload-adventureworkslt.sql -Port 9090 -Threads 16 -Iterations 500
 #>
 
 param(
@@ -95,9 +95,9 @@ if (-not $SqlFile -and -not $WorkloadFile -and -not $Query) {
     Write-Host "Usage: Provide -SqlFile, -WorkloadFile, -WorkloadScript, or -Query." -ForegroundColor Yellow
     Write-Host ""
     Write-Host "Examples:" -ForegroundColor Gray
-    Write-Host "  .\live-querystats-dashboard.ps1 -SqlFile examples\sql\08-mixed-workload-adventureworkslt.sql -Threads 8 -Iterations 200" -ForegroundColor Gray
-    Write-Host "  .\live-querystats-dashboard.ps1 -WorkloadScript examples\workload\mixed-workload-adventureworkslt.json -DatabaseName AdventureWorksLT" -ForegroundColor Gray
-    Write-Host "  .\live-querystats-dashboard.ps1 -WorkloadFile examples\workload\workload-test.json" -ForegroundColor Gray
+    Write-Host "  .\live-querystats-dashboard.ps1 -SqlFile ..\examples\sql\08-mixed-workload-adventureworkslt.sql -Threads 8 -Iterations 200" -ForegroundColor Gray
+    Write-Host "  .\live-querystats-dashboard.ps1 -WorkloadScript ..\examples\workload\mixed-workload-adventureworkslt.json -DatabaseName AdventureWorksLT" -ForegroundColor Gray
+    Write-Host "  .\live-querystats-dashboard.ps1 -WorkloadFile ..\examples\workload\workload-test.json" -ForegroundColor Gray
     exit 1
 }
 

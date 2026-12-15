@@ -54,6 +54,7 @@ TEST_NAMES=(
   "Connection Pooling Reuses Physical Connection"
   "Connection Pooling Is Off By Default"
   "SQL Error Detection"
+  "Maximum Runtime Cancellation"
   "Invalid Server"
   "Multiple GO Batches"
   "GO in Query String"
@@ -247,8 +248,12 @@ test_cmd "Help Display" "Verify help text is shown" 0 "usage:" -- -h
 test_cmd "Version Display" "Show version information" 0 "sqlpysim" -- --version
 test_cmd "No Arguments" "Run without arguments shows error" 1 "" --
 test_cmd "Simple Query" "Execute simple query" 0 "Total Runtime:" -- "${BASE_AUTH[@]}" -Q "SELECT 1" -q
-# The PowerShell suite hardcodes -E here, which forces Kerberos on Linux.
-test_cmd "Default Localhost" "Connect without explicit -S" 0 "Total Runtime:" -- "${BASE_AUTH[@]}" -Q "SELECT 1" -q
+if { [ "$SERVER" = "localhost" ] || [ "$SERVER" = "127.0.0.1" ]; } && [ -z "$USERNAME" ] && [ -z "$TOKEN" ]; then
+  test_cmd "Default Localhost" "Connect without explicit -S" 0 "Total Runtime:" -- -d "$DATABASE" -E -C -Q "SELECT 1" -q
+else
+  echo "${YELLOW}TEST: Default Localhost${RESET}"
+  _skip "requires the local default instance with integrated authentication"
+fi
 test_cmd "Verbose Output" "Verify verbose mode shows phases" 0 "\[PHASE" -- "${BASE_AUTH[@]}" -Q "SELECT 1" -v -q
 test_cmd "Batch Terminology" "Output uses 'batches' not 'queries'" 0 "Batches in workload" -- "${BASE_AUTH[@]}" -Q "SELECT 1" -q
 test_cmd "Multiple Iterations" "Run 5 iterations with 2 threads" 0 "Total Runtime:" -- "${BASE_AUTH[@]}" -Q "SELECT 1" -n 2 -r 5 -q
@@ -283,12 +288,12 @@ _skip "Windows Authentication requires a domain-joined Kerberos host"
 
 section "CONNECTION STRING TESTS"
 
-if [ -n "$USERNAME" ] && [ -z "$TOKEN" ]; then
+if [ -z "$USERNAME" ] && [ -z "$TOKEN" ]; then
   test_cmd "Connection String Mode" "Execute using -c connection string" 0 "Total Runtime:" -- \
-    -c "Server=$SERVER;Database=$DATABASE;UID=$USERNAME;PWD=$PASSWORD;TrustServerCertificate=yes" -Q "SELECT 1" -q
+    -c "Server=$SERVER;Database=$DATABASE;Trusted_Connection=yes;TrustServerCertificate=yes" -Q "SELECT 1" -q
 else
   echo "${YELLOW}TEST: Connection String Mode${RESET}"
-  _skip "Not applicable for token/Entra auth"
+  _skip "raw connection strings have no stdin-secret transport; requires integrated authentication"
 fi
 
 test_cmd "Connection String And Components Are Mutually Exclusive" \
@@ -335,6 +340,17 @@ test_condition "Connection Pooling Is Off By Default" \
   "$([ "$unpooled_count" -eq 3 ] && echo 0 || echo 1)"
 
 section "ERROR HANDLING TESTS"
+
+# The deadline includes login; Azure needs time to reach active-query cancellation.
+runtime_limit=1
+[ "$IS_AZURE" -eq 1 ] && runtime_limit=5
+runtime_out="$(with_secret "$PYTHON" "$SQLPYSIM" "${BASE_AUTH[@]}" -Q "WAITFOR DELAY '00:00:10'; SELECT 1" -n 2 -maxruntime "$runtime_limit" -json -q)"
+runtime_exit=$?
+if [ "$runtime_exit" -eq 0 ] && "$PYTHON" -c 'import json,sys; r=json.load(sys.stdin); limit=int(sys.argv[1]); sys.exit(0 if r["success"] and r["stop_reason"] == "maxruntime" and r["cancelled_executions"] == 2 and r["metrics"]["total_runtime_seconds"] < limit+4 else 1)' "$runtime_limit" <<<"$runtime_out"; then
+  test_condition "Maximum Runtime Cancellation" "Cancel active work at the whole-run deadline and retain final JSON" 0
+else
+  test_condition "Maximum Runtime Cancellation" "Cancel active work at the whole-run deadline and retain final JSON" 1
+fi
 
 test_cmd "SQL Error Detection" "Detect invalid object error" 1 "" -- \
   "${BASE_AUTH[@]}" -Q "SELECT * FROM nonexistent_table_xyz" -q
@@ -572,7 +588,7 @@ rm -rf "$WORKLOAD_DIR"
 
 section "EXAMPLE FILE TESTS"
 
-EXAMPLE="$SCRIPT_DIR/examples/sql/01-simple-queries.sql"
+EXAMPLE="$SCRIPT_DIR/../examples/sql/01-simple-queries.sql"
 if [ -f "$EXAMPLE" ]; then
   test_cmd "Example: 01-simple-queries.sql" "Execute catalog view queries (works on any database)" 0 "Total Runtime:" -- \
     "${BASE_AUTH[@]}" -i "$EXAMPLE" -q

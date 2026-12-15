@@ -5,6 +5,14 @@
 
 ## Prerequisites Check (Recommended First Step)
 
+For released 1.1.0+ macOS 15+ Apple Silicon use, prefer the versioned
+`sqlsimtools` Homebrew bottle:
+[installation guide](../INSTALL.md#install-on-macos-arm64-homebrew) and
+[macOS guide](MACOS-PRIVATE-PREVIEW.md). It supplies isolated Python 3.11,
+wheels, and the OpenSSL-aware `libexec/python` launcher for CLI and Studio;
+no user-created venv or manual pip setup is required. Run `sqlpysim` on PATH.
+The instructions below apply to source/standalone Python setups.
+
 Before installing, check that Python 3.10 or later is available, then after
 installing the requirements below, check that the `mssql-python` driver imports:
 
@@ -16,6 +24,32 @@ python -c "import mssql_python; print('mssql-python', mssql_python.__version__)"
 To check everything the source test suites need, including ODBC connectivity
 and the AdventureWorksLT fixture, run `..\scripts\check-test-prerequisites.ps1`
 from this directory.
+
+## Microsoft package-feed proxy (Windows)
+
+If your environment requires Microsoft's package-feed proxy, run these
+commands **before installing dependencies**:
+
+```powershell
+py -m pip config set global.index-url https://packagefeedproxy.microsoft.io/pypi/simple/
+py -m pip config list -v
+```
+
+The first command persists pip's package-index setting; it is not a
+repository-local change. The second shows the configuration files and
+settings pip loads so you can check which index is selected. If you use an
+activated virtual environment, you can replace `py` with `python` to inspect
+pip with that interpreter.
+
+Then use the normal installation commands below without an explicit
+`--index-url https://pypi.org/simple`, which would override the configured
+proxy. A `PIP_INDEX_URL` environment variable also overrides the configuration
+file. Other environments can keep their existing package-index configuration.
+
+Configuring the proxy does not guarantee that the pinned driver version is
+available in that feed. If pip cannot find it, check feed availability rather
+than downgrading the requirement or treating a source build as validation of
+the published wheel.
 
 ## Quick Install
 
@@ -58,7 +92,12 @@ python --version
 
 The mssql-python driver is Microsoft's native Python driver for SQL Server. Its wheels include the native connectivity layer, so no separately installed ODBC driver is required.
 
-The current tested pin is `mssql-python==1.15.0`.
+The 1.1.0 candidate pin is `mssql-python==1.19.0`, required for the
+`Cursor.cancel()` API used by `-maxruntime`. Earlier Windows x64 live smoke
+and full results apply to 1.18.0, not this new candidate. Revalidation of
+1.19.0 on Windows, Ubuntu, and Azure is pending. The full suites include a
+maximum-runtime cancellation check; unit tests exercise execute, fetch,
+next-result cancellation, retry delays, and final JSON.
 For ongoing policy and cadence, see [../DRIVER-COMPATIBILITY.md](../DRIVER-COMPATIBILITY.md).
 
 **Install:**

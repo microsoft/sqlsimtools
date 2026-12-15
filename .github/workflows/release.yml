@@ -43,6 +43,15 @@ jobs:
           $ref = if ([string]::IsNullOrEmpty($env:INPUT_VERSION)) { $env:REF_NAME } else { $env:INPUT_VERSION }
           ./release/check-release-version.ps1 -Version $ref
 
+      - name: Test release asset staging
+        shell: pwsh
+        run: |
+          Install-Module Pester -MinimumVersion 5.0 -Force -Scope CurrentUser
+          $result = Invoke-Pester -Path ./scripts/tests/release-assets.Tests.ps1 -PassThru
+          if ($result.FailedCount -gt 0 -or $result.PassedCount -eq 0) {
+            throw 'Release asset staging tests failed.'
+          }
+
   # -------------------------------------------------------------------------
   # 1. Build sqlsim (multi-arch). publish.ps1 produces one install root with
   #    sqlsim/x64 and sqlsim/ARM64; split it into per-architecture ZIPs. Then
@@ -65,9 +74,14 @@ jobs:
           Write-Host "Version: $v"
 
       - name: Install pandoc
-        uses: pandoc/actions/setup@86321b6dd4675f5014c611e05088e10d4939e09e # v1
-        with:
-          version: '3.5'
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'pandoc.zip'
+          Invoke-WebRequest 'https://github.com/jgm/pandoc/releases/download/3.5/pandoc-3.5-windows-x86_64.zip' -OutFile $archive
+          Expand-Archive -LiteralPath $archive -DestinationPath $env:RUNNER_TEMP
+          $pandoc = Join-Path $env:RUNNER_TEMP 'pandoc-3.5'
+          if (-not (Test-Path (Join-Path $pandoc 'pandoc.exe'))) { throw 'Pandoc executable missing after extraction.' }
+          $pandoc | Out-File -FilePath $env:GITHUB_PATH -Append
 
       - name: Run sqlsim publish.ps1 (builds x64 + ARM64, generates HTML)
         shell: pwsh
@@ -203,7 +217,15 @@ jobs:
           verify='${{ runner.temp }}/verify/sqlsimstudio-linux-x64'
           mkdir -p "$out" "$verify"
 
+          cp release/studio-release-README.md "$src/README.md"
           archive="$out/sqlsimstudio-${{ steps.ver.outputs.version }}-linux-x64.tar.gz"
+          export STUDIO_ROOT="$src"
+          export RELEASE_VERSION='${{ steps.ver.outputs.version }}'
+          pwsh -NoProfile -Command '
+            @{schemaVersion=1;releaseStage="Public Preview";runtime="linux-x64";version=$env:RELEASE_VERSION;
+              commit=$env:GITHUB_SHA;buildUrl="$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID";
+              validation="Native packaging/offline checks"} |
+              ConvertTo-Json | Set-Content (Join-Path $env:STUDIO_ROOT "BUILD-INFO.json") -Encoding utf8'
           tar -C "$src" -czf "$archive" .
           tar -C "$verify" -xzf "$archive"
 
@@ -216,10 +238,11 @@ jobs:
           test -f "$verify/CONFIGURATION.md"
           test -f "$verify/examples/README.md"
           test -f "$verify/examples/convert-workload-for-studio.ps1"
-          test -f "$verify/examples/any-database/workload/demo-workload.json"
-          test -f "$verify/examples/any-database/sql/light-query.sql"
-          test -f "$verify/examples/any-database/replay/catalog-replay.xml"
-          test -f "$verify/examples/adventureworkslt/replay/portable-replay.xml"
+          test -f "$verify/examples/workload/any-database/demo-workload.json"
+          test -f "$verify/examples/sql/any-database/light-query.sql"
+          test -f "$verify/examples/replay/catalog-replay.xml"
+          test -f "$verify/examples/replay/portable-replay.xml"
+          test -f "$verify/tutorials/README.md"
           test -f "$verify/.github/skills/sqlsimstudio/SKILL.md"
           test -f "$verify/LICENSE"
           test -f "$verify/THIRD-PARTY-NOTICES.md"
@@ -259,9 +282,14 @@ jobs:
         run: python -m pip install -r sqlpysim/requirements.txt
 
       - name: Install pandoc
-        uses: pandoc/actions/setup@86321b6dd4675f5014c611e05088e10d4939e09e # v1
-        with:
-          version: '3.5'
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'pandoc.zip'
+          Invoke-WebRequest 'https://github.com/jgm/pandoc/releases/download/3.5/pandoc-3.5-windows-x86_64.zip' -OutFile $archive
+          Expand-Archive -LiteralPath $archive -DestinationPath $env:RUNNER_TEMP
+          $pandoc = Join-Path $env:RUNNER_TEMP 'pandoc-3.5'
+          if (-not (Test-Path (Join-Path $pandoc 'pandoc.exe'))) { throw 'Pandoc executable missing after extraction.' }
+          $pandoc | Out-File -FilePath $env:GITHUB_PATH -Append
 
       - name: Run sqlpysim publish.ps1
         shell: pwsh
@@ -354,13 +382,14 @@ jobs:
             'sqlsimstudio/sqlsimstudio-cleanup.ps1',
             'sqlsimstudio/LICENSE',
             'sqlsimstudio/THIRD-PARTY-NOTICES.md',
-            'sqlsimstudio/examples/README.md',
-            'sqlsimstudio/examples/convert-workload-for-studio.ps1',
-            'sqlsimstudio/examples/any-database/workload/demo-workload.json',
-            'sqlsimstudio/examples/any-database/replay/catalog-replay.xml',
-            'sqlsimstudio/examples/adventureworkslt/README.md',
-            'sqlsimstudio/examples/adventureworkslt/replay/portable-replay.xml',
-            'sqlsimstudio/examples/sql/live-progress-monitor-lt.sql',
+            'examples/README.md',
+            'examples/convert-workload-for-studio.ps1',
+            'tutorials/README.md',
+            'examples/workload/any-database/demo-workload.json',
+            'examples/replay/catalog-replay.xml',
+            'examples/sql/adventureworkslt/README.md',
+            'examples/replay/portable-replay.xml',
+            'examples/sql/live-progress-monitor-lt.sql',
             'sqlsim/x64/sqlsim.exe',
             'sqlsim/examples/results/index-baseline.json',
             'sqlsim/replay/convert-xel.ps1',
@@ -401,12 +430,48 @@ jobs:
           path: ${{ runner.temp }}/bundle-artifacts/*.zip
           if-no-files-found: error
   # -------------------------------------------------------------------------
+  build-macos:
+    needs: verify-version
+    uses: ./.github/workflows/release-macos.yml
+    with:
+      version: ${{ github.event.inputs.version || github.ref_name }}
+
+  build-studio-platforms:
+    needs: [verify-version, build-sqlsim-linux]
+    uses: ./.github/workflows/release-studio.yml
+    with:
+      version: ${{ github.event.inputs.version || github.ref_name }}
+
+  stage-assets:
+    needs: [build-sqlsim, build-sqlsim-linux, build-sqlpysim, build-sqlsimtools, build-macos, build-studio-platforms]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          path: ${{ runner.temp }}/all
+          merge-multiple: true
+      - name: Stage and verify all public release assets
+        shell: pwsh
+        env:
+          INPUT_VERSION: ${{ github.event.inputs.version || github.ref_name }}
+        run: |
+          & ./release/stage-release-assets.ps1 `
+            -ArtifactDirectory (Join-Path $env:RUNNER_TEMP 'all') `
+            -OutputDirectory (Join-Path $env:RUNNER_TEMP 'release-assets') `
+            -Version ($env:INPUT_VERSION -replace '^v', '')
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: public-release-assets
+          path: ${{ runner.temp }}/release-assets/*
+          if-no-files-found: error
+
   # 3. On tag pushes only, create the draft GitHub Release and attach all
   #    public assets. workflow_dispatch runs stop after artifact upload.
   # -------------------------------------------------------------------------
   release:
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: [build-sqlsim, build-sqlsim-linux, build-sqlpysim, build-sqlsimtools]
+    needs: stage-assets
     runs-on: windows-latest
     permissions:
       contents: write
@@ -437,8 +502,17 @@ jobs:
             '| --- | --- | --- |'
             "| sqlsim, Windows | Microsoft ODBC Driver 18 for SQL Server | $($drivers.odbcDriver18.windows) |"
             "| sqlsim, Ubuntu | Microsoft ODBC Driver 18 for SQL Server | $($drivers.odbcDriver18.ubuntu) |"
+            "| sqlsim, macOS | Microsoft ODBC Driver 18 for SQL Server | $($drivers.odbcDriver18.macos) |"
             "| sqlpysim | mssql-python | $($drivers.mssqlPython) |"
             "| sqlsim Studio Query Store collection | Microsoft.Data.SqlClient | $sqlClient |"
+            ''
+            '## macOS ARM64 (macOS 15+)'
+            ''
+            'Public Preview for all three tools via the versioned Homebrew bottle. Follow [installation and upgrade instructions](https://github.com/${{ github.repository }}/blob/v${{ steps.ver.outputs.version }}/INSTALL.md#install-on-macos-arm64-homebrew).'
+            ''
+            '## Studio Ubuntu x64 and Windows ARM64'
+            ''
+            'Public Preview via standalone versioned archives. The Linux archive is verified unchanged on Ubuntu 24.04 and 26.04, and Windows ARM64 is built and executed natively. See [installation and upgrades](https://github.com/${{ github.repository }}/blob/v${{ steps.ver.outputs.version }}/INSTALL.md#install-studio-on-ubuntu-x64).'
             ''
             'Newer 18.x ODBC and 1.x mssql-python releases are supported on a best-effort basis until validated. See [DRIVER-COMPATIBILITY.md](https://github.com/${{ github.repository }}/blob/v${{ steps.ver.outputs.version }}/DRIVER-COMPATIBILITY.md).'
           )
@@ -446,21 +520,11 @@ jobs:
           $body | Set-Content -Path $path -Encoding utf8
           Get-Content $path
 
-      - name: Download all per-tool artifacts
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - name: Download validated public assets
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          path: ${{ runner.temp }}/all
-          merge-multiple: true
-
-      - name: Stage release assets
-        shell: pwsh
-        run: |
-          # Attaches the five versioned packages; the README links to the
-          # latest release page rather than to fixed file names.
-          & ./release/stage-release-assets.ps1 `
-            -ArtifactDirectory (Join-Path $env:RUNNER_TEMP 'all') `
-            -OutputDirectory (Join-Path $env:RUNNER_TEMP 'release-assets') `
-            -Version '${{ steps.ver.outputs.version }}'
+          name: public-release-assets
+          path: ${{ runner.temp }}/release-assets
       - name: Create draft Release with auto-generated notes
         uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3
         with:

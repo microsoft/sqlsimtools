@@ -8,11 +8,15 @@ on:
     branches: [main]
     paths:
       - 'sqlpysim/**'
+      - 'examples/**'
+      - 'tutorials/**'
       - '.github/workflows/sqlpysim-ci.yml'
   push:
     branches: [main]
     paths:
       - 'sqlpysim/**'
+      - 'examples/**'
+      - 'tutorials/**'
       - '.github/workflows/sqlpysim-ci.yml'
   workflow_dispatch:
 

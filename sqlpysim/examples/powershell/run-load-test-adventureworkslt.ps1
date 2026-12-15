@@ -41,7 +41,7 @@ Write-Host "========================================`n" -ForegroundColor Cyan
 # -r = Iterations per thread
 # -q = Quiet mode (suppress result output)
 
-$workload = Join-Path $PSScriptRoot '..\sql\08-mixed-workload-adventureworkslt.sql'
+$workload = Join-Path $PSScriptRoot '..\..\..\examples\sql\08-mixed-workload-light-adventureworkslt.sql'
 $loadTest = 1
 foreach ($threads in 1, 5, 10, 25, 50) {
     Invoke-Example "Load Test $loadTest`: $threads thread$(if ($threads -gt 1) { 's' }) x 50 iterations" @('-S', 'localhost', '-d', 'AdventureWorksLT', '-E', '-C', '-i', $workload, '-n', "$threads", '-r', '50', '-q')

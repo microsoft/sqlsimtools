@@ -95,7 +95,9 @@ try {
     Add-Tree -Source $sqlpysimRoot -Destination $stage
 
     # Studio's private engine copies and skill folder are replaced by the bundle's.
-    Add-Tree -Source $studioRoot -Destination (Join-Path $stage 'sqlsimstudio') -ExcludeTopLevel @('sqlsim', 'sqlpysim', '.github')
+    Add-Tree -Source $studioRoot -Destination (Join-Path $stage 'sqlsimstudio') -ExcludeTopLevel @('sqlsim', 'sqlpysim', '.github', 'examples', 'tutorials')
+    Add-Tree -Source (Join-Path $studioRoot 'examples') -Destination (Join-Path $stage 'examples')
+    Add-Tree -Source (Join-Path $studioRoot 'tutorials') -Destination (Join-Path $stage 'tutorials')
     Add-Tree -Source (Join-Path $studioRoot '.github') -Destination (Join-Path $stage '.github')
 
     $readme = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'sqlsimtools-bundle-README.md') -Raw

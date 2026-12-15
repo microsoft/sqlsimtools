@@ -77,7 +77,9 @@ Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'CONFIGURATION.md') -Destination
 if ($Runtime -eq 'osx-arm64') {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'MACOS-PRIVATE-PREVIEW.md') -Destination $output -Force
 }
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'examples') -Destination $output -Recurse -Force
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\examples') -Destination $output -Recurse -Force
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\tutorials') -Destination $output -Recurse -Force
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'examples\convert-workload-for-studio.ps1') -Destination (Join-Path $output 'examples') -Force
 $studioSkillDirectory = Join-Path $output '.github\skills\sqlsimstudio'
 New-Item -ItemType Directory -Path $studioSkillDirectory -Force | Out-Null
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\.github\skills\sqlsimstudio\SKILL.md') -Destination $studioSkillDirectory -Force

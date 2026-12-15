@@ -1,4 +1,5 @@
 #include "workload_simulator.h"
+#include "file_open_error.h"
 #include "platform_termination.h"
 #include "timestamp_helper.h"
 #include "version.h"
@@ -66,6 +67,9 @@ bool WorkloadSimulator::run() {
         
         TS_OUT << "[PHASE 1] Configuration\n";
         TS_OUT << "Threads: " << config_.numThreads << '\n';
+        if (config_.maxRuntime > 0) {
+            TS_OUT << "Maximum runtime: " << config_.maxRuntime << " seconds\n";
+        }
         
         if (!config_.workloadFile.empty()) {
             // Workload file mode
@@ -125,6 +129,9 @@ bool WorkloadSimulator::run() {
     }
 
     running_ = true;
+    if (config_.maxRuntime > 0) {
+        runtimeThread_ = std::thread(&WorkloadSimulator::runtimeTimerThread, this);
+    }
     if (config_.streamJsonOutput) {
         streamJsonThread_ = std::thread(&WorkloadSimulator::streamJsonTimerThread, this);
     }
@@ -169,11 +176,11 @@ bool WorkloadSimulator::run() {
         connectionMessages_.reserve(config_.numThreads);
         if (config_.rampBatchSize > 0 && config_.rampBatchSize < config_.numThreads) {
             // Ramp-up mode: launch threads in batches to avoid connection storms
-            for (int i = 0; i < config_.numThreads; ++i) {
+            for (int i = 0; i < config_.numThreads && running_; ++i) {
                 threads_.emplace_back(&WorkloadSimulator::workerThread, this, i);
                 // After each batch (except the last), pause before launching the next
                 if ((i + 1) % config_.rampBatchSize == 0 && (i + 1) < config_.numThreads) {
-                    std::this_thread::sleep_for(std::chrono::milliseconds(config_.rampDelayMs));
+                    waitForStop(std::chrono::milliseconds(config_.rampDelayMs));
                 }
             }
             if (config_.verbose && !config_.jsonOutput) {
@@ -181,7 +188,7 @@ bool WorkloadSimulator::run() {
                        << config_.rampBatchSize << " per batch, " << config_.rampDelayMs << "ms delay)\n";
             }
         } else {
-            for (int i = 0; i < config_.numThreads; ++i) {
+            for (int i = 0; i < config_.numThreads && running_; ++i) {
                 threads_.emplace_back(&WorkloadSimulator::workerThread, this, i);
             }
             if (config_.verbose && !config_.jsonOutput) {
@@ -250,21 +257,24 @@ bool WorkloadSimulator::run() {
     }
     
     running_ = false;
+    {
+        std::lock_guard<std::mutex> lock(runtimeMutex_);
+        workersFinished_ = true;
+    }
+    runtimeCV_.notify_all();
+    if (runtimeThread_.joinable()) runtimeThread_.join();
     streamJsonCV_.notify_all();
 
     if (streamJsonThread_.joinable()) {
         streamJsonThread_.join();
     }
     
-    // Write final querystats snapshot and stop timer thread
+    // Finish any periodic write before publishing the final snapshot.
     if (config_.queryStatsIntervalSec > 0 && !config_.queryStatsFile.empty()) {
-        // Write the final "complete" snapshot
-        writeQueryStatsSnapshot(true);
-        
-        // Join the timer thread
         if (snapshotThread_.joinable()) {
             snapshotThread_.join();
         }
+        writeQueryStatsSnapshot(true);
     }
     
     threads_.clear();
@@ -297,19 +307,18 @@ bool WorkloadSimulator::run() {
     }
     
     // Flush stderr to ensure errors appear before summary
-    std::cerr << std::flush;
-    std::cout << std::flush;
+    ConsoleOutput::flush();
     
     if (config_.streamJsonOutput) {
         metrics_.consolidateThreadMetrics();
     }
 
     // Check if any errors occurred (used for return value)
-    bool hasErrors = metrics_.getTotalErrors() > 0 || (isReplayMode
+    bool hasErrors = metrics_.getTotalErrors() > 0 || (!maxRuntimeReached_ && (isReplayMode
         ? (metrics_.getFailedExecutions() > 0 || metrics_.getSuccessfulExecutions() == 0)
         : (config_.queries.empty())
             ? (metrics_.getFailedConnections() > 0 || metrics_.getSuccessfulConnections() == 0)
-            : (metrics_.getFailedExecutions() > 0 || metrics_.getSuccessfulExecutions() == 0));
+            : (metrics_.getFailedExecutions() > 0 || metrics_.getSuccessfulExecutions() == 0)));
     
     if (config_.streamJsonOutput) {
         writeStreamJsonEvent("completed", !hasErrors);
@@ -326,7 +335,7 @@ bool WorkloadSimulator::run() {
         }
         
         // Print summary
-        metrics_.printSummary();
+        metrics_.printSummary(config_.queryStats && !queryStats_.empty());
         
         // Print replay summary if in replay mode
         if (metrics_.hasReplaySummary()) {
@@ -346,7 +355,12 @@ bool WorkloadSimulator::run() {
             metrics_.printReplaySummary();
         }
     }
-    std::cout << std::flush; // Single flush at end
+    ConsoleOutput::flush(); // Single flush at end
+    if (config_.maxRuntime > 0 && !config_.jsonOutput) {
+        TS_OUT << "Stop reason: " << (maxRuntimeReached_ ? "maxruntime" : hasErrors ? "error" : "completed")
+               << "; cancelled executions: " << cancelledExecutions_.load() << std::endl;
+    }
+    if (maxRuntimeReached_) return !hasErrors;
     
     // Determine success: return failure (exit code 1) if ANY errors occurred
     // This ensures scripts can detect SQL errors via exit code
@@ -363,6 +377,13 @@ bool WorkloadSimulator::run() {
 }
 
 void WorkloadSimulator::printJsonResult() const {
+    if (config_.maxRuntime > 0) {
+        std::ostringstream stop;
+        stop << JsonOutput::jsonPair("stop_reason", std::string(maxRuntimeReached_ ? "maxruntime" :
+            metrics_.getTotalErrors() > 0 ? "error" : "completed"))
+             << "  \"cancelled_executions\": " << cancelledExecutions_.load() << ",\n";
+        ConsoleOutput::write(std::cout, stop.str());
+    }
     if (!config_.replayMode.empty()) {
         printJsonReplayCapture();
     }
@@ -371,15 +392,14 @@ void WorkloadSimulator::printJsonResult() const {
         printJsonQueryStats();
     }
 
+    std::ostringstream out;
     if (hasFirstExecution_.load(std::memory_order_acquire)) {
         int64_t firstNs = firstExecutionNs_.load(std::memory_order_acquire);
         int64_t lastNs = lastExecutionNs_.load(std::memory_order_acquire);
         double execElapsedSec = (lastNs - firstNs) / 1e9;
-        std::cout << std::fixed << std::setprecision(3);
-        std::cout << JsonOutput::jsonPair("execution_elapsed_seconds", execElapsedSec);
+        out << JsonOutput::jsonPair("execution_elapsed_seconds", execElapsedSec);
         if (config_.queryStats && peakThroughput_ > 0.0) {
-            std::cout << std::fixed << std::setprecision(1);
-            std::cout << JsonOutput::jsonPair("peak_throughput", peakThroughput_);
+            out << JsonOutput::jsonPair("peak_throughput", peakThroughput_);
         }
     }
 
@@ -392,15 +412,16 @@ void WorkloadSimulator::printJsonResult() const {
                 if (timeMs < minVal) minVal = timeMs;
                 if (timeMs > maxVal) maxVal = timeMs;
             }
-            std::cout << std::fixed << std::setprecision(3);
-            std::cout << "  \"connection_stats\": {\n";
-            std::cout << "    \"avg_ms\": " << (sum / connTimesMs_.size()) << ",\n";
-            std::cout << "    \"min_ms\": " << minVal << ",\n";
-            std::cout << "    \"max_ms\": " << maxVal << ",\n";
-            std::cout << "    \"count\": " << connTimesMs_.size() << "\n";
-            std::cout << "  },\n";
+            out << std::fixed << std::setprecision(3);
+            out << "  \"connection_stats\": {\n";
+            out << "    \"avg_ms\": " << (sum / connTimesMs_.size()) << ",\n";
+            out << "    \"min_ms\": " << minVal << ",\n";
+            out << "    \"max_ms\": " << maxVal << ",\n";
+            out << "    \"count\": " << connTimesMs_.size() << "\n";
+            out << "  },\n";
         }
     }
+    ConsoleOutput::write(std::cout, out.str());
 
     metrics_.printJsonMetrics();
     metrics_.printJsonClose();
@@ -408,6 +429,8 @@ void WorkloadSimulator::printJsonResult() const {
 
 void WorkloadSimulator::stop() {
     running_ = false;
+    runtimeCV_.notify_all();
+    connectionBarrier_.cancel();
     streamJsonCV_.notify_all();
     
     // Use mutex to ensure only one code path joins threads
@@ -420,6 +443,43 @@ void WorkloadSimulator::stop() {
         }
     }
     threads_.clear();
+    {
+        std::lock_guard<std::mutex> lock(runtimeMutex_);
+        workersFinished_ = true;
+    }
+    runtimeCV_.notify_all();
+    if (runtimeThread_.joinable()) runtimeThread_.join();
+}
+
+bool WorkloadSimulator::waitForStop(std::chrono::milliseconds delay) {
+    std::unique_lock<std::mutex> lock(runtimeMutex_);
+    return runtimeCV_.wait_for(lock, delay, [this]() { return !running_; });
+}
+
+void WorkloadSimulator::runtimeTimerThread() {
+    std::unique_lock<std::mutex> lock(runtimeMutex_);
+    if (runtimeCV_.wait_for(lock, std::chrono::seconds(config_.maxRuntime),
+                           [this]() { return workersFinished_; })) return;
+    maxRuntimeReached_ = true;
+    running_ = false;
+    runtimeCV_.notify_all();
+    connectionBarrier_.cancel();
+    std::set<ODBCConnection*> reported;
+    while (!workersFinished_) {
+        lock.unlock();
+        {
+            std::lock_guard<std::mutex> connectionsLock(activeConnectionsMutex_);
+            for (auto& weak : activeConnections_) {
+                if (auto conn = weak.lock()) {
+                    if (!conn->requestCancellation() && reported.insert(conn.get()).second) {
+                        metrics_.recordError("Failed to request maximum-runtime query cancellation", "", "cancellation_error");
+                    }
+                }
+            }
+        }
+        lock.lock();
+        runtimeCV_.wait_for(lock, std::chrono::milliseconds(50), [this]() { return workersFinished_; });
+    }
 }
 
 std::string WorkloadSimulator::queryServerEdition(ODBCConnection& conn) {
@@ -445,7 +505,15 @@ std::string WorkloadSimulator::queryServerVersion(ODBCConnection& conn) {
 void WorkloadSimulator::workerThread(int threadId) {
     try {
         // Create connection for this thread
-        ODBCConnection conn;
+        auto connection = std::make_shared<ODBCConnection>();
+        ODBCConnection& conn = *connection;
+        if (config_.maxRuntime > 0) {
+            conn.enableCancellation();
+            std::lock_guard<std::mutex> lock(activeConnectionsMutex_);
+            if (maxRuntimeReached_) return;
+            activeConnections_.push_back(connection);
+        }
+        if (!running_) return;
     
         auto start = std::chrono::steady_clock::now();
         bool connected;
@@ -458,6 +526,7 @@ void WorkloadSimulator::workerThread(int threadId) {
         }
         
         auto end = std::chrono::steady_clock::now();
+        if (maxRuntimeReached_) return;
         
         metrics_.recordConnection(
             std::chrono::duration_cast<std::chrono::microseconds>(end - start),
@@ -522,9 +591,7 @@ void WorkloadSimulator::workerThread(int threadId) {
                 connectionMessages_.push_back(msg.str());
             }
             
-            // Check if all threads have completed connection attempts
-            // Atomic increment is safe, but we need to protect vector operations
-            if (++connectionsCompleted_ == config_.numThreads) {
+            connectionBarrier_.arrive(config_.numThreads, [this]() {
                 if (config_.verbose && !config_.jsonOutput) {
                     // SECURITY FIX (H-2): Protect vector access with mutex
                     std::lock_guard<std::mutex> lock(connectionMessagesMutex_);
@@ -532,7 +599,7 @@ void WorkloadSimulator::workerThread(int threadId) {
                         TS_OUT << message << std::endl;
                     }
                 }
-            }
+            });
             return;
         }
         
@@ -546,6 +613,7 @@ void WorkloadSimulator::workerThread(int threadId) {
                     std::lock_guard<std::mutex> lock(connectionMessagesMutex_);
                     connectionMessages_.push_back(msg.str());
                 }
+                connectionBarrier_.cancel();
                 return;
             }
         }
@@ -591,8 +659,7 @@ void WorkloadSimulator::workerThread(int threadId) {
                 serverVersion_ = version;
             }
         }
-        // Atomic increment is safe, but we need to protect vector operations
-        if (++connectionsCompleted_ == config_.numThreads) {
+        connectionBarrier_.arrive(config_.numThreads, [this]() {
             if (config_.verbose && !config_.jsonOutput) {
                 // SECURITY FIX (H-2): Protect vector sort/access with mutex
                 std::lock_guard<std::mutex> lock(connectionMessagesMutex_);
@@ -630,15 +697,10 @@ void WorkloadSimulator::workerThread(int threadId) {
                 }
                 TS_OUT << "Starting execution (" << config_.numThreads << (config_.numThreads == 1 ? " thread)" : " threads)") << std::endl;
             }
-            connectionCV_.notify_all(); // Wake all waiting threads
-        } else {
-            // Wait for the last thread to complete using condition variable
-            std::unique_lock<std::mutex> lock(connectionMessagesMutex_);
-            connectionCV_.wait(lock, [this]() { return connectionsCompleted_.load() >= config_.numThreads; });
-        }
+        });
         
         // Check if stop was requested during connection phase
-        if (!running_) {
+        if (!connectionBarrier_.wait(config_.numThreads) || !running_) {
             conn.disconnect();
             return;
         }
@@ -683,6 +745,7 @@ void WorkloadSimulator::workerThread(int threadId) {
                     }
                     
                     auto reconEnd = std::chrono::steady_clock::now();
+                    if (maxRuntimeReached_) break;
                     
                     metrics_.recordConnection(
                         std::chrono::duration_cast<std::chrono::microseconds>(reconEnd - reconStart),
@@ -738,6 +801,10 @@ void WorkloadSimulator::workerThread(int threadId) {
                     queriesExecutedThisIteration++;
                     
                     if (!success) {
+                        if (maxRuntimeReached_ && conn.isLastErrorCancelled()) {
+                            ++cancelledExecutions_;
+                            break;
+                        }
                         queriesFailedThisIteration++;
                         
                         // Phase 2 Optimization: Use const reference to avoid string copy
@@ -791,9 +858,7 @@ void WorkloadSimulator::workerThread(int threadId) {
                     std::ostringstream displayBuffer;
                     auto flushDisplay = [&]() {
                         if (displayBuffer.tellp() > 0) {
-                            const std::string text = TimestampHelper::prefixLines(displayBuffer.str());
-                            std::lock_guard<std::mutex> outLock(resultOutputMutex_);
-                            std::cout << text << std::flush;
+                            ConsoleOutput::write(std::cout, TimestampHelper::prefixLines(displayBuffer.str()), true);
                         }
                     };
                     
@@ -918,6 +983,10 @@ void WorkloadSimulator::workerThread(int threadId) {
                     // e.g., PRINT 'x'; RAISERROR('err', 16, 1); SELECT 1
                     const std::string& resultSetError = conn.getLastError();
                     if (!resultSetError.empty()) {
+                        if (maxRuntimeReached_ && conn.isLastErrorCancelled()) {
+                            ++cancelledExecutions_;
+                            break;
+                        }
                         if (!config_.jsonOutput) {
                             std::lock_guard<std::mutex> lock(stderrMutex_);
                             bufferedErrors_.push_back(resultSetError);
@@ -1006,7 +1075,7 @@ void WorkloadSimulator::workerThread(int threadId) {
                 
                 // Think time: simulate application-tier delay between iterations
                 if (threadThinkTimeMs > 0 && running_) {
-                    std::this_thread::sleep_for(std::chrono::milliseconds(threadThinkTimeMs));
+                    waitForStop(std::chrono::milliseconds(threadThinkTimeMs));
                 }
             }
         } else {
@@ -1059,6 +1128,7 @@ void WorkloadSimulator::workerThread(int threadId) {
         
         conn.disconnect();
     } catch (const std::exception& e) {
+        connectionBarrier_.cancel();
         // Catch standard exceptions (bad_alloc, runtime_error, etc.)
         std::string errorMsg = std::string("Thread ") + std::to_string(threadId) + 
                               " encountered exception: " + e.what();
@@ -1070,6 +1140,7 @@ void WorkloadSimulator::workerThread(int threadId) {
         }
         metrics_.recordError(errorMsg);
     } catch (...) {
+        connectionBarrier_.cancel();
         // Catch any other exceptions to prevent thread crash
         // Try to get more information about the error
         std::string errorMsg = std::string("Thread ") + std::to_string(threadId) + 
@@ -1104,8 +1175,13 @@ void WorkloadSimulator::workerThread(int threadId) {
 void WorkloadSimulator::replayFastSession(int threadId, const ReplaySession& session, ODBCConnection& conn, QueryStatsCollector::Slot* qsSlot, int64_t replaySpid) {
     // Per-session handle map for sp_prepare/sp_execute lifecycle
     std::unordered_map<int, SQLHSTMT> handleMap;
+    struct HandleCleanup {
+        ODBCConnection& connection;
+        std::unordered_map<int, SQLHSTMT>& handles;
+        ~HandleCleanup() { connection.releaseReplayHandles(handles); }
+    } cleanup{conn, handleMap};
     
-    int eventIndex = 0;
+    size_t eventIndex = 0;
     for (const auto& event : session.events) {
         if (!running_) break;
         eventIndex++;
@@ -1145,41 +1221,9 @@ void WorkloadSimulator::replayFastSession(int threadId, const ReplaySession& ses
         QueryExecutionStats queryExecStats;
         queryExecStats.spid = replaySpid;
         
-        // Track replay outcome for replay summary
-        bool isAbort = !success && conn.isLastErrorTimeout();
-        metrics_.recordReplayResult(event.originalResult, success, isAbort);
-        
-        if (!success) {
-            const std::string& error = conn.getLastError();
-            if (!config_.jsonOutput) {
-                std::lock_guard<std::mutex> lock(stderrMutex_);
-                bufferedErrors_.push_back(error);
-            }
-            metrics_.recordError("Replay event failed: " + error);
-            
-            // Record failed execution elapsed time
-            auto failEndTime = std::chrono::steady_clock::now();
-            metrics_.recordExecution(std::chrono::duration_cast<std::chrono::microseconds>(failEndTime - queryStartTime), false);
-            
-            // Record failed execution in querystats so query gets a Q# in the detail table
-            if (config_.queryStats) {
-                QueryExecutionStats failedStats;
-                failedStats.spid = queryExecStats.spid;
-                failedStats.success = false;
-                queryStats_.record(qsSlot, event.statementText, failedStats);
-            }
-            
-            if (config_.stopOnError) {
-                if (!config_.jsonOutput) TS_ERR << "STOP: Stopping execution due to replay error (-stoponerror flag is set)\n";
-                running_ = false;
-                break;
-            }
-            continue;
-        }
-        
         // Consume all result sets (replay doesn't display results by default)
         int totalRowCount = 0;
-        if (event.eventType != ReplayEventType::RpcPrepare &&
+        if (success && event.eventType != ReplayEventType::RpcPrepare &&
             event.eventType != ReplayEventType::RpcUnprepare &&
             event.eventType != ReplayEventType::RpcResetConnection &&
             event.eventType != ReplayEventType::Skipped) {
@@ -1217,44 +1261,29 @@ void WorkloadSimulator::replayFastSession(int threadId, const ReplaySession& ses
                 }
             }
             
-            // Check if nextResultSet() exited due to an error
-            const std::string& resultSetError = conn.getLastError();
-            if (!resultSetError.empty()) {
-                if (!config_.jsonOutput) {
-                    std::lock_guard<std::mutex> lock(stderrMutex_);
-                    bufferedErrors_.push_back(resultSetError);
-                }
-                metrics_.recordError("Replay batch error during result processing: " + resultSetError);
-                
-                // Record failed execution in querystats so query gets a Q# in the detail table
-                if (config_.queryStats) {
-                    QueryExecutionStats failedStats;
-                    failedStats.spid = queryExecStats.spid;
-                    failedStats.success = false;
-                    queryStats_.record(qsSlot, event.statementText, failedStats);
-                }
-                
-                if (config_.stopOnError) {
-                    if (!config_.jsonOutput) TS_ERR << "STOP: Stopping execution due to replay error (-stoponerror flag is set)\n";
-                    running_ = false;
-                    break;
-                }
-            }
+            success = conn.getLastError().empty();
         }
         
         // Measure total elapsed from execute through all result consumption
         auto queryEndTime = std::chrono::steady_clock::now();
-        if (success) {
-            metrics_.recordExecution(std::chrono::duration_cast<std::chrono::microseconds>(queryEndTime - queryStartTime), true);
+        metrics_.recordReplayResult(event.originalResult, success, !success && conn.isLastErrorTimeout());
+        metrics_.recordExecution(std::chrono::duration_cast<std::chrono::microseconds>(queryEndTime - queryStartTime), success);
+        if (!success) {
+            const auto& error = conn.getLastError();
+            if (!config_.jsonOutput) {
+                std::lock_guard<std::mutex> lock(stderrMutex_);
+                bufferedErrors_.push_back(error);
+            }
+            metrics_.recordError("Replay event failed: " + error);
         }
         
         // Record query stats if enabled
-        if (config_.queryStats && success) {
+        if (config_.queryStats) {
             queryExecStats.totalElapsedMs = std::chrono::duration_cast<std::chrono::microseconds>(queryEndTime - queryStartTime).count() / 1000.0;
             queryExecStats.rowCount = totalRowCount;
-            queryExecStats.success = true;
+            queryExecStats.success = success;
             queryStats_.record(qsSlot, event.statementText, queryExecStats);
-            recordExecutionTimestamp();
+            if (success) recordExecutionTimestamp();
         }
         
         // Count and record real ODBC warnings (non-01000 states like 01004, 01001, 01003)
@@ -1265,13 +1294,13 @@ void WorkloadSimulator::replayFastSession(int threadId, const ReplaySession& ses
                 metrics_.recordWarning(w);
             }
         }
+        if (!success && config_.stopOnError) {
+            if (!config_.jsonOutput) TS_ERR << "STOP: Stopping execution due to replay error (-stoponerror flag is set)\n";
+            running_ = false;
+            break;
+        }
     }
     
-    // Cleanup any remaining prepared statement handles
-    for (auto& pair : handleMap) {
-        SQLFreeHandle(SQL_HANDLE_STMT, pair.second);
-    }
-    handleMap.clear();
 }
 
 void WorkloadSimulator::replayWorkerThread(int threadId) {
@@ -1334,15 +1363,14 @@ void WorkloadSimulator::replayWorkerThread(int threadId) {
                 ? static_cast<int>(config_.replayData.sessions.size()) 
                 : config_.numThreads;
             
-            if (++connectionsCompleted_ == expectedThreads) {
+            connectionBarrier_.arrive(expectedThreads, [this]() {
                 if (config_.verbose && !config_.jsonOutput) {
                     std::lock_guard<std::mutex> lock(connectionMessagesMutex_);
                     for (const auto& message : connectionMessages_) {
                         TS_OUT << message << std::endl;
                     }
                 }
-                connectionCV_.notify_all();
-            }
+            });
             {
                 std::lock_guard<std::mutex> lock(replayConnectionsMutex_);
                 replayConnections_.push_back({threadId + 1, capturedSpid, 0});
@@ -1409,7 +1437,7 @@ void WorkloadSimulator::replayWorkerThread(int threadId) {
             ? static_cast<int>(config_.replayData.sessions.size()) 
             : config_.numThreads;
         
-        if (++connectionsCompleted_ == expectedThreads) {
+        connectionBarrier_.arrive(expectedThreads, [this, expectedThreads]() {
             if (config_.verbose && !config_.jsonOutput) {
                 std::lock_guard<std::mutex> lock(connectionMessagesMutex_);
                 std::sort(connectionMessages_.begin(), connectionMessages_.end());
@@ -1444,15 +1472,9 @@ void WorkloadSimulator::replayWorkerThread(int threadId) {
                 TS_OUT << "Starting replay (" << expectedThreads << (expectedThreads == 1 ? " thread, " : " threads, ")
                        << config_.replayMode << " mode)" << std::endl;
             }
-            connectionCV_.notify_all();
-        } else {
-            std::unique_lock<std::mutex> lock(connectionMessagesMutex_);
-            connectionCV_.wait(lock, [this, expectedThreads]() { 
-                return connectionsCompleted_.load() >= expectedThreads; 
-            });
-        }
+        });
         
-        if (!running_) {
+        if (!connectionBarrier_.wait(expectedThreads) || !running_) {
             conn.disconnect();
             return;
         }
@@ -1472,7 +1494,7 @@ void WorkloadSimulator::replayWorkerThread(int threadId) {
             std::unordered_map<int, SQLHSTMT> handleMap; // Not used in stress (no prepare lifecycle)
             
             for (int iter = 0; iter < config_.iterationsPerThread && running_; ++iter) {
-                int stressEventIndex = 0;
+                size_t stressEventIndex = 0;
                 for (const auto& event : config_.replayData.allEvents) {
                     if (!running_) break;
                     stressEventIndex++;
@@ -1507,41 +1529,9 @@ void WorkloadSimulator::replayWorkerThread(int threadId) {
                     QueryExecutionStats stressQueryStats;
                     stressQueryStats.spid = replaySpid;
                     
-                    // Track replay outcome for replay summary
-                    bool isAbort = !success && conn.isLastErrorTimeout();
-                    metrics_.recordReplayResult(event.originalResult, success, isAbort);
-                    
-                    if (!success) {
-                        const std::string& error = conn.getLastError();
-                        if (!config_.jsonOutput) {
-                            std::lock_guard<std::mutex> lock(stderrMutex_);
-                            bufferedErrors_.push_back(error);
-                        }
-                        metrics_.recordError("Replay event failed: " + error);
-                        
-                        // Record failed execution elapsed time
-                        auto stressFailEndTime = std::chrono::steady_clock::now();
-                        metrics_.recordExecution(std::chrono::duration_cast<std::chrono::microseconds>(stressFailEndTime - stressQueryStartTime), false);
-                        
-                        // Record failed execution in querystats so query gets a Q# in the detail table
-                        if (config_.queryStats) {
-                            QueryExecutionStats failedStats;
-                            failedStats.spid = replaySpid;
-                            failedStats.success = false;
-                            queryStats_.record(qsSlot, event.statementText, failedStats);
-                        }
-                        
-                        if (config_.stopOnError) {
-                            if (!config_.jsonOutput) TS_ERR << "STOP: Stopping due to replay error (-stoponerror)\n";
-                            running_ = false;
-                            break;
-                        }
-                        continue;
-                    }
-                    
                     // Drain result sets
                     int stressTotalRowCount = 0;
-                    if (event.eventType != ReplayEventType::RpcPrepare &&
+                    if (success && event.eventType != ReplayEventType::RpcPrepare &&
                         event.eventType != ReplayEventType::RpcUnprepare &&
                         event.eventType != ReplayEventType::RpcResetConnection &&
                         event.eventType != ReplayEventType::Skipped) {
@@ -1577,44 +1567,29 @@ void WorkloadSimulator::replayWorkerThread(int threadId) {
                             }
                         }
                         
-                        // Check if nextResultSet() exited due to an error
-                        const std::string& resultSetError = conn.getLastError();
-                        if (!resultSetError.empty()) {
-                            if (!config_.jsonOutput) {
-                                std::lock_guard<std::mutex> lock(stderrMutex_);
-                                bufferedErrors_.push_back(resultSetError);
-                            }
-                            metrics_.recordError("Replay batch error during result processing: " + resultSetError);
-                            
-                            // Record failed execution in querystats so query gets a Q# in the detail table
-                            if (config_.queryStats) {
-                                QueryExecutionStats failedStats;
-                                failedStats.spid = replaySpid;
-                                failedStats.success = false;
-                                queryStats_.record(qsSlot, event.statementText, failedStats);
-                            }
-                            
-                            if (config_.stopOnError) {
-                                if (!config_.jsonOutput) TS_ERR << "STOP: Stopping due to replay error (-stoponerror)\n";
-                                running_ = false;
-                                break;
-                            }
-                        }
+                        success = conn.getLastError().empty();
                     }
                     
                     // Measure total elapsed from execute through all result consumption
                     auto stressQueryEndTime = std::chrono::steady_clock::now();
-                    if (success) {
-                        metrics_.recordExecution(std::chrono::duration_cast<std::chrono::microseconds>(stressQueryEndTime - stressQueryStartTime), true);
+                    metrics_.recordReplayResult(event.originalResult, success, !success && conn.isLastErrorTimeout());
+                    metrics_.recordExecution(std::chrono::duration_cast<std::chrono::microseconds>(stressQueryEndTime - stressQueryStartTime), success);
+                    if (!success) {
+                        const auto& error = conn.getLastError();
+                        if (!config_.jsonOutput) {
+                            std::lock_guard<std::mutex> lock(stderrMutex_);
+                            bufferedErrors_.push_back(error);
+                        }
+                        metrics_.recordError("Replay event failed: " + error);
                     }
                     
                     // Record query stats if enabled
-                    if (config_.queryStats && success) {
+                    if (config_.queryStats) {
                         stressQueryStats.totalElapsedMs = std::chrono::duration_cast<std::chrono::microseconds>(stressQueryEndTime - stressQueryStartTime).count() / 1000.0;
                         stressQueryStats.rowCount = stressTotalRowCount;
-                        stressQueryStats.success = true;
+                        stressQueryStats.success = success;
                         queryStats_.record(qsSlot, event.statementText, stressQueryStats);
-                        recordExecutionTimestamp();
+                        if (success) recordExecutionTimestamp();
                     }
                     
                     // Count and record real ODBC warnings (non-01000 states like 01004, 01001, 01003)
@@ -1625,6 +1600,11 @@ void WorkloadSimulator::replayWorkerThread(int threadId) {
                             metrics_.recordWarning(w);
                         }
                     }
+                    if (!success && config_.stopOnError) {
+                        if (!config_.jsonOutput) TS_ERR << "STOP: Stopping due to replay error (-stoponerror)\n";
+                        running_ = false;
+                        break;
+                    }
                 }
             }
         }
@@ -1633,6 +1613,8 @@ void WorkloadSimulator::replayWorkerThread(int threadId) {
     } catch (const std::exception& e) {
         std::string errorMsg = std::string("Replay thread ") + std::to_string(threadId) + 
                               " encountered exception: " + e.what();
+        running_ = false;
+        connectionBarrier_.cancel();
         if (!config_.jsonOutput) {
             std::lock_guard<std::mutex> lock(stderrMutex_);
             TS_ERR << "ERROR: " << errorMsg << std::endl;
@@ -1641,6 +1623,8 @@ void WorkloadSimulator::replayWorkerThread(int threadId) {
     } catch (...) {
         std::string errorMsg = std::string("Replay thread ") + std::to_string(threadId) + 
                               " encountered unknown exception";
+        running_ = false;
+        connectionBarrier_.cancel();
         if (!config_.jsonOutput) {
             std::lock_guard<std::mutex> lock(stderrMutex_);
             TS_ERR << "ERROR: " << errorMsg << std::endl;
@@ -1693,6 +1677,9 @@ void WorkloadSimulator::writeStreamJsonEvent(const std::string& type, bool succe
     if (type == "started") {
         event << ",\"version\":\"" << SQLSIM_VERSION << "\""
               << ",\"threads\":" << config_.numThreads;
+        if (config_.maxRuntime > 0) {
+            event << ",\"max_runtime_seconds\":" << config_.maxRuntime;
+        }
     } else {
         event << std::fixed << std::setprecision(3)
               << ",\"elapsed_seconds\":" << elapsedSeconds
@@ -1722,10 +1709,14 @@ void WorkloadSimulator::writeStreamJsonEvent(const std::string& type, bool succe
         }
         if (type == "completed") {
             event << ",\"status\":\"" << (success ? "success" : "error") << "\"";
+            if (config_.maxRuntime > 0) {
+                event << ",\"stop_reason\":\"" << (maxRuntimeReached_ ? "maxruntime" : success ? "completed" : "error")
+                      << "\",\"cancelled_executions\":" << cancelledExecutions_.load();
+            }
         }
     }
-    event << '}';
-    std::cout << event.str() << std::endl;
+    event << "}\n";
+    ConsoleOutput::write(std::cout, event.str(), true);
 }
 
 void WorkloadSimulator::recordExecutionTimestamp() {
@@ -1965,9 +1956,12 @@ void WorkloadSimulator::writeQueryStatsSnapshot(bool isFinal) const {
         tempName << config_.queryStatsFile << ".tmp." << std::hex << nonce;
         const std::string tempFile = tempName.str();
         {
+            errno = 0;
             std::ofstream ofs(tempFile, std::ios::binary | std::ios::trunc);
             if (!ofs.is_open()) {
-                reportSnapshotFailure("the file could not be opened for writing");
+                const int openError = errno;
+                reportSnapshotFailure("the file could not be opened for writing (" +
+                                      describeFileOpenFailure(tempFile, openError) + ")");
                 return;
             }
             ofs << json.str();
@@ -2079,13 +2073,13 @@ void WorkloadSimulator::printTextQueryStats() const {
         }
         TS_OUT << "  Executions: " << a.executions << '\n';
         if (!a.spids.empty()) {
-            TS_OUT << "  SPIDs: ";
+            std::ostringstream spidList;
             size_t spidIndex = 0;
             for (const auto spid : a.spids) {
-                if (spidIndex++ > 0) TS_OUT << ", ";
-                TS_OUT << spid;
+                if (spidIndex++ > 0) spidList << ", ";
+                spidList << spid;
             }
-            TS_OUT << '\n';
+            TS_OUT << "  SPIDs: " << spidList.str() << '\n';
         }
         TS_OUT << '\n';
     }
@@ -2114,85 +2108,87 @@ void WorkloadSimulator::printJsonQueryStats() const {
     
     if (aggregates.empty()) return;
     
-    std::cout << "  \"query_stats\": {\n";
-    std::cout << "    \"queries\": [\n";
+    std::ostringstream out;
+    out << "  \"query_stats\": {\n";
+    out << "    \"queries\": [\n";
     
     for (size_t i = 0; i < aggregates.size(); ++i) {
         const auto& a = aggregates[i];
-        std::cout << "      {\n";
-        std::cout << "        \"query\": \"" << JsonOutput::escapeJson(a.query) << "\",\n";
-        std::cout << "        \"spids\": [";
+        out << "      {\n";
+        out << "        \"query\": \"" << JsonOutput::escapeJson(a.query) << "\",\n";
+        out << "        \"spids\": [";
         size_t spidIndex = 0;
         for (const auto spid : a.spids) {
             if (spidIndex >= 10) break;
-            if (spidIndex++ > 0) std::cout << ", ";
-            std::cout << spid;
+            if (spidIndex++ > 0) out << ", ";
+            out << spid;
         }
-        std::cout << "],\n";
-        std::cout << "        \"spid_count\": " << a.spids.size() << ",\n";
+        out << "],\n";
+        out << "        \"spid_count\": " << a.spids.size() << ",\n";
         
-        std::cout << std::fixed << std::setprecision(3);
-        std::cout << "        \"total_elapsed_ms\": {\"avg\": " << a.totalElapsedAvg 
+        out << std::fixed << std::setprecision(3);
+        out << "        \"total_elapsed_ms\": {\"avg\": " << a.totalElapsedAvg
                   << ", \"min\": " << a.totalElapsedMin 
                   << ", \"max\": " << a.totalElapsedMax << "},\n";
-        std::cout << "        \"server_elapsed_ms\": {\"avg\": " << a.serverElapsedLastAvg 
+        out << "        \"server_elapsed_ms\": {\"avg\": " << a.serverElapsedLastAvg
                   << ", \"min\": " << a.serverElapsedLastMin 
                   << ", \"max\": " << a.serverElapsedLastMax << "},\n";
-        std::cout << "        \"server_cpu_ms\": {\"avg\": " << a.serverCpuLastAvg 
+        out << "        \"server_cpu_ms\": {\"avg\": " << a.serverCpuLastAvg
                   << ", \"min\": " << a.serverCpuLastMin 
                   << ", \"max\": " << a.serverCpuLastMax << "},\n";
-        std::cout << "        \"server_elapsed_sum_ms\": {\"avg\": " << a.serverElapsedAvg 
+        out << "        \"server_elapsed_sum_ms\": {\"avg\": " << a.serverElapsedAvg
                   << ", \"min\": " << a.serverElapsedMin 
                   << ", \"max\": " << a.serverElapsedMax << "},\n";
-        std::cout << "        \"server_cpu_sum_ms\": {\"avg\": " << a.serverCpuAvg 
+        out << "        \"server_cpu_sum_ms\": {\"avg\": " << a.serverCpuAvg
                   << ", \"min\": " << a.serverCpuMin 
                   << ", \"max\": " << a.serverCpuMax << "},\n";
-        std::cout << "        \"compile_elapsed_ms\": {\"avg\": " << a.compileElapsedAvg 
+        out << "        \"compile_elapsed_ms\": {\"avg\": " << a.compileElapsedAvg
                   << ", \"min\": " << a.compileElapsedMin 
                   << ", \"max\": " << a.compileElapsedMax << "},\n";
-        std::cout << "        \"logical_reads\": {\"avg\": " << std::setprecision(1) << a.logicalReadsAvg 
+        out << "        \"logical_reads\": {\"avg\": " << std::setprecision(1) << a.logicalReadsAvg
                   << ", \"min\": " << a.logicalReadsMin 
                   << ", \"max\": " << a.logicalReadsMax << "},\n";
-        std::cout << "        \"physical_reads\": {\"avg\": " << a.physicalReadsAvg 
+        out << "        \"physical_reads\": {\"avg\": " << a.physicalReadsAvg
                   << ", \"min\": " << a.physicalReadsMin 
                   << ", \"max\": " << a.physicalReadsMax << "},\n";
-        std::cout << "        \"read_ahead_reads\": {\"avg\": " << a.readAheadReadsAvg 
+        out << "        \"read_ahead_reads\": {\"avg\": " << a.readAheadReadsAvg
                   << ", \"min\": " << a.readAheadReadsMin 
                   << ", \"max\": " << a.readAheadReadsMax << "},\n";
         if (a.hasRowCount) {
-            std::cout << "        \"row_count\": {\"avg\": " << a.rowCountAvg 
+            out << "        \"row_count\": {\"avg\": " << a.rowCountAvg
                       << ", \"min\": " << a.rowCountMin 
                       << ", \"max\": " << a.rowCountMax << "},\n";
         }
 
-        std::cout << "        \"executions\": " << a.executions << ",\n";
-        std::cout << "        \"failures\": " << a.failures << "\n";
-        std::cout << "      }";
-        if (i < aggregates.size() - 1) std::cout << ",";
-        std::cout << "\n";
+        out << "        \"executions\": " << a.executions << ",\n";
+        out << "        \"failures\": " << a.failures << "\n";
+        out << "      }";
+        if (i < aggregates.size() - 1) out << ",";
+        out << "\n";
     }
     
-    std::cout << "    ],\n";
+    out << "    ],\n";
     
     // Totals
-    std::cout << std::fixed << std::setprecision(3);
-    std::cout << "    \"totals\": {\n";
-    std::cout << "      \"total_elapsed_ms\": " << totals.totalTotalElapsedMs << ",\n";
-    std::cout << "      \"server_elapsed_ms\": " << totals.totalServerElapsedLastMs << ",\n";
-    std::cout << "      \"server_cpu_ms\": " << totals.totalServerCpuLastMs << ",\n";
-    std::cout << "      \"server_elapsed_sum_ms\": " << totals.totalServerElapsedMs << ",\n";
-    std::cout << "      \"server_cpu_sum_ms\": " << totals.totalServerCpuMs << ",\n";
-    std::cout << "      \"compile_elapsed_ms\": " << totals.totalCompileElapsedMs << ",\n";
-    std::cout << "      \"logical_reads\": " << totals.totalLogicalReads << ",\n";
-    std::cout << "      \"physical_reads\": " << totals.totalPhysicalReads << ",\n";
-    std::cout << "      \"read_ahead_reads\": " << totals.totalReadAheadReads << ",\n";
+    out << std::fixed << std::setprecision(3);
+    out << "    \"totals\": {\n";
+    out << "      \"total_elapsed_ms\": " << totals.totalTotalElapsedMs << ",\n";
+    out << "      \"server_elapsed_ms\": " << totals.totalServerElapsedLastMs << ",\n";
+    out << "      \"server_cpu_ms\": " << totals.totalServerCpuLastMs << ",\n";
+    out << "      \"server_elapsed_sum_ms\": " << totals.totalServerElapsedMs << ",\n";
+    out << "      \"server_cpu_sum_ms\": " << totals.totalServerCpuMs << ",\n";
+    out << "      \"compile_elapsed_ms\": " << totals.totalCompileElapsedMs << ",\n";
+    out << "      \"logical_reads\": " << totals.totalLogicalReads << ",\n";
+    out << "      \"physical_reads\": " << totals.totalPhysicalReads << ",\n";
+    out << "      \"read_ahead_reads\": " << totals.totalReadAheadReads << ",\n";
     if (totals.hasRowCount) {
-        std::cout << "      \"total_rows\": " << totals.totalRows << ",\n";
+        out << "      \"total_rows\": " << totals.totalRows << ",\n";
     }
-    std::cout << "      \"executions\": " << totals.totalExecutions << ",\n";
-    std::cout << "      \"failures\": " << totals.totalFailures << "\n";
-    std::cout << "    }\n";
-    std::cout << "  },\n";
+    out << "      \"executions\": " << totals.totalExecutions << ",\n";
+    out << "      \"failures\": " << totals.totalFailures << "\n";
+    out << "    }\n";
+    out << "  },\n";
+    ConsoleOutput::write(std::cout, out.str());
 }
 
 void WorkloadSimulator::printJsonReplayCapture() const {
@@ -2255,51 +2251,52 @@ void WorkloadSimulator::printJsonReplayCapture() const {
         }
     }
 
-    auto printOptionalAverage = [](const char* name, double total, uint64_t samples) {
-        std::cout << "        \"" << name << "\": ";
-        if (samples == 0) std::cout << "null";
-        else std::cout << std::fixed << std::setprecision(3) << total / static_cast<double>(samples);
-        std::cout << ",\n";
+    std::ostringstream out;
+    auto printOptionalAverage = [&out](const char* name, double total, uint64_t samples) {
+        out << "        \"" << name << "\": ";
+        if (samples == 0) out << "null";
+        else out << std::fixed << std::setprecision(3) << total / static_cast<double>(samples);
+        out << ",\n";
     };
 
-    std::cout << "  \"replay_capture\": {\n";
-    std::cout << "    \"total_events\": " << config_.replayData.totalEvents << ",\n";
-    std::cout << "    \"replayable_events\": " << config_.replayData.replayableEvents << ",\n";
-    std::cout << "    \"skipped_events\": " << config_.replayData.skippedEvents << ",\n";
-    std::cout << "    \"sessions\": " << config_.replayData.sessions.size() << ",\n";
-    std::cout << "    \"captured_spids\": [";
+    out << "  \"replay_capture\": {\n";
+    out << "    \"total_events\": " << config_.replayData.totalEvents << ",\n";
+    out << "    \"replayable_events\": " << config_.replayData.replayableEvents << ",\n";
+    out << "    \"skipped_events\": " << config_.replayData.skippedEvents << ",\n";
+    out << "    \"sessions\": " << config_.replayData.sessions.size() << ",\n";
+    out << "    \"captured_spids\": [";
     for (size_t sessionIndex = 0; sessionIndex < config_.replayData.sessions.size(); ++sessionIndex) {
-        if (sessionIndex > 0) std::cout << ", ";
-        std::cout << config_.replayData.sessions[sessionIndex].sessionId;
+        if (sessionIndex > 0) out << ", ";
+        out << config_.replayData.sessions[sessionIndex].sessionId;
     }
-    std::cout << "],\n";
-    std::cout << "    \"queries\": [";
-    if (!aggregates.empty()) std::cout << "\n";
+    out << "],\n";
+    out << "    \"queries\": [";
+    if (!aggregates.empty()) out << "\n";
 
     size_t index = 0;
     for (const auto& [query, aggregate] : aggregates) {
-        std::cout << "      {\n";
-        std::cout << "        \"query\": \"" << JsonOutput::escapeJson(query) << "\",\n";
-        std::cout << "        \"event_type\": \"" << JsonOutput::escapeJson(aggregate.eventType) << "\",\n";
-        std::cout << "        \"executions\": " << aggregate.executions << ",\n";
-        std::cout << "        \"sessions\": " << aggregate.sessions.size() << ",\n";
-        std::cout << "        \"captured_spids\": [";
+        out << "      {\n";
+        out << "        \"query\": \"" << JsonOutput::escapeJson(query) << "\",\n";
+        out << "        \"event_type\": \"" << JsonOutput::escapeJson(aggregate.eventType) << "\",\n";
+        out << "        \"executions\": " << aggregate.executions << ",\n";
+        out << "        \"sessions\": " << aggregate.sessions.size() << ",\n";
+        out << "        \"captured_spids\": [";
         constexpr size_t maxQuerySpids = 10;
         size_t sessionIndex = 0;
         for (const auto sessionId : aggregate.sessions) {
             if (sessionIndex >= maxQuerySpids) break;
-            if (sessionIndex++ > 0) std::cout << ", ";
-            std::cout << sessionId;
+            if (sessionIndex++ > 0) out << ", ";
+            out << sessionId;
         }
-        std::cout << "],\n";
-        std::cout << "        \"databases\": [";
+        out << "],\n";
+        out << "        \"databases\": [";
         size_t databaseIndex = 0;
         for (const auto& database : aggregate.databases) {
-            if (databaseIndex++ > 0) std::cout << ", ";
-            std::cout << "\"" << JsonOutput::escapeJson(database) << "\"";
+            if (databaseIndex++ > 0) out << ", ";
+            out << "\"" << JsonOutput::escapeJson(database) << "\"";
         }
-        std::cout << "],\n";
-        std::cout << "        \"outcomes\": {\"ok\": " << aggregate.ok
+        out << "],\n";
+        out << "        \"outcomes\": {\"ok\": " << aggregate.ok
                   << ", \"error\": " << aggregate.errors
                   << ", \"abort\": " << aggregate.aborts << "},\n";
         printOptionalAverage("avg_duration_ms", aggregate.durationTotalMs, aggregate.durationSamples);
@@ -2307,18 +2304,18 @@ void WorkloadSimulator::printJsonReplayCapture() const {
         printOptionalAverage("avg_logical_reads", static_cast<double>(aggregate.logicalReadsTotal), aggregate.logicalReadsSamples);
         printOptionalAverage("avg_physical_reads", static_cast<double>(aggregate.physicalReadsTotal), aggregate.physicalReadsSamples);
         printOptionalAverage("avg_writes", static_cast<double>(aggregate.writesTotal), aggregate.writesSamples);
-        std::cout << "        \"avg_row_count\": ";
-        if (aggregate.rowCountSamples == 0) std::cout << "null\n";
-        else std::cout << std::fixed << std::setprecision(3)
+        out << "        \"avg_row_count\": ";
+        if (aggregate.rowCountSamples == 0) out << "null\n";
+        else out << std::fixed << std::setprecision(3)
                        << static_cast<double>(aggregate.rowCountTotal) /
                           static_cast<double>(aggregate.rowCountSamples) << "\n";
-        std::cout << "      }";
-        if (++index < aggregates.size()) std::cout << ",";
-        std::cout << "\n";
+        out << "      }";
+        if (++index < aggregates.size()) out << ",";
+        out << "\n";
     }
-    if (!aggregates.empty()) std::cout << "    ";
-    std::cout << "],\n";
-    std::cout << "    \"connection_map\": [";
+    if (!aggregates.empty()) out << "    ";
+    out << "],\n";
+    out << "    \"connection_map\": [";
     std::vector<ReplayConnectionInfo> connections;
     {
         std::lock_guard<std::mutex> lock(replayConnectionsMutex_);
@@ -2328,20 +2325,21 @@ void WorkloadSimulator::printJsonReplayCapture() const {
               [](const ReplayConnectionInfo& left, const ReplayConnectionInfo& right) {
                   return left.worker < right.worker;
               });
-    if (!connections.empty()) std::cout << "\n";
+    if (!connections.empty()) out << "\n";
     for (size_t connectionIndex = 0; connectionIndex < connections.size(); ++connectionIndex) {
         const auto& connection = connections[connectionIndex];
-        std::cout << "      {\"worker\": " << connection.worker << ", \"captured_spid\": ";
-        if (connection.capturedSpid > 0) std::cout << connection.capturedSpid;
-        else std::cout << "null";
-        std::cout << ", \"replay_spid\": ";
-        if (connection.replaySpid > 0) std::cout << connection.replaySpid;
-        else std::cout << "null";
-        std::cout << "}";
-        if (connectionIndex + 1 < connections.size()) std::cout << ",";
-        std::cout << "\n";
+        out << "      {\"worker\": " << connection.worker << ", \"captured_spid\": ";
+        if (connection.capturedSpid > 0) out << connection.capturedSpid;
+        else out << "null";
+        out << ", \"replay_spid\": ";
+        if (connection.replaySpid > 0) out << connection.replaySpid;
+        else out << "null";
+        out << "}";
+        if (connectionIndex + 1 < connections.size()) out << ",";
+        out << "\n";
     }
-    if (!connections.empty()) std::cout << "    ";
-    std::cout << "]\n";
-    std::cout << "  },\n";
+    if (!connections.empty()) out << "    ";
+    out << "]\n";
+    out << "  },\n";
+    ConsoleOutput::write(std::cout, out.str());
 }

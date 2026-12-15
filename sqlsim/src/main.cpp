@@ -4,7 +4,6 @@
 #include <sstream>
 #include <vector>
 #include <climits>
-#include <mutex>
 #include <regex>
 #include "workload_simulator.h"
 #include "odbc_connection.h"
@@ -12,6 +11,7 @@
 #include "timestamp_helper.h"
 #include "json_output.h"
 #include "xel_replay.h"
+#include "file_open_error.h"
 #include "version.h"
 
 std::string maskCommandConnectionString(const std::string& connectionString) {
@@ -65,59 +65,6 @@ std::string buildMaskedCommandLine(int argc, char* argv[]) {
     return commandLine;
 }
 
-// SECURITY FIX (H-4): Thread-safe logger to prevent race conditions in output redirection
-class ThreadSafeLogger {
-private:
-    std::ofstream file_;
-    std::mutex mutex_;
-    bool useFile_;
-    
-public:
-    ThreadSafeLogger() : useFile_(false) {}
-    
-    bool open(const std::string& filename) {
-        std::lock_guard<std::mutex> lock(mutex_);
-        file_.open(filename);
-        if (!file_.is_open()) {
-            return false;
-        }
-        useFile_ = true;
-        return true;
-    }
-    
-    void close() {
-        std::lock_guard<std::mutex> lock(mutex_);
-        if (file_.is_open()) {
-            file_.close();
-        }
-        useFile_ = false;
-    }
-    
-    template<typename T>
-    ThreadSafeLogger& operator<<(const T& value) {
-        std::lock_guard<std::mutex> lock(mutex_);
-        if (useFile_ && file_.is_open()) {
-            file_ << value;
-        } else {
-            std::cout << value;
-        }
-        return *this;
-    }
-    
-    // Handle std::endl and other manipulators
-    ThreadSafeLogger& operator<<(std::ostream& (*manip)(std::ostream&)) {
-        std::lock_guard<std::mutex> lock(mutex_);
-        if (useFile_ && file_.is_open()) {
-            manip(file_);
-            file_.flush();
-        } else {
-            manip(std::cout);
-            std::cout.flush();
-        }
-        return *this;
-    }
-};
-
 // Parse batches from a string, splitting on GO separators
 std::vector<std::string> parseBatches(const std::string& input) {
     std::vector<std::string> batches;
@@ -168,7 +115,7 @@ std::vector<std::string> parseBatches(const std::string& input) {
 }
 
 void printUsage() {
-    std::cout << "\nSQL Workload Simulator v" << SQLSIM_VERSION << " - Generic SQL query execution tool\n"
+    ConsoleMessage(std::cout) << "\nSQL Workload Simulator v" << SQLSIM_VERSION << " - Generic SQL query execution tool\n"
               << "\nUsage: sqlsim [options]\n"
               << "Note: Spaces after parameters are optional (e.g., '-S server' or '-Sserver')\n\n"
               << "Connection Options (one method required):\n\n"
@@ -203,6 +150,12 @@ void printUsage() {
               << "                            -Q, -i, -workload, and -replay are mutually exclusive\n"
               << "    -t <seconds>            Query timeout (default: driver default, range: 0-86400)\n\n"
               << "Workload Options:\n\n"
+              << "    -maxruntime <seconds>   Cancel active work at the whole-run deadline (1-86400)\n"
+              << "                            Starts before connections/ramp-up; not supported with -replay\n"
+              << "                            Disabled by default; natural completion may end the run earlier\n"
+              << "                            Unlike graceful JSON duration_seconds or per-query -t,\n"
+              << "                            cancels active statements; login/cleanup can exceed the limit\n"
+              << "                            Reports stop_reason/cancelled_executions; expiry alone exits 0\n"
               << "    -n <threads>            Concurrent threads (default: 1, range: 1-2147483647)\n"
               << "    -r <iterations>         Iterations per thread (default: 1, range: 1-2147483647)\n"
               << "    -p                      Use prepared statements (default: false)\n"
@@ -213,6 +166,7 @@ void printUsage() {
               << "Replay Options:\n\n"
               << "    -replay <mode>          Replay mode: fast (per-session) or stress (flattened workload)\n"
               << "    -replayfile <xmlfile>    XML replay file (from convert-xel.ps1)\n"
+              << "    -replaymemory <MiB>      Replay memory budget (16-65536; default 256); spills to private temporary storage\n"
               << "                            Mutually exclusive with -Q, -i, -workload\n"
               << "                            Outputs replay summary comparing original trace vs replay outcomes\n\n"
               << "Security & Encryption Options:\n\n"
@@ -275,7 +229,7 @@ int main(int argc, char* argv[]) {
     }
     
     if (result.showVersionOnly) {
-        std::cout << "sqlsim " << SQLSIM_VERSION << std::endl;
+        ConsoleMessage(std::cout) << "sqlsim " << SQLSIM_VERSION << std::endl;
         return 0;
     }
     
@@ -288,23 +242,26 @@ int main(int argc, char* argv[]) {
     if (!config.replayMode.empty()) {
         XelReplayParser parser;
         std::string parseError;
-        if (!parser.parseFile(config.replayFile, parseError)) {
+        if (!parser.parseFile(config.replayFile, parseError, config.replayMemoryMiB * 1024 * 1024)) {
             TS_ERR << "sqlsim error: Failed to parse replay file: " << parseError << std::endl;
             return 1;
         }
         
-        config.replayData = parser.getReplayData();
-        
-        if (config.replayData.replayableEvents == 0) {
+        if (parser.getReplayData().replayableEvents == 0) {
             TS_ERR << "sqlsim error: No replayable events found in replay file" << std::endl;
             return 1;
         }
         
         // For stress mode, build the flattened sequence
         if (config.replayMode == "stress") {
-            parser.buildStressSequence();
-            config.replayData = parser.getReplayData();
+            try {
+                parser.buildStressSequence();
+            } catch (const std::exception& error) {
+                TS_ERR << "sqlsim error: Failed to prepare replay: " << error.what() << std::endl;
+                return 1;
+            }
         }
+        config.replayData = std::move(parser.getReplayData());
     }
     
     // Auto-generate querystats file path if interval is set but no file specified
@@ -313,14 +270,11 @@ int main(int argc, char* argv[]) {
     }
     
     // SECURITY FIX (H-4): Output redirection with thread safety considerations
-    // Note: Stream redirection is inherently not fully thread-safe for concurrent writes.
-    // For production use, consider refactoring to use a thread-safe logging mechanism.
-    // The current implementation works because most output happens in sequential phases,
-    // and metrics collection uses its own synchronization.
+    // Every console write goes through ConsoleOutput, which serializes std::cout
+    // and std::cerr with one lock, so redirecting both to the same file is safe.
     std::ofstream outputFileStream;
     std::streambuf* coutBackup = nullptr;
     std::streambuf* cerrBackup = nullptr;
-    std::mutex outputMutex; // Added for documentation of thread safety considerations
     bool usingOutputFile = !config.outputFile.empty()
         && !(config.streamJsonOutput && config.finalJsonOutput);
     
@@ -337,27 +291,26 @@ int main(int argc, char* argv[]) {
         }
         TS_OUT << "Connecting to " << connectTarget << "..." << std::endl;
         
+        errno = 0;
         outputFileStream.open(config.outputFile);
         if (!outputFileStream.is_open()) {
-            TS_ERR << "sqlsim error: Cannot open output file: " << config.outputFile << std::endl;
+            const int openError = errno;
+            TS_ERR << "sqlsim error: Cannot open output file: " << config.outputFile << " ("
+                   << describeFileOpenFailure(config.outputFile, openError) << ")" << std::endl;
             return 1;
         }
         coutBackup = std::cout.rdbuf();
         cerrBackup = std::cerr.rdbuf();
         std::cout.rdbuf(outputFileStream.rdbuf());
         std::cerr.rdbuf(outputFileStream.rdbuf());
-        
-        // Note: While stream redirection is set up here, true thread-safety would require
-        // wrapping all std::cout/std::cerr usage with mutexes throughout the codebase.
-        // Current risk is mitigated by the fact that most concurrent output is already
-        // synchronized (connection messages use buffering, metrics use internal mutexes).
     }
     
     auto printJsonHeader = [&config]() {
-        std::cout << "{\n";
-        std::cout << JsonOutput::jsonPair("version", std::string(SQLSIM_VERSION));
-        std::cout << JsonOutput::jsonPair("start_time", JsonOutput::getIsoTimestamp());
-        std::cout << "  \"configuration\": {\n";
+        std::ostringstream out;
+        out << "{\n";
+        out << JsonOutput::jsonPair("version", std::string(SQLSIM_VERSION));
+        out << JsonOutput::jsonPair("start_time", JsonOutput::getIsoTimestamp());
+        out << "  \"configuration\": {\n";
         
         // Build configuration fields as vector to handle last item properly
         std::vector<std::string> configFields;
@@ -448,6 +401,9 @@ int main(int argc, char* argv[]) {
         if (config.queryTimeout > 0) {
             configFields.push_back(JsonOutput::jsonPair("query_timeout", config.queryTimeout));
         }
+        if (config.maxRuntime > 0) {
+            configFields.push_back(JsonOutput::jsonPair("max_runtime_seconds", config.maxRuntime));
+        }
         if (config.reconnectPerIteration) {
             configFields.push_back(JsonOutput::jsonPair("reconnect_per_iteration", true));
         }
@@ -536,12 +492,13 @@ int main(int argc, char* argv[]) {
             // Remove trailing comma and add it back if not last
             if (field.back() == '\n') field.pop_back();
             if (field.back() == ',') field.pop_back();
-            std::cout << field;
-            if (!isLast) std::cout << ",";
-            std::cout << "\n";
+            out << field;
+            if (!isLast) out << ",";
+            out << "\n";
         }
         
-        std::cout << "  },\n";
+        out << "  },\n";
+        ConsoleOutput::write(std::cout, out.str());
     };
 
     // Output configuration based on mode
@@ -620,6 +577,9 @@ int main(int argc, char* argv[]) {
         }
         if (config.queryTimeout > 0) {
             TS_OUT << "Query timeout: " << config.queryTimeout << " seconds" << std::endl;
+        }
+        if (config.maxRuntime > 0) {
+            TS_OUT << "Maximum runtime: " << config.maxRuntime << " seconds" << std::endl;
         }
         if (config.reconnectPerIteration) {
             TS_OUT << "Reconnect per iteration: Yes" << std::endl;
@@ -720,9 +680,12 @@ int main(int argc, char* argv[]) {
         
         std::ofstream finalJsonStream;
         if (config.streamJsonOutput && config.finalJsonOutput) {
+            errno = 0;
             finalJsonStream.open(config.outputFile, std::ios::trunc);
             if (!finalJsonStream.is_open()) {
-                TS_ERR << "sqlsim error: Cannot open final JSON file: " << config.outputFile << std::endl;
+                const int openError = errno;
+                TS_ERR << "sqlsim error: Cannot open final JSON file: " << config.outputFile << " ("
+                       << describeFileOpenFailure(config.outputFile, openError) << ")" << std::endl;
                 return 1;
             }
         }
@@ -734,7 +697,7 @@ int main(int argc, char* argv[]) {
             std::streambuf* streamBackup = std::cout.rdbuf(finalJsonStream.rdbuf());
             printJsonHeader();
             simulator.printJsonResult();
-            std::cout.flush();
+            ConsoleOutput::flush();
             std::cout.rdbuf(streamBackup);
             finalJsonStream.close();
             if (!finalJsonStream) {
@@ -757,7 +720,8 @@ int main(int argc, char* argv[]) {
             }
         }
         
-        return success ? 0 : 1;
+        ConsoleOutput::flush();
+        return success && !ConsoleOutput::failed() ? 0 : 1;
     } catch (const std::bad_alloc&) {
         TS_ERR << "\nsqlsim fatal error: Out of memory. Try reducing thread count (-n) or iterations (-r)." << std::endl;
         return 1;

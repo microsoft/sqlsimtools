@@ -41,7 +41,7 @@
 
 .EXAMPLE
     # Run sqlsim and generate chart
-    .\querystats-chart.ps1 -SqlFile examples\sql\01-simple-queries.sql -Threads 2 -Iterations 3
+    .\querystats-chart.ps1 -SqlFile ..\examples\sql\01-simple-queries.sql -Threads 2 -Iterations 3
 
 .EXAMPLE
     # Chart from saved JSON file
@@ -50,11 +50,11 @@
 
 .EXAMPLE
     # Chart a workload file
-    .\querystats-chart.ps1 -WorkloadFile examples\workload\workload-test.json
+    .\querystats-chart.ps1 -WorkloadFile ..\examples\workload\workload-test.json
 
 .EXAMPLE
     # Save to specific location without opening
-    .\querystats-chart.ps1 -WorkloadFile examples\workload\workload-test.json -OutputFile C:\reports\stats.html -NoOpen
+    .\querystats-chart.ps1 -WorkloadFile ..\examples\workload\workload-test.json -OutputFile C:\reports\stats.html -NoOpen
 #>
 
 param(
@@ -154,8 +154,8 @@ if ($JsonFile) {
     Write-Host "Usage: Provide -JsonFile, -SqlFile, -WorkloadFile, or -Query." -ForegroundColor Yellow
     Write-Host ""
     Write-Host "Examples:" -ForegroundColor Gray
-    Write-Host "  .\querystats-chart.ps1 -SqlFile examples\sql\01-simple-queries.sql -Threads 2 -Iterations 3" -ForegroundColor Gray
-    Write-Host "  .\querystats-chart.ps1 -WorkloadFile examples\workload\workload-test.json" -ForegroundColor Gray
+    Write-Host "  .\querystats-chart.ps1 -SqlFile ..\examples\sql\01-simple-queries.sql -Threads 2 -Iterations 3" -ForegroundColor Gray
+    Write-Host "  .\querystats-chart.ps1 -WorkloadFile ..\examples\workload\workload-test.json" -ForegroundColor Gray
     Write-Host "  .\querystats-chart.ps1 -JsonFile results.json" -ForegroundColor Gray
     Write-Host "  .\querystats-chart.ps1 -Query `"SELECT * FROM sys.databases`" -Threads 5 -Iterations 10" -ForegroundColor Gray
     exit 1

@@ -1,0 +1,10 @@
+<replay>
+  <event name="sql_batch_completed">
+    <data name="batch_text"><value><![CDATA[SELECT 1 AS first_result; RAISERROR('Expected replay result-consumption failure',16,1); SELECT 2 AS final_result;]]></value></data>
+    <action name="session_id"><value>87</value></action>
+  </event>
+  <event name="sql_batch_completed">
+    <data name="batch_text"><value>SELECT 3</value></data>
+    <action name="session_id"><value>87</value></action>
+  </event>
+</replay>
