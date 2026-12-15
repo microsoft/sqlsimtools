@@ -8,6 +8,10 @@ A Python-based SQL workload simulator using the mssql-python driver. It shares
 sqlsim's core query and workload interface, with known advanced-feature and
 output differences documented in [../RELEASE-NOTES.md](../RELEASE-NOTES.md).
 
+**Replay is not supported by sqlpysim.** Use the native
+[sqlsim CLI](../sqlsim/sqlsim.md) for XEvent replay, including larger captures
+and the `-replaymemory` option introduced in 1.1.0.
+
 **How This Tool Was Built:**
 100% of the code, scripts, and documentation for sqlpysim was developed with GitHub Copilot in Visual Studio Code using various AI models, but 100% orchestrated by Bob Ward.
 

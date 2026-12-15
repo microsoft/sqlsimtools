@@ -638,7 +638,12 @@ before interpreting the performance comparison. Server resources,
 configuration, statistics, indexes, cache state, concurrency, and Query Store
 activity can still make results differ.
 
-Replay requires the `sqlsim` engine. It reproduces supported statements and
+Replay requires the `sqlsim` engine; `sqlpysim` does not support replay.
+The larger-capture capability and `-replaymemory` option introduced in 1.1.0
+are available through the native sqlsim CLI. Studio retains its upload limits
+of 100 MB and 100,000 replay events.
+
+Replay reproduces supported statements and
 their order within captured sessions, not the original application's complete
 runtime behavior. Event timestamps determine ordering but do not reproduce
 timing gaps. Transactions, think time, connection state, and session-level

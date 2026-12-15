@@ -682,7 +682,7 @@ application cap does not mean an input or concurrency level is safe.
 | Query result set when not using `-q` | No explicit row or byte cap | `mssql-python` fetches the result set into client memory before sqlpysim formats it. Use `-q` for load tests. |
 | Text, JSON, and statistics output files | No explicit file-size cap | Available disk space is the effective limit. Verbose output and large error collections can grow quickly. |
 | SQL batch sent to the server | SQL Server limit | SQL Server allows 65,536 times the negotiated network packet size per batch; the default 4 KB packet size is approximately 256 MiB. |
-| Replay XML | Not supported | Use sqlsim for workload replay. |
+| Replay XML | Not supported | Use the native sqlsim CLI for workload replay, including larger captures and `-replaymemory` in 1.1.0. |
 
 Use `GO` separators to split large scripts into smaller batches. Keep individual
 batches well below the server maximum; very large batches increase client
@@ -2060,7 +2060,7 @@ The following sqlsim features are **not available** or have limitations in sqlpy
 |---------|--------|---------------------|
 | **Prepared Statements** (`-p`) | Uses ODBC `SQLPrepare()` + `SQLExecute()` for complete SQL text without bound parameters | Flag accepted but ignored with warning; mssql-python prepares only executions with bound parameters, while sqlpysim has no parameter-binding input |
 | **Streaming JSON** (`-stream-json`) | Emits NDJSON progress events | Supported; same event types, fields, and one-second cadence |
-| **XEvent replay** (`-replay`, `-replayfile`) | Fast and stress replay modes | Deliberately deferred from v1.0 Public Preview; future support may be considered. Use sqlsim for replay. |
+| **XEvent replay** (`-replay`, `-replayfile`, `-replaymemory`) | Fast and stress replay modes, including larger captures with a configurable retained-data/cache budget | Not supported in sqlpysim, including 1.1.0. Use the native sqlsim CLI for replay. |
 | **Mixed workload files** (`-workload`) | Per-group concurrency, duration, think time, and ramp-up | Supported; same file format and validation |
 | **Live query-stat snapshots** (`-querystats-interval`, `-querystats-file`) | Periodic JSON snapshots | Supported; same snapshot shape, cadence, and atomic replacement |
 | **Pooling control** | Opt-in `-usepool` with reconnect mode | Supported with the same default and reconnect requirement |
