@@ -1111,7 +1111,17 @@ Write-Host ""
 Write-Host "Test 38: sqlsim thread scaling (P2)" -ForegroundColor White
 $t_n1 = Invoke-PerfRun @("-n", "1", "-r", "5000")
 $t_n4 = Invoke-PerfRun @("-n", "4", "-r", "5000")
-if ($t_n1 -and $t_n4) {
+# The 2.0x floor assumes 4 logical CPUs free for the client. A SQL Server on
+# this host competes for the same cores, so require twice as many then.
+$scalingMinCpus = 4
+$scalingHost = ($Server -split '[,\\]')[0].Trim().ToLowerInvariant()
+if ($scalingHost -in @('localhost', '127.0.0.1', '::1', '(local)', '.', [Environment]::MachineName.ToLowerInvariant())) {
+    $scalingMinCpus = 8
+}
+if ([Environment]::ProcessorCount -lt $scalingMinCpus) {
+    Write-Host ("  - SKIPPED: needs >= {0} logical CPUs for this target, host has {1}" -f $scalingMinCpus, [Environment]::ProcessorCount) -ForegroundColor Yellow
+    $script:testsSkipped++
+} elseif ($t_n1 -and $t_n4) {
     $throughputScale = (4.0 * $t_n1) / $t_n4
     Write-Host ("  n=1: {0:N3}s  n=4: {1:N3}s  throughput scaling: {2:N2}x" -f $t_n1, $t_n4, $throughputScale) -ForegroundColor Gray
     if ($throughputScale -ge 2.0) {

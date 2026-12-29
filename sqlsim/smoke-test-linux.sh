@@ -667,9 +667,14 @@ PY
     t_n1="$(perf_run -n 1 -r 5000)" || t_n1=""
     t_n4="$(perf_run -n 4 -r 5000)" || t_n4=""
     cpu_count="$(nproc 2>/dev/null || echo 1)"
-    if [[ "$cpu_count" -lt 4 ]]; then
-        # The 2.0x floor assumes at least 4 logical CPUs; fewer cores cap scaling.
-        live_skip "sqlsim thread scaling (P2)" "needs >= 4 logical CPUs, host has $cpu_count"
+    # The 2.0x floor assumes 4 logical CPUs free for the client. A SQL Server on
+    # this host competes for the same cores, so require twice as many then.
+    min_cpus=4
+    case "${server,,}" in
+        localhost|localhost[,\\]*|127.0.0.1*|::1*|"(local)"*|.|.[,\\]*|"$(hostname 2>/dev/null | tr '[:upper:]' '[:lower:]')"|"$(hostname 2>/dev/null | tr '[:upper:]' '[:lower:]')"[,\\]*) min_cpus=8 ;;
+    esac
+    if [[ "$cpu_count" -lt "$min_cpus" ]]; then
+        live_skip "sqlsim thread scaling (P2)" "needs >= $min_cpus logical CPUs for this target, host has $cpu_count"
     elif [[ -n "$t_n1" && -n "$t_n4" ]]; then
         scale="$(awk -v a="$t_n1" -v b="$t_n4" 'BEGIN{printf "%.2f", (4.0*a)/b}')"
         if awk -v s="$scale" 'BEGIN{exit !(s >= 2.0)}'; then
