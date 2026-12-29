@@ -1,0 +1,220 @@
+name: Live CI (Tier 1)
+
+# Tier 1 of the fix-validation tiers (see BUILDING.md, "Testing tiers").
+# Runs on every pull request to main, including drafts, and on demand from any
+# branch or fork. Each affected engine is built and tested against a disposable
+# SQL Server 2025 container with SQL authentication, then compared with the
+# latest release by a coarse throughput guard.
+#
+# Azure SQL, Entra, Windows authentication, and 1024-thread scale coverage are
+# Tier 2/3 (manual). The "Live CI result" job always runs so it can be made a
+# required check even though the engine jobs are skipped for unrelated changes.
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      engines:
+        description: 'Engines to test (auto = changed since main)'
+        type: choice
+        default: auto
+        options: [auto, all, sqlsim, sqlpysim]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: live-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  SQL_IMAGE: mcr.microsoft.com/mssql/server:2025-latest
+  PERF_MAX_REGRESSION_PERCENT: '25'
+  PERF_PAIRS: '5'
+
+jobs:
+  changes:
+    name: Detect changed engines
+    runs-on: ubuntu-24.04
+    outputs:
+      sqlsim: ${{ steps.detect.outputs.sqlsim }}
+      sqlpysim: ${{ steps.detect.outputs.sqlpysim }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Detect
+        id: detect
+        env:
+          ENGINES: ${{ inputs.engines || 'auto' }}
+          BASE_REF: ${{ github.base_ref || 'main' }}
+        run: |
+          case "$ENGINES" in
+            all)      echo "sqlsim=true" >> "$GITHUB_OUTPUT"; echo "sqlpysim=true" >> "$GITHUB_OUTPUT"; exit 0 ;;
+            sqlsim)   echo "sqlsim=true" >> "$GITHUB_OUTPUT"; echo "sqlpysim=false" >> "$GITHUB_OUTPUT"; exit 0 ;;
+            sqlpysim) echo "sqlsim=false" >> "$GITHUB_OUTPUT"; echo "sqlpysim=true" >> "$GITHUB_OUTPUT"; exit 0 ;;
+          esac
+          git fetch --no-tags --quiet origin "$BASE_REF"
+          changed="$(git diff --name-only "$(git merge-base "origin/$BASE_REF" HEAD)" HEAD)"
+          printf '%s\n' "$changed"
+          shared='^(scripts/perf-ab\.ps1|scripts/ci/|\.github/workflows/live-ci\.yml)'
+          if grep -Eq "^sqlsim/|$shared" <<< "$changed"; then echo "sqlsim=true" >> "$GITHUB_OUTPUT"; else echo "sqlsim=false" >> "$GITHUB_OUTPUT"; fi
+          if grep -Eq "^sqlpysim/|$shared" <<< "$changed"; then echo "sqlpysim=true" >> "$GITHUB_OUTPUT"; else echo "sqlpysim=false" >> "$GITHUB_OUTPUT"; fi
+
+  sqlsim-live:
+    name: sqlsim live (SQL Server 2025 container)
+    needs: changes
+    if: needs.changes.outputs.sqlsim == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+        working-directory: sqlsim
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install build and runtime prerequisites
+        run: |
+          ubuntu_version="$(. /etc/os-release && echo "$VERSION_ID")"
+          curl -sSL -O "https://packages.microsoft.com/config/ubuntu/$ubuntu_version/packages-microsoft-prod.deb"
+          sudo dpkg -i packages-microsoft-prod.deb
+          rm packages-microsoft-prod.deb
+          sudo apt-get update
+          sudo ACCEPT_EULA=Y apt-get install -y msodbcsql18 unixodbc-dev build-essential cmake jq
+
+      - name: Start SQL Server container
+        run: bash ../scripts/ci/start-sqlserver-container.sh "$RUNNER_TEMP/sa.txt" "$SQL_IMAGE"
+
+      - name: Build sqlsim (Release, x64)
+        run: bash ./build-linux.sh --clean
+
+      - name: Smoke suite (live)
+        run: |
+          bash ./smoke-test-linux.sh --skip-build --server localhost --database tempdb \
+            --username sa --password-file "$RUNNER_TEMP/sa.txt"
+
+      - name: Full suite (live, --skip-scale)
+        run: |
+          bash ./full-test-suite-linux.sh --server localhost --database tempdb \
+            --username sa --password-file "$RUNNER_TEMP/sa.txt" --skip-scale
+
+      - name: Performance guard vs latest release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = gh release view --repo $env:GITHUB_REPOSITORY --json tagName --jq .tagName
+          $version = $tag.TrimStart('v')
+          $dir = Join-Path $env:RUNNER_TEMP 'baseline'
+          gh release download $tag --repo $env:GITHUB_REPOSITORY --pattern "sqlsim-$version-linux-x64.tar.gz" --dir $dir
+          tar -xzf (Join-Path $dir "sqlsim-$version-linux-x64.tar.gz") -C $dir
+          $baseline = Get-ChildItem $dir -Recurse -File -Filter sqlsim | Select-Object -First 1
+          Write-Host "Baseline: $tag ($($baseline.FullName))"
+          ../scripts/perf-ab.ps1 -Baseline $baseline.FullName -Candidate ./build/linux-x64/sqlsim `
+            -Server localhost -Username sa -PasswordFile (Join-Path $env:RUNNER_TEMP 'sa.txt') -TrustServerCertificate `
+            -Pairs $env:PERF_PAIRS -MaxRegressionPercent $env:PERF_MAX_REGRESSION_PERCENT `
+            -OutputFile (Join-Path $env:RUNNER_TEMP 'perf-sqlsim.json')
+
+      - name: Upload performance report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: perf-sqlsim
+          path: ${{ runner.temp }}/perf-sqlsim.json
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - name: Remove SQL Server container
+        if: always()
+        run: docker rm -f sqlsimtools-sql || true
+
+  sqlpysim-live:
+    name: sqlpysim live (SQL Server 2025 container)
+    needs: changes
+    if: needs.changes.outputs.sqlpysim == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+        working-directory: sqlpysim
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Start SQL Server container
+        run: bash ../scripts/ci/start-sqlserver-container.sh "$RUNNER_TEMP/sa.txt" "$SQL_IMAGE"
+
+      - name: Smoke suite (live)
+        run: |
+          bash ./smoke-test-linux.sh --python python --skip-install --server localhost --database tempdb \
+            --username sa --password-file "$RUNNER_TEMP/sa.txt"
+
+      - name: Full suite (live)
+        run: |
+          bash ./full-test-suite-linux.sh --python python --skip-install --server localhost --database master \
+            --username sa --password-file "$RUNNER_TEMP/sa.txt"
+
+      - name: Performance guard vs latest release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = gh release view --repo $env:GITHUB_REPOSITORY --json tagName --jq .tagName
+          $version = $tag.TrimStart('v')
+          $dir = Join-Path $env:RUNNER_TEMP 'baseline'
+          gh release download $tag --repo $env:GITHUB_REPOSITORY --pattern "sqlpysim-$version-src.zip" --dir $dir
+          Expand-Archive -LiteralPath (Join-Path $dir "sqlpysim-$version-src.zip") -DestinationPath $dir
+          $baseline = Get-ChildItem $dir -Recurse -File -Filter sqlpysim.py | Select-Object -First 1
+          Write-Host "Baseline: $tag ($($baseline.FullName))"
+          ../scripts/perf-ab.ps1 -Baseline $baseline.FullName -Candidate ./sqlpysim.py -Python python `
+            -Server localhost -Username sa -PasswordFile (Join-Path $env:RUNNER_TEMP 'sa.txt') -TrustServerCertificate `
+            -Pairs $env:PERF_PAIRS -MaxRegressionPercent $env:PERF_MAX_REGRESSION_PERCENT `
+            -OutputFile (Join-Path $env:RUNNER_TEMP 'perf-sqlpysim.json')
+
+      - name: Upload performance report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: perf-sqlpysim
+          path: ${{ runner.temp }}/perf-sqlpysim.json
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - name: Remove SQL Server container
+        if: always()
+        run: docker rm -f sqlsimtools-sql || true
+
+  result:
+    name: Live CI result
+    needs: [changes, sqlsim-live, sqlpysim-live]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Evaluate
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          SQLSIM: ${{ needs.sqlsim-live.result }}
+          SQLPYSIM: ${{ needs.sqlpysim-live.result }}
+        run: |
+          echo "changes=$CHANGES sqlsim=$SQLSIM sqlpysim=$SQLPYSIM"
+          [ "$CHANGES" = "success" ] || exit 1
+          for r in "$SQLSIM" "$SQLPYSIM"; do
+            case "$r" in success|skipped) ;; *) exit 1 ;; esac
+          done

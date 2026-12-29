@@ -198,18 +198,23 @@ is out of scope.
 | `sqlsim macOS ARM64 Private Preview` | `.github/workflows/sqlsim-macos-arm64-private-preview.yml` | Push to `main` touching `sqlsim/**` or `release/**`; also `workflow_dispatch` |
 | `Driver update monitor` | `.github/workflows/driver-update-monitor.yml` | Weekly on Monday (`cron`); also `workflow_dispatch` |
 | `Release` | `.github/workflows/release.yml` | Tag push `v*.*.*`; also `workflow_dispatch` |
+| `Live CI (Tier 1)` | `.github/workflows/live-ci.yml` | Every PR to `main` (including drafts); also `workflow_dispatch` with `engines` |
 
 CodeQL runs through GitHub's default code-scanning setup rather than a
 workflow file.
 
-None of these workflows touches SQL Server: hosted runners have no live
-target, so CI builds the tools and runs offline checks (help and version
-output, unit tests, PSScriptAnalyzer, report tests, overlay-install tests,
-Studio startup and browser layout tests). Live testing remains manual via each
-tool's `smoke-test.ps1` / `full-test-suite.ps1`. The driver update monitor
-checks for new ODBC Driver 18 and `mssql-python` releases, runs offline smoke
-tests against them, and files an issue; the live validation it calls for is
-manual.
+Most of these workflows don't touch SQL Server. The exception is `Live CI (Tier 1)`. It starts a disposable SQL
+Server 2025 container, then runs the sqlsim and sqlpysim Linux smoke and full
+suites against it (`--skip-scale`). It also runs a coarse `scripts/perf-ab.ps1`
+guard against the latest release. The other workflows run only offline checks:
+help and version output, unit tests, PSScriptAnalyzer, report tests,
+overlay-install tests, and Studio startup and browser layout tests. Azure,
+Entra, Windows authentication, ARM64, macOS, and scale coverage remain manual
+(Tier 2/3). Before pushing a fix, run the Tier 0 commit gate,
+`scripts/check-fix.ps1`. See "Testing tiers" in `BUILDING.md`. The driver
+update monitor checks for new ODBC Driver 18 and `mssql-python` releases, runs
+offline smoke tests against them, and files an issue; the live validation it
+calls for is manual.
 
 ## Reviewing incoming PRs (maintainer workflow)
 

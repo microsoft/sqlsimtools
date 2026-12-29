@@ -59,6 +59,26 @@ The bar scales with what the contributor can reach. Free-tier SQL Server Develop
 
 Call out in the PR description which tier you ran and what (if anything) was skipped or failed. If a pull request changes behavior and reports no smoke run, reviewers will request one before review.
 
+### Bug-fix regression review
+
+Review every bug-fix diff for security and performance regressions and record
+the results in the PR. The [testing tiers](BUILDING.md#testing-tiers) automate
+most of this: run the Tier 0 gate (`scripts/check-fix.ps1`) before pushing and
+paste its receipt into the PR, open the PR as a draft so `Live CI (Tier 1)`
+and CodeQL run on every push, and run Tier 2 for Azure, platform, or scale
+changes. Match the depth of the review to the affected code:
+
+- **Security:** Check relevant input validation, authentication, TLS, secret
+  handling and redaction, and resource lifetime on success, failure, and
+  cancellation. Have a separate security review for changes to sensitive
+  paths such as credential handling. Require a passing CodeQL check before
+  merging a PR covered by CodeQL; report vulnerabilities via [SECURITY.md](SECURITY.md).
+- **Performance:** Check whether the fix adds work, allocations, waits, or
+  contention. When a fix touches connection or query execution paths, measure
+  baseline and candidate builds against the same target, driver, and workload.
+  Record throughput, latency, and connection timing where applicable, plus any
+  coverage gaps. A functional test is not a performance benchmark.
+
 ## Trademarks
 
 This project may contain trademarks or logos for projects, products, or services. Authorized use of
