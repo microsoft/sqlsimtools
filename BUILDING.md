@@ -404,9 +404,11 @@ GitHub CLI (for release baselines), and the tool build prerequisites.
 `gh workflow run live-ci.yml --ref <branch> -f engines=all`, which also works
 in a private fork. For each changed engine it:
 
-1. Starts a disposable SQL Server 2025 container
+1. Starts a disposable SQL Server 2025 container with Podman
    ([`scripts/ci/start-sqlserver-container.sh`](scripts/ci/start-sqlserver-container.sh))
    with a random, masked `sa` password that never appears on a command line.
+   Windows developers can run the same fixture inside Ubuntu on WSL 2; see
+   [the sqlsim build guide](sqlsim/BUILD.md).
 2. Runs the native Linux smoke and full suites with SQL authentication.
    sqlsim uses `--skip-scale`; Azure-only and Windows-authentication tests
    skip.

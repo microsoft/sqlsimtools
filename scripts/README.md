@@ -466,7 +466,7 @@ Run Command limits `-MaxRunMinutes` to 85, leaving cleanup time within Azure's
   server settings, and before/after waits. The generated SQL password is passed
   to tools via stdin; password/environment files are excluded from artifacts
   and removed during guest cleanup.
-  `server-samples.log` is Docker's raw terminal stream, including ANSI control
+  `server-samples.log` is `podman stats`' raw terminal stream, including ANSI control
   sequences; strip those sequences before parsing its JSON records.
 - Downloads `results.tar.gz` and writes `receipt.json` under
   `$HOME\sqlsimtools-validation-results\<run-id>` (override `-OutputDirectory`).

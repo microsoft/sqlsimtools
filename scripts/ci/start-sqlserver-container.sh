@@ -5,12 +5,18 @@
 # GitHub Actions log, starts the container with the password in an env file
 # (never on a command line), and waits until the engine accepts logins.
 #
-# Usage: bash scripts/ci/start-sqlserver-container.sh PASSWORD_FILE [IMAGE]
-# The container is named sqlsimtools-sql and listens on localhost:1433.
+# Usage: bash scripts/ci/start-sqlserver-container.sh PASSWORD_FILE [IMAGE [PORT]]
+# The Podman container is named sqlsimtools-sql and binds to loopback only.
 set -euo pipefail
 
-password_file="${1:?usage: start-sqlserver-container.sh PASSWORD_FILE [IMAGE]}"
+password_file="${1:?usage: start-sqlserver-container.sh PASSWORD_FILE [IMAGE [PORT]]}"
 image="${2:-mcr.microsoft.com/mssql/server:2025-latest}"
+port="${3:-1433}"
+
+if ! command -v podman >/dev/null; then
+  echo 'Podman is required to start the SQL Server fixture.' >&2
+  exit 1
+fi
 
 password="$(openssl rand -base64 30 | tr -d '/+=\n' | cut -c1-28)Aa1!"
 if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "::add-mask::$password"; fi
@@ -21,23 +27,24 @@ env_file="$(mktemp)"
 trap 'rm -f "$env_file"' EXIT
 printf 'ACCEPT_EULA=Y\nMSSQL_SA_PASSWORD=%s\nMSSQL_PID=Developer\n' "$password" > "$env_file"
 
-docker run -d --name sqlsimtools-sql --env-file "$env_file" -p 1433:1433 "$image" >/dev/null
+podman run -d --name sqlsimtools-sql --env-file "$env_file" -p "127.0.0.1:$port:1433" "$image" >/dev/null
+trap 'rm -f "$env_file"; podman rm --force --ignore sqlsimtools-sql' EXIT
 echo "Started $image; waiting for SQL Server..."
 
 for _ in $(seq 1 90); do
-  if docker logs sqlsimtools-sql 2>&1 | grep -q 'SQL Server is now ready for client connections'; then
+  if podman logs sqlsimtools-sql 2>&1 | grep 'SQL Server is now ready for client connections' >/dev/null; then
     break
   fi
   sleep 2
 done
 
 # Recovery of system databases can lag the ready message; confirm a login.
-# docker exec -e NAME (no value) forwards the variable without putting the
-# password on the docker command line.
-export SQLCMDPASSWORD="$password"
 for _ in $(seq 1 30); do
-  if docker exec -e SQLCMDPASSWORD sqlsimtools-sql \
-       /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b -h -1 -Q "SET NOCOUNT ON; SELECT @@VERSION" 2>/dev/null | head -n 1; then
+  if podman exec sqlsimtools-sql bash -c '
+       SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" exec /opt/mssql-tools18/bin/sqlcmd \
+         -S localhost -U sa -C -b -h -1 -Q "SET NOCOUNT ON; SELECT 1"
+     ' >/dev/null 2>&1; then
+    trap 'rm -f "$env_file"' EXIT
     echo "SQL Server is accepting logins."
     exit 0
   fi
@@ -45,5 +52,5 @@ for _ in $(seq 1 30); do
 done
 
 echo "SQL Server did not become ready." >&2
-docker logs sqlsimtools-sql 2>&1 | tail -n 50 >&2
+podman logs sqlsimtools-sql 2>&1 | tail -n 50 >&2
 exit 1

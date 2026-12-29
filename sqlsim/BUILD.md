@@ -228,19 +228,21 @@ Notes:
   address, or enable WSL mirrored networking.
 - The smoke suite also reads `SQLSIM_SERVER`, `SQLSIM_DATABASE`,
   `SQLSIM_ACCESS_TOKEN`, `SQLSIM_USERNAME`, and `SQLSIM_PASSWORD`.
-- No SQL Server to test against? A disposable SQL Server container works on any
-  machine with Docker. Keep the password in owner-only files, not on a command
-  line, and remove the container afterward:
+- No SQL Server to test against? On Ubuntu x64, including Ubuntu under WSL 2,
+  install Podman (`sudo apt-get install podman`) and run the disposable fixture
+  and Linux suite from the same distribution. The fixture generates a password
+  in an owner-only file and binds SQL Server to loopback. Use a separate port
+  from any existing SQL Server:
 
   ```bash
-  umask 077
-  printf '%s\n' "$SA_PASSWORD" > ~/.sqlpw
-  printf 'ACCEPT_EULA=Y\nMSSQL_SA_PASSWORD=%s\n' "$SA_PASSWORD" > ~/.mssql.env
-  docker run -d --name sqlsim-test -p 14333:1433 --env-file ~/.mssql.env \
-    mcr.microsoft.com/mssql/server:2025-latest
-  bash ./full-test-suite-linux.sh --server 127.0.0.1,14333 --database master \
-    --username sa --password-file ~/.sqlpw
-  docker rm -f sqlsim-test; rm -f ~/.sqlpw ~/.mssql.env
+  (
+    work="$(mktemp -d)"
+    trap 'rm -f "$work/sa.txt"; rmdir "$work"' EXIT
+    bash ../scripts/ci/start-sqlserver-container.sh "$work/sa.txt" '' 14333 || exit
+    trap 'podman rm --force sqlsimtools-sql; rm -f "$work/sa.txt"; rmdir "$work"' EXIT
+    bash ./full-test-suite-linux.sh --server 127.0.0.1,14333 --database master \
+      --username sa --password-file "$work/sa.txt" --skip-scale
+  )
   ```
 
   Live XEvent capture is skipped there; it needs SQL Server on the Windows
