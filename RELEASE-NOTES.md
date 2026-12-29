@@ -12,6 +12,13 @@ release issues rather than duplicating their descriptions.
 
 ## Upcoming 1.1.2
 
+- [#79](https://github.com/microsoft/sqlsimtools/issues/79): sqlsim and
+  sqlpysim now use their driver defaults when neither `-N` nor `-C` is
+  specified. With the supported drivers, this means mandatory encryption
+  and server-certificate validation. For local test servers with an
+  untrusted certificate, install a trusted certificate or explicitly use
+  `-C`. Explicit TLS flags and raw `-c` connection strings are unchanged.
+
 - [#65](https://github.com/microsoft/sqlsimtools/issues/65): `-retry` and
   `-retrydelay` now configure driver-managed idle connection recovery in
   both tools. `-retry 0` disables that recovery. **Behavior change:**
@@ -471,6 +478,9 @@ hosts.
 - `-A ActiveDirectoryMsi` — a managed identity
 
 ### Certificate validation is off unless you ask for it
+
+This section describes 1.1.0 and earlier; see the 1.1.2 entry above for the
+updated CLI defaults.
 
 `sqlsim` follows the same negotiation rule as `sqlcmd` (Go): with neither `-N`
 nor `-C` the server certificate is **not validated**, `-N` without `-C`

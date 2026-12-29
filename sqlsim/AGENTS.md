@@ -100,9 +100,9 @@ $token | .\sqlsim\x64\sqlsim.exe -S myserver.database.windows.net -d mydb -T - -
 
 ### Certificate validation
 
-sqlsim follows the `sqlcmd` (Go) rule: with neither `-N` nor `-C` the server
-certificate is **not** validated, `-N` without `-C` requires validation, and
-`-C` bypasses it. This applies to every authentication mode including `-T`.
+With neither `-N` nor `-C`, sqlsim uses ODBC Driver 18 defaults: mandatory
+encryption and certificate validation. This applies to every authentication
+mode including `-T`. `-C` bypasses validation except in strict mode.
 
 For Azure SQL, prefer `-N m` (or `-N s` on SQL Server 2022 and later), since
 Azure presents a certificate from a trusted authority and the connection

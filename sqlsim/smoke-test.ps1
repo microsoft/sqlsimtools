@@ -111,6 +111,7 @@ if ($UseToken) {
 } else {
     $authMethod = "Windows"
     $authArgs = @("-E")
+    if (-not $IsAzure) { $authArgs += "-C" }
     $script:AuthSecret = $null
 }
 

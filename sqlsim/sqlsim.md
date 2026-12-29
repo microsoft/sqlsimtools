@@ -613,35 +613,26 @@ For true parameterized queries with bound values, you would need to modify your 
 
 | Parameter | Description | Default | Example |
 |-----------|-------------|---------|---------|
-| `-N [level]` | TDS 8.0 encryption: o (optional), m (mandatory), s (strict) | m | `-N s` |
+| `-N [level]` | Encryption: o (optional), m (mandatory), s (strict, TDS 8.0) | Driver default when omitted; m when supplied without a level | `-N s` |
 | `-C` | Trust server certificate (bypass validation) | off | `-C` |
 | `-F <hostname>` | Expected certificate hostname for validation | - | `-F sql.company.com` |
 
 #### Certificate validation
 
-sqlsim follows the same negotiation rule as `sqlcmd` (Go):
-
 | Options | Certificate validation |
 |---------|------------------------|
-| Neither `-N` nor `-C` | Not validated |
-| `-N` without `-C` | Required |
-| `-C` | Bypassed |
+| Neither `-N` nor `-C` | ODBC Driver 18 defaults: mandatory encryption and certificate validation |
+| `-N m` or `-N s` without `-C` | Required |
+| `-C` | Bypassed unless strict encryption is used |
 
-So a bare `sqlsim -S localhost -E` connects to a server with a self-signed
-certificate, while `-N m` against the same server fails until you supply `-C`
-or install a trusted certificate. `-F` overrides the name the certificate is
+For a local server with an untrusted certificate, install a trusted certificate
+or explicitly use `-C` for testing. `-F` overrides the name the certificate is
 checked against, for a server reached by an IP address, a DNS alias, or an
 availability-group listener; it cannot be combined with `-C`, which would make
 the check meaningless.
 
-This rule applies to every authentication mode, including `-T`, which matters
-most on the Azure SQL path: Azure presents a certificate from a trusted
-authority, and the connection crosses the internet. Use `-N s` or `-N m` with
-`-T` to validate; `-T` alone connects without validating.
-
-Note that `sqlcmd` (ODBC) 18 and later are stricter than this: they validate by
-default, so a bare connection to a self-signed server fails there but succeeds
-with sqlsim.
+The default applies to every authentication mode, including `-T`. A raw `-c`
+connection string uses its own TLS settings.
 
 ### High Availability Options
 

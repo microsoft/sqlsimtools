@@ -760,8 +760,6 @@ class ConnectionManager:
             parts.append("TrustServerCertificate=yes")
         elif self.config.encrypt:
             parts.append("TrustServerCertificate=no")
-        else:
-            parts.append("TrustServerCertificate=yes")
 
         # Note: APP/Application Name is reserved by mssql-python driver and cannot be set
         
@@ -815,8 +813,6 @@ class ConnectionManager:
             parts.append("TrustServerCertificate=yes")
         elif self.config.encrypt:
             parts.append("TrustServerCertificate=no")
-        else:
-            parts.append("TrustServerCertificate=yes")
 
         if self.config.read_only_intent:
             parts.append("ApplicationIntent=ReadOnly")

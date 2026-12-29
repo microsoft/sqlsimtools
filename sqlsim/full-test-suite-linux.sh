@@ -1350,14 +1350,15 @@ test_certificate_case() {
   connection_string="$(get_connection_string_for "$@")"
   actual="$(grep -oE 'TrustServerCertificate=[[:alnum:]]+' <<<"$connection_string" | head -1)"
   actual="${actual#TrustServerCertificate=}"
-  if [ "$actual" = "$expected" ]; then
+  if [[ -n "$connection_string" && "${actual:-(absent)}" == "$expected" ]] &&
+     { [[ "$expected" != '(absent)' ]] || ! grep -qiE '(^|;)Encrypt=' <<<"$connection_string"; }; then
     _pass
   else
     _fail "expected $expected, got ${actual:-\(absent\)}"
   fi
 }
 
-test_certificate_case "Token, no encryption flags" "Yes" \
+test_certificate_case "Token, no encryption flags" "(absent)" \
   -S probe.database.windows.net -d db -T "$probe_token"
 test_certificate_case "Token with -N s" "No" \
   -S probe.database.windows.net -d db -T "$probe_token" -N s
@@ -1365,7 +1366,7 @@ test_certificate_case "Token with -N m" "No" \
   -S probe.database.windows.net -d db -T "$probe_token" -N m
 test_certificate_case "Token with -C" "Yes" \
   -S probe.database.windows.net -d db -T "$probe_token" -C
-test_certificate_case "Integrated, no flags" "Yes" \
+test_certificate_case "Integrated, no flags" "(absent)" \
   -S localhost -d tempdb -E
 test_certificate_case "Integrated with -N s" "No" \
   -S localhost -d tempdb -E -N s

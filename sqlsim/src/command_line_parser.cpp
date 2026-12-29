@@ -494,21 +494,10 @@ std::string CommandLineParser::buildConnectionString(
         }
     }
     
-    // Certificate handling, matching sqlcmd (Go): with neither -N nor -C the
-    // connection is negotiated without validating the server certificate; -N
-    // without -C requires validation; -C trusts it outright.
-    //
-    // Token authentication used to force TrustServerCertificate=Yes here and
-    // so could never validate, which mattered most for Azure SQL, where the
-    // server presents a certificate from a trusted authority and the
-    // connection crosses the internet. It now follows the same rule as every
-    // other authentication mode.
     if (trustServerCertificate) {
         connStr << "TrustServerCertificate=Yes;";
     } else if (!encryptionLevel.empty()) {
         connStr << "TrustServerCertificate=No;";
-    } else {
-        connStr << "TrustServerCertificate=Yes;";
     }
     
     if (!certificateHostname.empty()) {

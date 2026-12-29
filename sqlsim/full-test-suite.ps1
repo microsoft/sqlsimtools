@@ -158,6 +158,7 @@ if ($Username -and $Password) {
     }
 } else {
     $script:BaseAuthArgs = @("-S", $Server, "-d", $Database, "-E")
+    if (-not $IsAzure) { $script:BaseAuthArgs += "-C" }
     $TestConnectionString = "Driver={ODBC Driver 18 for SQL Server};Server=$Server;Database=$Database;Trusted_Connection=yes;TrustServerCertificate=yes;"
     $AuthMethod = "Windows Integrated"
 }
@@ -445,12 +446,12 @@ Test-Command -Name "No Arguments" -Description "Run without arguments shows usag
 # Test 3a: Default to localhost (omit -S, like sqlcmd)
 if ($script:CanTestLocalDefaults) {
     Test-Command -Name "Default Localhost" -Description "Connect without -S (defaults to localhost)" `
-        -Command { & $runSqlsim -E -d tempdb -Q "SELECT @@VERSION" -q } `
+        -Command { & $runSqlsim -E -C -d tempdb -Q "SELECT @@VERSION" -q } `
         -ExpectedOutput "Total Runtime:"
 
     # Test 3b: Server with port format (server,port)
     Test-Command -Name "Server with Port" -Description "Connect using server,port format" `
-        -Command { & $runSqlsim -S "localhost,1433" -E -d tempdb -Q "SELECT @@VERSION" -q } `
+        -Command { & $runSqlsim -S "localhost,1433" -E -C -d tempdb -Q "SELECT @@VERSION" -q } `
         -ExpectedOutput "Total Runtime:"
 } else {
     Write-TestSkipped "Default Localhost" "Connect without -S (defaults to localhost)" $script:LocalDefaultsReason
@@ -804,7 +805,7 @@ Test-Command -Name "Missing Certificate Hostname" -Description "Reject -F withou
 
 # Test: Certificate Hostname Too Long
 Test-Command -Name "Long Certificate Hostname" -Description "Reject certificate hostname > 253 chars" `
-    -Command { Invoke-Sqlsim -F $("a" * 254) -Q "SELECT 1" } `
+    -Command { Invoke-Sqlsim --no-trust-cert -F $("a" * 254) -Q "SELECT 1" } `
     -ExpectedError "Certificate hostname.*maximum length" `
     -ShouldFail $true
 
@@ -1203,7 +1204,7 @@ Test-Command -Name "Invalid SQL Syntax" -Description "Handle SQL syntax errors g
 
 # Test 21: Non-existent database
 Test-Command -Name "Non-existent Database" -Description "Handle connection to non-existent database" `
-    -Command { & $runSqlsim -S localhost -d NonExistentDatabase999 -E -Q "SELECT 1" -q } `
+    -Command { & $runSqlsim -S localhost -d NonExistentDatabase999 -E -C -Q "SELECT 1" -q } `
     -ExpectedOutput "Total Runtime:" `
     -ShouldFail $true
 
@@ -2156,7 +2157,7 @@ Write-Host "========================================`n" -ForegroundColor Cyan
 # Test: Help text examples work
 if ($script:CanTestLocalDefaults) {
     Test-Command -Name "Help Example: Connection Test" -Description "Verify 'sqlsim -E' works (from -? help)" `
-        -Command { & $runSqlsim -E -q } `
+        -Command { & $runSqlsim -E -C -q } `
         -ExpectedOutput "Total Runtime:"
 } else {
     Write-TestSkipped "Help Example: Connection Test" "Verify 'sqlsim -E' works (from -? help)" $script:LocalDefaultsReason
@@ -2173,7 +2174,7 @@ Test-Command -Name "Help Example: Load Test Pattern" -Description "Verify '-n 10
 # Test: Documentation examples (sqlsim.md)
 if ($script:CanTestLocalDefaults) {
     Test-Command -Name "Doc Example: Default Localhost" -Description "Verify '-E -Q' defaults to localhost (sqlsim.md)" `
-        -Command { & $runSqlsim -E -Q "SELECT @@VERSION" } `
+        -Command { & $runSqlsim -E -C -Q "SELECT @@VERSION" } `
         -ExpectedOutput "@@VERSION"
 } else {
     Write-TestSkipped "Doc Example: Default Localhost" "Verify '-E -Q' defaults to localhost (sqlsim.md)" $script:LocalDefaultsReason
@@ -2200,11 +2201,11 @@ if (-not $UseToken) {
 # Test: Example script patterns (examples/ folder)
 if ($script:CanTestLocalDefaults) {
     Test-Command -Name "Script Example: localhost-simple-test Pattern 1" -Description "Verify 'sqlsim -E -Q' (localhost-simple-test.ps1)" `
-        -Command { & $runSqlsim -E -Q "SELECT @@VERSION" } `
+        -Command { & $runSqlsim -E -C -Q "SELECT @@VERSION" } `
         -ExpectedOutput "@@VERSION"
 
     Test-Command -Name "Script Example: localhost-simple-test Pattern 3" -Description "Verify connection test mode (localhost-simple-test.ps1)" `
-        -Command { & $runSqlsim -E -v } `
+        -Command { & $runSqlsim -E -C -v } `
         -ExpectedOutput "Mode: Connection test only"
 } else {
     Write-TestSkipped "Script Example: localhost-simple-test Pattern 1" "Verify 'sqlsim -E -Q' (localhost-simple-test.ps1)" $script:LocalDefaultsReason
@@ -3007,11 +3008,7 @@ if ($perfScenarios.Count -gt 0) {
 # ========================================
 # CERTIFICATE VALIDATION TESTS
 #
-# sqlsim follows sqlcmd (Go): with neither -N nor -C the connection is
-# negotiated without validating the server certificate; -N without -C requires
-# validation; -C trusts it outright. Token authentication used to force
-# TrustServerCertificate=Yes and ignore -N entirely, which silently disabled
-# validation on the Azure SQL path where it matters most.
+# With neither -N nor -C, let the driver select TLS defaults.
 #
 # These read the connection string sqlsim echoes in verbose mode, so they need
 # no reachable server. The token only has to survive format validation.
@@ -3051,11 +3048,11 @@ function Test-CertificateCase {
 }
 
 $certCases = @(
-    @{ Name = 'Token, no encryption flags';  Args = @('-S', 'probe.database.windows.net', '-d', 'db', '-T', $probeToken);                    Trust = 'Yes' }
+    @{ Name = 'Token, no encryption flags';  Args = @('-S', 'probe.database.windows.net', '-d', 'db', '-T', $probeToken);                    Trust = '(absent)' }
     @{ Name = 'Token with -N s';             Args = @('-S', 'probe.database.windows.net', '-d', 'db', '-T', $probeToken, '-N', 's');         Trust = 'No'  }
     @{ Name = 'Token with -N m';             Args = @('-S', 'probe.database.windows.net', '-d', 'db', '-T', $probeToken, '-N', 'm');         Trust = 'No'  }
     @{ Name = 'Token with -C';               Args = @('-S', 'probe.database.windows.net', '-d', 'db', '-T', $probeToken, '-C');              Trust = 'Yes' }
-    @{ Name = 'Integrated, no flags';        Args = @('-S', 'localhost', '-d', 'tempdb', '-E');                                              Trust = 'Yes' }
+    @{ Name = 'Integrated, no flags';        Args = @('-S', 'localhost', '-d', 'tempdb', '-E');                                              Trust = '(absent)' }
     @{ Name = 'Integrated with -N s';        Args = @('-S', 'localhost', '-d', 'tempdb', '-E', '-N', 's');                                   Trust = 'No'  }
     @{ Name = 'Integrated with -C';          Args = @('-S', 'localhost', '-d', 'tempdb', '-E', '-C');                                        Trust = 'Yes' }
     @{ Name = 'SQL auth with -N s';          Args = @('-S', 'localhost', '-d', 'tempdb', '-U', 'probeuser', '-P', 'probepass', '-N', 's');   Trust = 'No'  }
@@ -3066,7 +3063,8 @@ foreach ($case in $certCases) {
     $actual = if ($connectionString -match 'TrustServerCertificate=(\w+)') { $Matches[1] } else { '(absent)' }
     Test-CertificateCase -Name "Certificate: $($case.Name)" `
         -Description "TrustServerCertificate=$($case.Trust)" `
-        -Condition ($actual -eq $case.Trust) `
+        -Condition ([bool]$connectionString -and $actual -eq $case.Trust -and
+                    ($case.Trust -ne '(absent)' -or $connectionString -notmatch '(?:^|;)Encrypt=')) `
         -Detail "expected $($case.Trust), got $actual"
 }
 

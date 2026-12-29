@@ -353,7 +353,7 @@ python sqlpysim.py -S myserver.database.windows.net -d mydb -A -Q "SELECT 1"
 > - Microsoft Fabric SQL endpoint (has CA-signed certificates)
 > - Production servers with CA-signed certificates
 > 
-> Using `-C` with Azure SQL won't cause errors—it's just unnecessary since the certificates are already valid.
+> Omit `-C` for Azure SQL so the driver validates the server certificate.
 
 ### Quick Start Example
 
@@ -605,7 +605,7 @@ matching the final JSON `metrics.warnings.list` contract.
 
 | Parameter | Description | Default |
 |-----------|-------------|---------|
-| `-C` | Trust server certificate explicitly | Without `-N`, certificates are trusted; with `-N`, certificates are validated |
+| `-C` | Bypass server-certificate validation (except in strict mode) | When neither `-N` nor `-C` is supplied, the driver defaults apply: mandatory encryption and certificate validation |
 | `-N [level]` | Encryption level (o=optional, m=mandatory, s=strict) | mandatory when `-N` is specified without a level |
 | `-R <intent>` | Application intent (readonly/readwrite) | readwrite |
 | `-M` | Enable MultiSubnetFailover | Off |
