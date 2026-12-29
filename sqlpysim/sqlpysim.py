@@ -126,8 +126,8 @@ class ConnectionConfig:
     trust_server_certificate: bool = False
     read_only_intent: bool = False
     multi_subnet_failover: bool = False
-    retry_count: int = 0
-    retry_delay: int = 10
+    retry_count: Optional[int] = None
+    retry_delay: Optional[int] = None
     raw_connection_string: Optional[str] = None  # For -c option
 
 
@@ -772,7 +772,8 @@ class ConnectionManager:
         # Multi-subnet failover
         if self.config.multi_subnet_failover:
             parts.append("MultiSubnetFailover=yes")
-        
+
+        self._append_idle_recovery_options(parts)
         return ";".join(parts)
     
     def get_masked_connection_string(self) -> str:
@@ -822,52 +823,43 @@ class ConnectionManager:
         if self.config.multi_subnet_failover:
             parts.append("MultiSubnetFailover=yes")
 
+        self._append_idle_recovery_options(parts)
         return ";".join(parts)
+
+    def _append_idle_recovery_options(self, parts: List[str]) -> None:
+        if self.config.retry_count is not None:
+            parts.append(f"ConnectRetryCount={self.config.retry_count}")
+        if self.config.retry_delay is not None:
+            parts.append(f"ConnectRetryInterval={self.config.retry_delay}")
     
     def connect(self) -> 'ConnectionManager':
         """Establish connection with timing."""
         import struct
-        
+
         start_time = time.perf_counter()
-        
         conn_str = self.build_connection_string()
-        
-        # Retry logic
-        last_error = None
-        for attempt in range(self.config.retry_count + 1):
-            if self.runtime is not None and self.runtime.stop.is_set():
-                raise RuntimeExpired()
-            try:
-                # connect(timeout=) maps to SQL_ATTR_LOGIN_TIMEOUT; the per-statement
-                # query timeout is the Connection.timeout property, set after connecting.
-                connect_kwargs: Dict[str, Any] = {}
-                if self.config.login_timeout > 0:
-                    connect_kwargs["timeout"] = self.config.login_timeout
+        if self.runtime is not None and self.runtime.stop.is_set():
+            raise RuntimeExpired()
 
-                if self.config.auth_method == AuthMethod.TOKEN:
-                    # mssql-python uses attrs_before with SQL_COPT_SS_ACCESS_TOKEN
-                    # Token must be encoded as UTF-16LE with length prefix
-                    SQL_COPT_SS_ACCESS_TOKEN = 1256
-                    token_bytes = self.config.access_token.encode("utf-16le")
-                    token_struct = struct.pack(f'<I{len(token_bytes)}s', len(token_bytes), token_bytes)
-                    connect_kwargs["attrs_before"] = {SQL_COPT_SS_ACCESS_TOKEN: token_struct}
+        # connect(timeout=) maps to SQL_ATTR_LOGIN_TIMEOUT; the per-statement
+        # query timeout is the Connection.timeout property, set after connecting.
+        connect_kwargs: Dict[str, Any] = {}
+        if self.config.login_timeout > 0:
+            connect_kwargs["timeout"] = self.config.login_timeout
 
-                self.connection = mssql_connect(conn_str, **connect_kwargs)
+        if self.config.auth_method == AuthMethod.TOKEN:
+            # mssql-python uses attrs_before with a length-prefixed UTF-16LE token.
+            SQL_COPT_SS_ACCESS_TOKEN = 1256
+            token_bytes = self.config.access_token.encode("utf-16le")
+            token_struct = struct.pack(f'<I{len(token_bytes)}s', len(token_bytes), token_bytes)
+            connect_kwargs["attrs_before"] = {SQL_COPT_SS_ACCESS_TOKEN: token_struct}
 
-                if self.config.query_timeout > 0:
-                    self.connection.timeout = self.config.query_timeout
+        self.connection = mssql_connect(conn_str, **connect_kwargs)
+        if self.config.query_timeout > 0:
+            self.connection.timeout = self.config.query_timeout
 
-                self.connect_time_ms = (time.perf_counter() - start_time) * 1000
-                return self
-            except Exception as e:
-                last_error = e
-                if attempt < self.config.retry_count:
-                    if self.runtime is None:
-                        time.sleep(self.config.retry_delay)
-                    elif self.runtime.stop.wait(self.config.retry_delay):
-                        raise RuntimeExpired() from e
-        
-        raise last_error
+        self.connect_time_ms = (time.perf_counter() - start_time) * 1000
+        return self
     
     def close(self):
         """Close connection."""
@@ -2157,9 +2149,9 @@ def print_json_output(conn_config: ConnectionConfig, workload_config: WorkloadCo
     if workload_config.stop_on_error:
         configuration["stop_on_error"] = True
     configuration["application_name"] = conn_config.app_name
-    if conn_config.retry_count != 1:
+    if conn_config.retry_count is not None:
         configuration["retry_count"] = conn_config.retry_count
-    if conn_config.retry_delay != 10:
+    if conn_config.retry_delay is not None:
         configuration["retry_delay"] = conn_config.retry_delay
     if conn_config.encrypt:
         configuration["encryption"] = {
@@ -2371,10 +2363,11 @@ Examples:
     conn_settings.add_argument('-app', dest='app_name', default=None,
                               metavar='<name>',
                               help='Not supported: the mssql-python driver reserves the application name')
-    conn_settings.add_argument('-retry', dest='retry_count', type=int, default=0,
-                              metavar='<count>', help='Connection retry attempts')
-    conn_settings.add_argument('-retrydelay', dest='retry_delay', type=int, default=10,
-                              metavar='<seconds>', help='Seconds between retries')
+    conn_settings.add_argument('-retry', dest='retry_count', type=int, metavar='<count>',
+                              help='Idle connection recovery attempts (0-255; 0 disables, driver default: 1). '
+                                   'Does not retry initial login or rerun failed queries.')
+    conn_settings.add_argument('-retrydelay', dest='retry_delay', type=int, metavar='<seconds>',
+                              help='Seconds between recovery attempts (1-60; driver default: 10)')
     
     # Query Options
     query_group = parser.add_argument_group('Query Options')
@@ -2524,6 +2517,9 @@ def validate_args(args: argparse.Namespace) -> tuple:
     
     # If -c (connection string) provided, skip auth validation
     if args.connection_string:
+        if args.retry_count is not None or args.retry_delay is not None:
+            errors.append("With -c, set ConnectRetryCount and ConnectRetryInterval in the connection "
+                          "string instead of using -retry or -retrydelay")
         if (args.server is not None or args.database is not None or
                 args.windows_auth or args.entra_auth is not None or
                 args.access_token is not None or args.username is not None or
@@ -2632,9 +2628,9 @@ def validate_args(args: argparse.Namespace) -> tuple:
         errors.append("Query timeout (-t) must be between 0 and 86400 seconds")
     if args.max_runtime is not None and not 1 <= args.max_runtime <= 86400:
         errors.append("-maxruntime must be an integer between 1 and 86400 seconds")
-    if args.retry_count < 0 or args.retry_count > 255:
+    if args.retry_count is not None and not 0 <= args.retry_count <= 255:
         errors.append("Retry count (-retry) must be between 0 and 255")
-    if args.retry_delay < 1 or args.retry_delay > 60:
+    if args.retry_delay is not None and not 1 <= args.retry_delay <= 60:
         errors.append("Retry delay (-retrydelay) must be between 1 and 60 seconds")
 
     # ODBC Driver 18 has no ActiveDirectoryInteractive implementation off Windows. sqlsim

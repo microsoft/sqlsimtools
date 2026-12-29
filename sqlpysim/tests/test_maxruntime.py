@@ -89,17 +89,13 @@ class MaxRuntimeTests(unittest.TestCase):
         runtime.reached = True
         self.assertFalse(executor._is_cancelled(Exception("42000: user error mentions HY008")))
 
-    def test_retry_delay_is_interrupted_without_another_login(self):
-        config = sqlpysim.ConnectionConfig(retry_count=3, retry_delay=60)
+    def test_expired_deadline_does_not_open_a_connection(self):
         runtime = sqlpysim.RuntimeLimit(1, threading.Event(), sqlpysim.MetricsCollector())
-        with mock.patch.object(sqlpysim, "mssql_connect", side_effect=RuntimeError("login failed")) as connect:
-            runtime.start()
-            try:
-                with self.assertRaises(sqlpysim.RuntimeExpired):
-                    sqlpysim.ConnectionManager(config, runtime).connect()
-                self.assertEqual(connect.call_count, 1)
-            finally:
-                runtime.finish()
+        runtime.stop.set()
+        with mock.patch.object(sqlpysim, "mssql_connect") as connect:
+            with self.assertRaises(sqlpysim.RuntimeExpired):
+                sqlpysim.ConnectionManager(sqlpysim.ConnectionConfig(), runtime).connect()
+            connect.assert_not_called()
 
     def test_normal_completion_stops_timer_without_expiring(self):
         runtime = sqlpysim.RuntimeLimit(60, threading.Event(), sqlpysim.MetricsCollector())

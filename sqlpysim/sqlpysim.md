@@ -622,8 +622,10 @@ matching the final JSON `metrics.warnings.list` contract.
 | `-maxruntime <seconds>` | Whole-run cancellation deadline (integer 1-86400) | Disabled |
 | `-reconnect` | Reconnect for each iteration | Off |
 | `-usepool` | Enable connection pooling (requires `-reconnect`) | Off |
-| `-retry <count>` | Connection retry attempts (0–255) | 0 |
-| `-retrydelay <seconds>` | Seconds between retries (1–60) | 10 |
+| `-retry <count>` | Idle connection recovery attempts (0–255; 0 disables) | Driver default: 1 |
+| `-retrydelay <seconds>` | Seconds between recovery attempts (1–60) | Driver default: 10 |
+
+These settings configure [driver-managed idle connection resiliency](https://learn.microsoft.com/sql/connect/odbc/connection-resiliency), not initial login retries or failed-query replay. Earlier sqlpysim releases used these flags for login retries. Omitted flags leave the driver defaults unchanged. When using `-c`, set `ConnectRetryCount` and `ConnectRetryInterval` in the connection string instead. JSON reports `retry_count` and `retry_delay` only when the corresponding CLI flag was supplied.
 | `-h`, `-?`, `--help` | Show help message | |
 | `--version` | Show version information | |
 
@@ -639,8 +641,8 @@ The timer starts before worker connections and ramp-up. It does not replace
 finite iterations or workload JSON `duration_seconds`; earlier natural
 completion still ends the run.
 
-At the deadline, workers stop admitting new work, connection retry delays,
-ramp-up, and think-time waits are interrupted, and active execute, fetch,
+At the deadline, workers stop admitting new work, ramp-up and think-time
+waits are interrupted, and active execute, fetch,
 and next-result operations receive cancellation requests.
 JSON `duration_seconds` still finishes the current iteration gracefully.
 `-t` remains an independent per-query timeout.
@@ -696,7 +698,7 @@ memory, network traffic, compilation cost, and server memory use.
 | Iterations (`-r`) | 1 or greater; no explicit maximum | Total executions multiply by threads and batches. |
 | Login and query timeouts (`-l`, `-t`) | 0 to 86,400 seconds | Zero uses the documented driver behavior for that option. |
 | Retry count (`-retry`) | 0 to 255 | Retries can extend total runtime. |
-| Retry delay (`-retrydelay`) | 1 to 60 seconds | Applied between connection attempts. |
+| Retry delay (`-retrydelay`) | 1 to 60 seconds | Applied between idle recovery attempts. |
 
 Workload-file groups add their thread counts together. Start with a small
 thread count, scale gradually, and monitor CPU, memory, network, open
@@ -1128,8 +1130,7 @@ Outputs results in structured JSON format for programmatic parsing:
     "total_batches": 1,
     "batch_count": 1,
     "batches": ["SELECT 1"],
-    "application_name": "MSSQL-Python",
-    "retry_count": 0
+    "application_name": "MSSQL-Python"
   },
   "metrics": {
     "odbc_driver_version": "1.15.0",
@@ -2049,7 +2050,7 @@ validation rule, or output consumer.
 | Connection String | ✅ Yes (`-c`) | ✅ Yes (`-c`) |
 | Multi-subnet Failover | ✅ Yes (`-M`) | ✅ Yes (`-M`) |
 | Prepared Statements | ⚠️ Accepted with warning | ✅ Yes (`-p`) |
-| Connection Retry | ✅ Yes (`-retry`, `-retrydelay`) | ✅ Yes (`-retry`, `-retrydelay`) |
+| Idle Connection Recovery | ✅ Yes (`-retry`, `-retrydelay`) | ✅ Yes (`-retry`, `-retrydelay`) |
 | Connection Pooling | ✅ Yes (`-usepool` with `-reconnect`) | ✅ Yes (`-usepool` with `-reconnect`) |
 
 ### Features Not Available in sqlpysim

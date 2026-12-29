@@ -449,7 +449,9 @@ std::string CommandLineParser::buildConnectionString(
     bool multiSubnetFailover,
     const std::string& appName,
     int connectRetryCount,
-    int connectRetryInterval) {
+    int connectRetryInterval,
+    bool hasRetryCount,
+    bool hasRetryDelay) {
     
     // Phase 3 Optimization: Use ostringstream for efficient string building
     // Avoids repeated allocations from += operator
@@ -525,8 +527,10 @@ std::string CommandLineParser::buildConnectionString(
     }
     
     // Retry settings - only add if explicitly specified
-    if (connectRetryCount > 0) {
+    if (hasRetryCount) {
         connStr << "ConnectRetryCount=" << connectRetryCount << ";";
+    }
+    if (hasRetryDelay) {
         connStr << "ConnectRetryInterval=" << connectRetryInterval << ";";
     }
     
@@ -1162,6 +1166,10 @@ ParseResult CommandLineParser::parse(int argc, char* argv[], WorkloadConfig& con
         sqlServer = "localhost";
     }
     
+    if (!config.connectionString.empty() && (hasRetryCount || hasRetryDelay)) {
+        return ParseResult::error("sqlsim error: With -c, set ConnectRetryCount and ConnectRetryInterval in the connection string instead of using -retry or -retrydelay");
+    }
+
     // Build connection string if server was specified (or defaulted to localhost)
     if (!sqlServer.empty()) {
         if (!config.connectionString.empty()) {
@@ -1173,7 +1181,7 @@ ParseResult CommandLineParser::parse(int argc, char* argv[], WorkloadConfig& con
             useIntegratedSecurity, entraAuthType, config.accessToken,
             encryptionLevel, trustServerCertificate, certificateHostname,
             readOnlyIntent, multiSubnetFailover, appName,
-            connectRetryCount, connectRetryInterval);
+            connectRetryCount, connectRetryInterval, hasRetryCount, hasRetryDelay);
         clearSensitiveString(sqlPassword);
         
         // Store server and database names for display

@@ -10,6 +10,16 @@ Investigation does not commit the project to a fix or release date.
 [BACKLOG.md](BACKLOG.md) tracks planned project work and points here for
 release issues rather than duplicating their descriptions.
 
+## Upcoming 1.1.2
+
+- [#65](https://github.com/microsoft/sqlsimtools/issues/65): `-retry` and
+  `-retrydelay` now configure driver-managed idle connection recovery in
+  both tools. `-retry 0` disables that recovery. **Behavior change:**
+  sqlpysim no longer retries failed logins when these flags are set.
+  With `-c`, configure recovery using `ConnectRetryCount` and
+  `ConnectRetryInterval` in the connection string. JSON includes
+  `retry_count` and `retry_delay` only for explicitly supplied flags.
+
 ## What's new in 1.1.0
 
 Changes below are relative to `v1.0.0`. See the

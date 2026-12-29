@@ -262,6 +262,7 @@ TEST_NAMES=(
   "Certificate: $"
   "Certificate: keyword appears once"
   "Certificate: token stays out of the connection string"
+  "Idle recovery: only explicit options reach ODBC"
 )
 
 usage() { sed -n '2,23p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
@@ -1391,6 +1392,21 @@ if [[ "$token_connection_string" != *"$probe_token"* ]]; then
   _pass
 else
   _fail "the token was found in the echoed connection string"
+fi
+
+retry_probe=(-S tcp:127.0.0.1,1 -E)
+default_recovery="$(get_connection_string_for "${retry_probe[@]}")"
+disabled_recovery="$(get_connection_string_for "${retry_probe[@]}" -retry 0)"
+interval_only="$(get_connection_string_for "${retry_probe[@]}" -retrydelay 5)"
+explicit_recovery="$(get_connection_string_for "${retry_probe[@]}" -retry 1 -retrydelay 10)"
+echo "${YELLOW}TEST: Idle recovery: only explicit options reach ODBC${RESET}"
+if [[ -n "$default_recovery" && "$default_recovery" != *ConnectRetry* &&
+      "$disabled_recovery" == *'ConnectRetryCount=0;'* && "$disabled_recovery" != *ConnectRetryInterval* &&
+      "$interval_only" == *'ConnectRetryInterval=5;'* && "$interval_only" != *ConnectRetryCount* &&
+      "$explicit_recovery" == *'ConnectRetryCount=1;'* && "$explicit_recovery" == *'ConnectRetryInterval=10;'* ]]; then
+  _pass
+else
+  _fail "unexpected idle recovery options in connection strings"
 fi
 
 rmdir "$TEST_DIR" 2>/dev/null

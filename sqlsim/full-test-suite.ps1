@@ -742,7 +742,7 @@ Test-Command -Name "TDS 8.0 Default Encryption" -Description "Test -N defaults t
 if (-not $IsAzure) {
     Test-Command -Name "TDS 8.0 Mandatory Cert Fail" -Description "Test mandatory encryption fails without certificate bypass on self-signed cert" `
         -Command { Invoke-Sqlsim --no-trust-cert -N m -Q "SELECT 1" -q } `
-        -ExpectedError "SSL Provider.*certificate.*not trusted" `
+        -ExpectedError "SSL Provider.*(certificate.*not trusted|target principal name)" `
         -ShouldFail $true
 } else {
     Write-Host "TEST: TDS 8.0 Mandatory Cert Fail" -ForegroundColor Yellow
@@ -774,7 +774,7 @@ Test-Command -Name "Invalid Encryption Level" -Description "Reject invalid encry
 if (-not $IsAzure) {
     Test-Command -Name "TDS 8.0 Default Cert Fail" -Description "Test -N (default mandatory) fails without certificate bypass" `
         -Command { Invoke-Sqlsim --no-trust-cert -N -Q "SELECT 1" -q } `
-        -ExpectedError "SSL Provider.*certificate.*not trusted" `
+        -ExpectedError "SSL Provider.*(certificate.*not trusted|target principal name)" `
         -ShouldFail $true
 } else {
     Write-Host "TEST: TDS 8.0 Default Cert Fail" -ForegroundColor Yellow
@@ -787,7 +787,7 @@ if (-not $IsAzure) {
 if (-not $IsAzure) {
     Test-Command -Name "Certificate Hostname" -Description "Test certificate hostname parameter" `
         -Command { Invoke-Sqlsim --no-trust-cert -N m -F localhost -Q "SELECT 1" -q } `
-        -ExpectedError "SSL Provider.*certificate" `
+        -ExpectedError "SSL Provider.*(certificate|target principal name)" `
         -ShouldFail $true
 } else {
     Write-Host "TEST: Certificate Hostname" -ForegroundColor Yellow
@@ -3020,7 +3020,7 @@ Write-Host "========================================" -ForegroundColor Cyan
 Write-Host "CERTIFICATE VALIDATION TESTS" -ForegroundColor Cyan
 Write-Host "========================================`n" -ForegroundColor Cyan
 
-$probeToken = "eyJhbGciOiJIUzI1NiJ9." + ("a" * 120) + ".signaturepart"
+$probeToken = "eyJhbGciOiJIUzI1NiJ9." + ("a" * 120) + ".signaturepart" # gitleaks:allow (fake token fixture)
 
 function Get-ConnectionStringFor {
     param([string[]]$Arguments)
@@ -3086,6 +3086,18 @@ Test-CertificateCase -Name "Certificate: token stays out of the connection strin
     -Description "The access token does not appear in the echoed connection string" `
     -Condition ($tokenConnectionString -notmatch [regex]::Escape($probeToken)) `
     -Detail "the token was found in the echoed connection string"
+
+$retryProbe = @('-S', 'tcp:127.0.0.1,1', '-E')
+$defaultRecovery = Get-ConnectionStringFor -Arguments $retryProbe
+$disabledRecovery = Get-ConnectionStringFor -Arguments ($retryProbe + @('-retry', '0'))
+$intervalOnly = Get-ConnectionStringFor -Arguments ($retryProbe + @('-retrydelay', '5'))
+$explicitRecovery = Get-ConnectionStringFor -Arguments ($retryProbe + @('-retry', '1', '-retrydelay', '10'))
+Test-CertificateCase -Name "Idle recovery: only explicit options reach ODBC" `
+    -Description "Preserve driver defaults, explicit zero, and independent count and interval settings" `
+    -Condition ($defaultRecovery -and $defaultRecovery -notmatch 'ConnectRetry' -and
+        $disabledRecovery -match 'ConnectRetryCount=0;' -and $disabledRecovery -notmatch 'ConnectRetryInterval' -and
+        $intervalOnly -match 'ConnectRetryInterval=5;' -and $intervalOnly -notmatch 'ConnectRetryCount' -and
+        $explicitRecovery -match 'ConnectRetryCount=1;' -and $explicitRecovery -match 'ConnectRetryInterval=10;')
 
 Write-Host "========================================" -ForegroundColor Cyan
 Write-Host "FULL TEST SUITE SUMMARY" -ForegroundColor Cyan

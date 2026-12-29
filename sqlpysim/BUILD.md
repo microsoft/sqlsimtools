@@ -97,7 +97,7 @@ The 1.1.0 candidate pin is `mssql-python==1.19.0`, required for the
 and full results apply to 1.18.0, not this new candidate. Revalidation of
 1.19.0 on Windows, Ubuntu, and Azure is pending. The full suites include a
 maximum-runtime cancellation check; unit tests exercise execute, fetch,
-next-result cancellation, retry delays, and final JSON.
+next-result cancellation and final JSON.
 For ongoing policy and cadence, see [../DRIVER-COMPATIBILITY.md](../DRIVER-COMPATIBILITY.md).
 
 **Install:**

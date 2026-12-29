@@ -142,8 +142,9 @@ void printUsage() {
               << "    Connection Settings:\n"
               << "      -l <seconds>            Login timeout (default: driver default, range: 0-86400)\n"
               << "      -app <name>             Application name for connection tracking\n"
-              << "      -retry <count>          Connection retry attempts (default: 0, range: 0-255)\n"
-              << "      -retrydelay <seconds>   Seconds between retries (default: 10, range: 1-60)\n\n"
+              << "      -retry <count>          Idle connection recovery attempts (0-255; 0 disables, driver default: 1)\n"
+              << "      -retrydelay <seconds>   Seconds between recovery attempts (1-60; driver default: 10)\n"
+              << "                              Does not retry initial login or rerun failed queries.\n\n"
               << "Query Options (optional - omit for connection test only):\n\n"
               << "    -Q <query>              Query or queries to execute (supports GO batches)\n"
               << "    -i <input_file>         File containing SQL queries (GO separates batches)\n"
@@ -420,10 +421,10 @@ int main(int argc, char* argv[]) {
         if (!config.appName.empty()) {
             configFields.push_back(JsonOutput::jsonPair("application_name", config.appName));
         }
-        if (config.retryCount != 1) {
+        if (config.hasRetryCount) {
             configFields.push_back(JsonOutput::jsonPair("retry_count", config.retryCount));
         }
-        if (config.retryDelay != 10) {
+        if (config.hasRetryDelay) {
             configFields.push_back(JsonOutput::jsonPair("retry_delay", config.retryDelay));
         }
         if (!config.encryptionLevel.empty()) {

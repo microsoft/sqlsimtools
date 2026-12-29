@@ -265,7 +265,7 @@ Certain `01000` messages are routine server housekeeping and are automatically f
 | **SQL Server query errors** | Displayed with SQLSTATE code; continues by default, or stops with `-stoponerror` | `SQLSTATE: [Driver][Provider]Error message` |
 | **Connection failures** | ODBC driver prefix included; enhanced messages for missing driver (IM002) | Chained errors separated by ` \| ` |
 | **Query timeouts (HYT00)** | Detected specially for timeout metrics; affected by `-t` parameter | `HYT00: Query timeout expired` |
-| **Login timeouts (HYT00/HYT01)** | Affected by `-l` and `-retry` parameters | `HYT00: Login timeout expired` |
+| **Login timeouts (HYT00/HYT01)** | Controlled by `-l`; idle recovery settings do not retry failed logins | `HYT00: Login timeout expired` |
 | **Missing ODBC driver (IM002)** | Pre-flight check before any connection; includes installation instructions | `sqlsim error: Microsoft ODBC Driver for SQL Server is not installed.` |
 | **Parameter validation** | Checked before any connection attempt; immediate exit with code 1 | `sqlsim error: <message>` |
 | **Fatal runtime errors** | Rare safety-net handlers for C++ exceptions | `sqlsim fatal error: <message>` |

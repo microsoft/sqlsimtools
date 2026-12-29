@@ -76,7 +76,9 @@ private:
         bool multiSubnetFailover,
         const std::string& appName,
         int connectRetryCount,
-        int connectRetryInterval);
+        int connectRetryInterval,
+        bool hasRetryCount,
+        bool hasRetryDelay);
     
     // Post-parsing validation
     bool validateConfiguration(
