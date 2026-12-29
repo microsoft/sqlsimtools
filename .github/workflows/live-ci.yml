@@ -134,7 +134,7 @@ jobs:
         if: always()
         run: |
           rm -f "$RUNNER_TEMP/sa.txt"
-          if command -v podman >/dev/null; then podman rm --force --ignore sqlsimtools-sql; fi
+          if command -v podman >/dev/null; then sudo podman rm --force --ignore sqlsimtools-sql; fi
 
   sqlpysim-live:
     name: sqlpysim live (SQL Server 2025 container)
@@ -205,7 +205,7 @@ jobs:
         if: always()
         run: |
           rm -f "$RUNNER_TEMP/sa.txt"
-          if command -v podman >/dev/null; then podman rm --force --ignore sqlsimtools-sql; fi
+          if command -v podman >/dev/null; then sudo podman rm --force --ignore sqlsimtools-sql; fi
 
   result:
     name: Live CI result
