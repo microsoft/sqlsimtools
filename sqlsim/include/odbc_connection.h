@@ -143,6 +143,11 @@ private:
     SQLHENV henv_;          // Environment handle
     SQLHDBC hdbc_;          // Connection handle
     SQLHSTMT hstmt_;        // Statement handle (for non-prepared queries)
+
+    // ACCESSTOKEN buffer passed to SQL_COPT_SS_ACCESS_TOKEN. The driver keeps
+    // this pointer and rereads it during idle connection recovery, so it must
+    // stay allocated and unchanged until hdbc_ is freed (see cleanup()).
+    std::vector<unsigned char> accessToken_;
     
     bool connected_;
     std::string lastError_;

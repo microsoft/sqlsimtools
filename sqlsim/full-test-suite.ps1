@@ -2734,6 +2734,93 @@ IF OBJECT_ID('dbo.sqlsim_test_proc','P') IS NOT NULL
 Invoke-Sqlsim -app sqlsim_admin -d $replayDb -Q $procCleanupSql -q 2>&1 | Out-Null
 
 # ============================================================
+# Access token survives idle connection recovery (issue #64)
+# ============================================================
+# The ODBC driver rereads the SQL_COPT_SS_ACCESS_TOKEN buffer when it recovers a
+# broken idle connection, so sqlsim must keep the buffer alive for the handle's
+# lifetime. A worker idles in think time, a second connection KILLs its session,
+# and the next batch must succeed through recovery. Before the fix every later
+# batch failed with IMC01 ("recovery is not possible") or the process crashed.
+$tokenRecoveryName = "Token: Idle Connection Recovery"
+$tokenRecoveryDesc = "-T connection recovers after its idle session is killed (#64)"
+if (-not ($IsAzure -and $UseToken)) {
+    Write-TestSkipped $tokenRecoveryName $tokenRecoveryDesc "Requires an Azure SQL target with -UseToken"
+} else {
+    Write-Host "TEST: $tokenRecoveryName" -ForegroundColor Yellow
+    Write-Host "  Description: $tokenRecoveryDesc" -ForegroundColor Gray
+    $recoveryApp = "sqlsim_token_recovery_" + [guid]::NewGuid().ToString("N").Substring(0, 8)
+    $recoveryWorkload = Join-Path $script:testDir "token-recovery-workload.json"
+    $recoveryResult = Join-Path $script:testDir "token-recovery-result.json"
+    Remove-Item $recoveryResult -ErrorAction SilentlyContinue
+    '{ "workloads": [ { "queries": ["SELECT @@SPID AS spid"], "threads": 1, "iterations": 6, "think_time_ms": 3000 } ] }' |
+        Set-Content -LiteralPath $recoveryWorkload
+    $victimArgs = @($script:BaseAuthArgs) + @("-app", $recoveryApp, "-workload", $recoveryWorkload, "-json", "-o", $recoveryResult, "-q")
+    if ($RetryCount -le 0) { $victimArgs += @("-retry", "3", "-retrydelay", "1") }
+    $victim = Start-Job -ScriptBlock {
+        param($enginePath, $engineArgs, $secret)
+        $secret | & $enginePath @engineArgs | Out-Null
+        $LASTEXITCODE
+    } -ArgumentList (Resolve-Path -LiteralPath $script:EnginePath).Path, $victimArgs, $script:AuthSecret
+
+    # Wait until the victim has run batches and is idle in think time, then kill it.
+    # Killing it right after login does not exercise recovery.
+    $killSql = @"
+DECLARE @s int, @deadline datetime2 = DATEADD(second, 45, SYSUTCDATETIME());
+WHILE @s IS NULL AND SYSUTCDATETIME() < @deadline
+BEGIN
+    SELECT TOP (1) @s = session_id FROM sys.dm_exec_sessions
+    WHERE program_name = N'$recoveryApp' AND session_id <> @@SPID;
+    IF @s IS NULL WAITFOR DELAY '00:00:00.500';
+END
+IF @s IS NOT NULL
+BEGIN
+    WAITFOR DELAY '00:00:05';
+    WHILE SYSUTCDATETIME() < @deadline AND NOT EXISTS (SELECT 1 FROM sys.dm_exec_sessions
+        WHERE session_id = @s AND program_name = N'$recoveryApp' AND status = N'sleeping')
+        WAITFOR DELAY '00:00:00.200';
+    IF NOT EXISTS (SELECT 1 FROM sys.dm_exec_sessions WHERE session_id = @s AND program_name = N'$recoveryApp')
+        SET @s = NULL;
+END
+IF @s IS NULL SELECT 'victim-not-found' AS kill_result
+ELSE BEGIN
+    DECLARE @cmd nvarchar(50) = CONCAT(N'KILL ', @s);
+    EXEC (@cmd);
+    SELECT CONCAT('victim-killed ', @s) AS kill_result;
+END
+"@
+    $killOutput = Invoke-Sqlsim -app sqlsim_admin -Q $killSql 2>&1 | Out-String
+    $victimExit = $victim | Wait-Job -Timeout 180 | Receive-Job
+    $victimState = $victim.State
+    Remove-Job $victim -Force
+
+    if ($killOutput -notmatch 'victim-killed') {
+        Write-Host "  SKIPPED: Could not kill the test session (needs KILL permission): $($killOutput.Trim())" -ForegroundColor Yellow
+        Write-Host ""
+    } else {
+        $failure = $null
+        if ($victimState -ne 'Completed') { $failure = "worker did not finish (job state $victimState)" }
+        elseif ($victimExit -ne 0) { $failure = "worker exit code $victimExit" }
+        elseif (-not (Test-Path -LiteralPath $recoveryResult)) { $failure = "final JSON was not written" }
+        else {
+            $recoveryJson = Get-Content -LiteralPath $recoveryResult -Raw | ConvertFrom-Json
+            if ($recoveryJson.metrics.errors.total -ne 0) {
+                $failure = "$($recoveryJson.metrics.errors.total) error(s) after the kill: $(@($recoveryJson.metrics.errors.list)[0].message)"
+            }
+        }
+        if ($failure) {
+            Write-Host "  FAILED: $failure" -ForegroundColor Red
+            $script:testsFailed++
+            if ($StopOnError) { Pop-Location; exit 1 }
+        } else {
+            Write-Host "  PASSED" -ForegroundColor Green
+            $script:testsPassed++
+        }
+        Write-Host ""
+    }
+    Remove-Item $recoveryWorkload, $recoveryResult -ErrorAction SilentlyContinue
+}
+
+# ============================================================
 # Performance Regression Tests (compared against baseline)
 # ============================================================
 Write-Host "`n========================================" -ForegroundColor Cyan

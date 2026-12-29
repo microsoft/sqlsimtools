@@ -177,6 +177,7 @@ ODBCConnection::~ODBCConnection() {
 
 ODBCConnection::ODBCConnection(ODBCConnection&& other) noexcept
     : henv_(other.henv_), hdbc_(other.hdbc_), hstmt_(other.hstmt_),
+      accessToken_(std::move(other.accessToken_)),
       connected_(other.connected_), lastError_(std::move(other.lastError_)),
             infoMessages_(std::move(other.infoMessages_)), warnings_(std::move(other.warnings_)),
             lastExecutionTime_(other.lastExecutionTime_), lastFetchTime_(other.lastFetchTime_),
@@ -199,6 +200,9 @@ ODBCConnection& ODBCConnection::operator=(ODBCConnection&& other) noexcept {
         henv_ = other.henv_;
         hdbc_ = other.hdbc_;
         hstmt_ = other.hstmt_;
+        // Moving the vector keeps its heap buffer, so the pointer the driver
+        // holds for hdbc_ remains valid.
+        accessToken_ = std::move(other.accessToken_);
         connected_ = other.connected_;
         lastError_ = std::move(other.lastError_);
         infoMessages_ = std::move(other.infoMessages_);
@@ -223,6 +227,12 @@ ODBCConnection& ODBCConnection::operator=(ODBCConnection&& other) noexcept {
 
 bool ODBCConnection::connectWithAccessToken(const std::string& connectionString, const std::string& accessToken, int loginTimeout) {
     auto start = std::chrono::steady_clock::now();
+
+    // Release any previous handles first so the old token buffer is never
+    // replaced while a connection handle still references it.
+    if (henv_ != SQL_NULL_HENV || hdbc_ != SQL_NULL_HDBC) {
+        cleanup();
+    }
     
     // Allocate environment handle
     SQLRETURN ret = SQLAllocHandle(SQL_HANDLE_ENV, SQL_NULL_HANDLE, &henv_);
@@ -282,15 +292,14 @@ bool ODBCConnection::connectWithAccessToken(const std::string& connectionString,
     }
     
     DWORD dataSize = 2 * static_cast<DWORD>(tokenLength);
-    std::vector<BYTE> tokenData;
     try {
-        tokenData.resize(sizeof(DWORD) + dataSize);
+        accessToken_.assign(sizeof(DWORD) + dataSize, 0);
     } catch (const std::bad_alloc&) {
         lastError_ = "Failed to allocate memory for access token";
         cleanup();
         return false;
     }
-    ACCESSTOKEN* pAccToken = reinterpret_cast<ACCESSTOKEN*>(tokenData.data());
+    ACCESSTOKEN* pAccToken = reinterpret_cast<ACCESSTOKEN*>(accessToken_.data());
     pAccToken->dataSize = dataSize;
     
     // Expand access token with padding bytes
@@ -305,8 +314,6 @@ bool ODBCConnection::connectWithAccessToken(const std::string& connectionString,
     DEBUG_LOG("SQLSetConnectAttr result=" << ret);
     
     if (!SQL_SUCCEEDED(ret)) {
-        // SECURITY: Zero token memory before returning on error
-        secureZeroMemory(tokenData.data(), tokenData.size());
         captureError(SQL_HANDLE_DBC, hdbc_);
         cleanup();
         return false;
@@ -319,10 +326,9 @@ bool ODBCConnection::connectWithAccessToken(const std::string& connectionString,
                           NULL, 0, NULL, SQL_DRIVER_NOPROMPT);
     DEBUG_LOG("connectWithAccessToken: SQLDriverConnect result=" << ret);
     
-    // SECURITY FIX (C-1): Zero token memory after connection attempt completes
-    // The ODBC driver holds a pointer to the token, so we must wait until
-    // SQLDriverConnect() finishes before wiping the memory
-    secureZeroMemory(tokenData.data(), tokenData.size());
+    // The driver keeps using the token after SQLDriverConnect() returns, for
+    // example to re-authenticate during idle connection recovery
+    // (ConnectRetryCount). cleanup() zeroes it after the handle is freed.
     
     auto end = std::chrono::steady_clock::now();
     lastExecutionTime_ = std::chrono::duration_cast<std::chrono::microseconds>(end - start);
@@ -860,6 +866,13 @@ void ODBCConnection::cleanup() {
         DEBUG_LOG("cleanup: Freeing connection handle");
         SQLFreeHandle(SQL_HANDLE_DBC, hdbc_);
         hdbc_ = SQL_NULL_HDBC;
+    }
+
+    // The connection handle no longer references the token; wipe and free it.
+    if (!accessToken_.empty()) {
+        secureZeroMemory(accessToken_.data(), accessToken_.size());
+        accessToken_.clear();
+        accessToken_.shrink_to_fit();
     }
     
     if (henv_ != SQL_NULL_HENV) {
