@@ -337,8 +337,8 @@ if ($touches.studio) {
         if (-not $onWindows) { Skip-Step 'use sqlsimstudio/build-linux.sh on Linux'; return }
         Invoke-InDirectory 'sqlsimstudio' {
             .\build.ps1 -Runtime win-x64; if ($LASTEXITCODE) { return }
-            .\smoke-test.ps1 -SkipBuild -StartupOnly; if ($LASTEXITCODE) { return }
-            .\full-test-suite.ps1 -SkipBuild -OfflineOnly
+            .\smoke-test.ps1 -SkipBuild -StartupOnly -StudioExecutable .\build\win-x64\sqlsimstudio.exe; if ($LASTEXITCODE) { return }
+            .\full-test-suite.ps1 -SkipBuild -OfflineOnly -StudioExecutable .\build\win-x64\sqlsimstudio.exe
         }
     }
 }
