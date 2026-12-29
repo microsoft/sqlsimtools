@@ -19,11 +19,11 @@ if ! command -v podman >/dev/null; then
 fi
 
 podman_cmd=(podman)
-publish_args=(-p "127.0.0.1:$port:1433")
+network_args=(-p "127.0.0.1:$port:1433")
 if [ "${GITHUB_ACTIONS:-}" = true ]; then
-  # Rootful Podman avoids rootless port-forwarding issues on hosted runners.
+  # Hosted runners use their host network to avoid unreliable port forwarding.
   podman_cmd=(sudo podman)
-  publish_args+=(-p "[::1]:$port:1433")
+  network_args=(--network host)
 fi
 
 password="$(openssl rand -base64 30 | tr -d '/+=\n' | cut -c1-28)Aa1!"
@@ -36,7 +36,7 @@ trap 'rm -f "$env_file"' EXIT
 printf 'ACCEPT_EULA=Y\nMSSQL_SA_PASSWORD=%s\nMSSQL_PID=Developer\n' "$password" > "$env_file"
 
 "${podman_cmd[@]}" run -d --name sqlsimtools-sql --env-file "$env_file" \
-  "${publish_args[@]}" "$image" >/dev/null
+  "${network_args[@]}" "$image" >/dev/null
 trap 'rm -f "$env_file"; "${podman_cmd[@]}" rm --force --ignore sqlsimtools-sql' EXIT
 echo "Started $image; waiting for SQL Server..."
 
