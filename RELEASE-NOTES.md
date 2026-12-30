@@ -10,13 +10,15 @@ Investigation does not commit the project to a fix or release date.
 [BACKLOG.md](BACKLOG.md) tracks planned project work and points here for
 release issues rather than duplicating their descriptions.
 
-## Upcoming 1.1.2
+## Upcoming 1.2.0
 
 - [#80](https://github.com/microsoft/sqlsimtools/issues/80): sqlsim and
   sqlpysim now support `-loginretry <count>` for up to three extra attempts
   after a transient login failure, with delays of 1, 2, and 4 seconds.
   The default is `0`. It does not retry credential or certificate
   failures, rerun queries, or change idle connection recovery.
+
+## Upcoming 1.1.2
 
 - [#79](https://github.com/microsoft/sqlsimtools/issues/79): sqlsim and
   sqlpysim now use their driver defaults when neither `-N` nor `-C` is
