@@ -186,7 +186,7 @@ try {
     $uninstallExitCode = $null
     if ($installed) {
         & $winget uninstall --manifest $manifestDirectory.FullName `
-            --silent --disable-interactivity
+            --accept-source-agreements --silent --disable-interactivity
         $uninstallExitCode = $LASTEXITCODE
     }
 
