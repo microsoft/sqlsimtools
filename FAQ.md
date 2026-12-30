@@ -107,7 +107,7 @@ which inserts into a temporary table and cleans up after itself.
 
 ### Does sqlsim validate the server certificate?
 
-Yes, starting in 1.1.2. With neither `-N` nor `-C`, sqlsim uses ODBC Driver
+Yes, starting in 1.2.0. With neither `-N` nor `-C`, sqlsim uses ODBC Driver
 18 defaults: mandatory encryption and certificate validation. Use `-C`
 only when you deliberately want to bypass validation on a test server.
 

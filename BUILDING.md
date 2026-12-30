@@ -334,7 +334,7 @@ the first push.
 
 The recommended flow for a patch release:
 
-1. Create the release branch (for example `1.1.2`) from `main`.
+1. Create the release branch (for example `1.2.1`) from `main`.
 2. Commit each fix, run Tier 0, and push. Pushing a branch alone triggers no
    workflow.
 3. Open a **draft** pull request from the release branch to `main` early.

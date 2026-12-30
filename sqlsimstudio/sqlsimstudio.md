@@ -1,4 +1,4 @@
-# sqlsim Studio v1.1.0
+# sqlsim Studio v1.2.0
 
 User Manual for sqlsim Studio.
 

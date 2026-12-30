@@ -18,8 +18,6 @@ release issues rather than duplicating their descriptions.
   The default is `0`. It does not retry credential or certificate
   failures, rerun queries, or change idle connection recovery.
 
-## Upcoming 1.1.2
-
 - [#79](https://github.com/microsoft/sqlsimtools/issues/79): sqlsim and
   sqlpysim now use their driver defaults when neither `-N` nor `-C` is
   specified. With the supported drivers, this means mandatory encryption
@@ -35,6 +33,11 @@ release issues rather than duplicating their descriptions.
   With `-c`, configure recovery using `ConnectRetryCount` and
   `ConnectRetryInterval` in the connection string. JSON includes
   `retry_count` and `retry_delay` only for explicitly supplied flags.
+
+- [#64](https://github.com/microsoft/sqlsimtools/issues/64): sqlsim now keeps
+  the `-T` access-token buffer alive for the lifetime of the ODBC connection,
+  preventing a crash if the driver needs the token during idle connection
+  recovery.
 
 ## What's new in 1.1.0
 
@@ -488,7 +491,7 @@ hosts.
 
 ### Certificate validation is off unless you ask for it
 
-This section describes 1.1.0 and earlier; see the 1.1.2 entry above for the
+This section describes 1.1.0 and earlier; see the 1.2.0 entry above for the
 updated CLI defaults.
 
 `sqlsim` follows the same negotiation rule as `sqlcmd` (Go): with neither `-N`
