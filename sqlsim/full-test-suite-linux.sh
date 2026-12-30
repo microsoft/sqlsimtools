@@ -117,6 +117,8 @@ TEST_NAMES=(
   "Application Name"
   "Connection Retry Count"
   "Connection Retry Delay"
+  "Login Retry Count"
+  "Invalid Login Retry Count"
   "Invalid Retry Count (Negative)"
   "Invalid Retry Count (Too High)"
   "Invalid Retry Delay (Zero)"
@@ -615,6 +617,12 @@ test_cmd "Connection Retry Count" "Verify -retry parameter is accepted" 0 "Total
   "${BASE[@]}" "${AUTH[@]}" -retry 3 -Q "SELECT 1" -q
 test_cmd "Connection Retry Delay" "Verify -retrydelay parameter is accepted" 0 "Total Runtime:" -- \
   "${BASE[@]}" "${AUTH[@]}" -retry 2 -retrydelay 5 -Q "SELECT 1" -q
+# Test: Login Retry Count
+test_cmd "Login Retry Count" "Accept opt-in login retry on a successful connection" 0 "Login retry count: 3" -- \
+  "${BASE[@]}" "${AUTH[@]}" -loginretry 3 -Q "SELECT 1" -q
+# Test: Invalid Login Retry Count
+test_cmd "Invalid Login Retry Count" "Reject login retry count above the cap" 1 "requires a count from 0 to 3" -- \
+  "${BASE[@]}" "${AUTH[@]}" -loginretry 4 -Q "SELECT 1"
 test_cmd "Invalid Retry Count (Negative)" "Reject negative retry count" 1 "Connect retry count must be between 0 and 255" -- \
   "${BASE[@]}" "${AUTH[@]}" -retry "-1" -Q "SELECT 1"
 test_cmd "Invalid Retry Count (Too High)" "Reject retry count > 255" 1 "Connect retry count must be between 0 and 255" -- \

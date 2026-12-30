@@ -560,6 +560,7 @@ if ($LASTEXITCODE -eq 0) {
 | `-app <name>` | Application name for connection tracking | sqlsim | - | `-app "MyApp"` |
 | `-retry <count>` | Idle connection recovery attempts; 0 disables | Driver default: 1 | 0-255 | `-retry 3` |
 | `-retrydelay <seconds>` | Seconds between recovery attempts | Driver default: 10 | 1-60 | `-retrydelay 5` |
+| `-loginretry <count>` | Extra attempts for transient login failures | 0 | 0-3 | `-loginretry 2` |
 
 ### Query Options (optional - omit for connection test only)
 
@@ -648,6 +649,7 @@ connection string uses its own TLS settings.
 | `-stoponerror` | Stop on first error | false (continue) |
 | `-retry <count>` | Idle connection recovery attempts (0-255; 0 disables) | Driver default: 1 |
 | `-retrydelay <seconds>` | Delay between recovery attempts (1-60 seconds) | Driver default: 10 |
+| `-loginretry <count>` | Extra attempts for transient login failures (0-3) | 0 |
 
 ### Replay Options
 
@@ -2546,6 +2548,7 @@ With the `-v` flag, detailed per-operation metrics are included:
 | `configuration.application_name` | string | Application name (default: "sqlsim", always shown) |
 | `configuration.retry_count` | number | Explicit `-retry` value for idle recovery; 0 disables recovery |
 | `configuration.retry_delay` | number | Explicit `-retrydelay` value in seconds |
+| `configuration.login_retry_count` | number | Extra login attempts; present when enabled |
 | `configuration.encryption` | string | Encryption level: "Mandatory", "Optional", or "Strict" (shown only when `-N` used) |
 | `configuration.trust_server_certificate` | boolean | Set to true when `-C` used (shown only when enabled) |
 | `configuration.certificate_hostname` | string | Certificate hostname (shown only when `-F` used) |
@@ -3079,6 +3082,8 @@ sqlsim.exe -S localhost -E -i schema.sql -stoponerror
 #### Connection Retry Behavior
 
 `-retry` and `-retrydelay` configure [ODBC idle connection resiliency](https://learn.microsoft.com/sql/connect/odbc/connection-resiliency) on Azure SQL Database, Fabric SQL database, and SQL Server 2014 or later. They do not retry an initial login, retry a new login requested by `-reconnect`, or rerun a failed query.
+
+Use `-loginretry <count>` to opt in to up to three extra attempts to establish a connection, including new logins requested by `-reconnect`. The delays are 1, 2, and 4 seconds; `-l` still applies per attempt. This retries recognized TCP failures, login timeouts, and selected server throttling or availability errors, not invalid credentials, certificate failures, unrecognized errors, or failed queries. It also works with `-c` without changing the connection string. Connection timing includes retry delays.
 
 Omitted flags leave the driver defaults unchanged: one recovery attempt, with a 10-second interval between attempts. Use `-retry 0` to disable idle recovery. With `-c`, set `ConnectRetryCount` and `ConnectRetryInterval` in the connection string instead of passing these flags.
 
@@ -4019,6 +4024,7 @@ ostress.exe -S localhost -E -Q "SELECT @@VERSION" -n 10
 | Connection pooling | `-usepool` | *Not supported* | sqlsim only |
 | Reconnect mode | `-reconnect` | *Not supported* | sqlsim only |
 | Idle connection recovery | `-retry`, `-retrydelay` | `-retry`, `-retrydelay` | Driver-managed in both tools |
+| Login retry | `-loginretry` | `-loginretry` | Opt-in; never reruns queries |
 | Prepared statements | `-p` | *Not supported* | sqlsim only |
 | Application name | `-app name` | *Not supported* | sqlsim only |
 | Connection string | `-c "string"` | `-D datasource` | sqlsim uses full string, ostress uses ODBC DSN |

@@ -135,6 +135,7 @@ from the name on the certificate.
 | `-maxruntime <sec>` | 1.1.0+: whole-run cancellation deadline (integer 1-86400); not supported with replay |
 | `-replaymemory <MiB>` | 1.1.0+: replay retained-data/cache budget, 16-65536 MiB (default 256); automatic private disk spill; not a total-process RAM cap |
 | `-l <sec>` | Login timeout (default 15) |
+| `-loginretry <count>` | Extra transient login attempts (0-3, default 0); separate from driver idle recovery |
 
 Native replay in 1.1.0 validates XML incrementally before executing SQL and
 automatically spills larger captures to private temporary files. The v1.0.0

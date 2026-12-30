@@ -47,3 +47,46 @@ class IdleRecoveryTests(unittest.TestCase):
             ):
                 _, _, error = sqlpysim.validate_args(sqlpysim.parse_args())
                 self.assertIn("With -c, set ConnectRetryCount and ConnectRetryInterval", error)
+
+    def test_login_retry_recovers_and_bounds_attempts(self):
+        failure = sqlpysim.DriverError("Connection failed", "[Microsoft][ODBC Driver 18 for SQL Server]TCP Provider: timed out")
+        connection = mock.Mock()
+        for outcomes, delays in (([failure, connection], [1]), ([failure] * 4, [1, 2, 4])):
+            with self.subTest(delays=delays), mock.patch.object(
+                sqlpysim, "mssql_connect", side_effect=outcomes
+            ) as connect, mock.patch.object(sqlpysim.time, "sleep") as sleep:
+                manager = sqlpysim.ConnectionManager(sqlpysim.ConnectionConfig(login_retry_count=3))
+                if len(outcomes) == 2:
+                    self.assertIs(manager.connect().connection, connection)
+                else:
+                    with self.assertRaises(sqlpysim.DriverError) as raised:
+                        manager.connect()
+                    self.assertIs(raised.exception, failure)
+                self.assertEqual(connect.call_count, len(outcomes))
+                self.assertEqual(sleep.call_args_list, [mock.call(delay) for delay in delays])
+
+    def test_login_retry_does_not_retry_permanent_failures_or_without_opt_in(self):
+        for count, detail in ((0, "TCP Provider: timed out"),
+                              (3, "SSL Provider: certificate validation failed"),
+                              (3, "Login failed for user")):
+            failure = sqlpysim.DriverError("Connection failed", "[Microsoft][ODBC Driver 18 for SQL Server]" + detail)
+            with self.subTest(count=count, detail=detail), mock.patch.object(
+                sqlpysim, "mssql_connect", side_effect=failure
+            ) as connect, mock.patch.object(sqlpysim.time, "sleep") as sleep:
+                manager = sqlpysim.ConnectionManager(sqlpysim.ConnectionConfig(login_retry_count=count))
+                with self.assertRaises(sqlpysim.DriverError):
+                    manager.connect()
+                connect.assert_called_once()
+                sleep.assert_not_called()
+
+    def test_login_retry_wait_can_be_cancelled(self):
+        failure = sqlpysim.DriverError("Connection failed", "[Microsoft][ODBC Driver 18 for SQL Server]TCP Provider: timed out")
+        stop = mock.Mock()
+        stop.is_set.return_value = False
+        stop.wait.return_value = True
+        with mock.patch.object(sqlpysim, "mssql_connect", side_effect=failure) as connect:
+            manager = sqlpysim.ConnectionManager(sqlpysim.ConnectionConfig(login_retry_count=3), stop=stop)
+            with self.assertRaises(sqlpysim.RuntimeExpired):
+                manager.connect()
+            connect.assert_called_once()
+            stop.wait.assert_called_once_with(1)

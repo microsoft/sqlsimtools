@@ -456,6 +456,18 @@ bool WorkloadSimulator::waitForStop(std::chrono::milliseconds delay) {
     return runtimeCV_.wait_for(lock, delay, [this]() { return !running_; });
 }
 
+bool WorkloadSimulator::connectWorker(ODBCConnection& conn) {
+    for (int attempt = 0;; ++attempt) {
+        const bool connected = config_.accessToken.empty()
+            ? conn.connect(config_.connectionString, config_.loginTimeout)
+            : conn.connectWithAccessToken(config_.connectionString, config_.accessToken, config_.loginTimeout);
+        if (connected || attempt == config_.loginRetryCount || !conn.canRetryLogin() ||
+            waitForStop(std::chrono::seconds(1 << attempt))) {
+            return connected;
+        }
+    }
+}
+
 void WorkloadSimulator::runtimeTimerThread() {
     std::unique_lock<std::mutex> lock(runtimeMutex_);
     if (runtimeCV_.wait_for(lock, std::chrono::seconds(config_.maxRuntime),
@@ -516,14 +528,7 @@ void WorkloadSimulator::workerThread(int threadId) {
         if (!running_) return;
     
         auto start = std::chrono::steady_clock::now();
-        bool connected;
-        
-        // Use access token if provided, otherwise use connection string authentication
-        if (!config_.accessToken.empty()) {
-            connected = conn.connectWithAccessToken(config_.connectionString, config_.accessToken, config_.loginTimeout);
-        } else {
-            connected = conn.connect(config_.connectionString, config_.loginTimeout);
-        }
+        const bool connected = connectWorker(conn);
         
         auto end = std::chrono::steady_clock::now();
         if (maxRuntimeReached_) return;
@@ -735,14 +740,7 @@ void WorkloadSimulator::workerThread(int threadId) {
                     conn.disconnect();
                     
                     auto reconStart = std::chrono::steady_clock::now();
-                    bool reconnected;
-                    
-                    // Use access token if provided, otherwise use connection string authentication
-                    if (!config_.accessToken.empty()) {
-                        reconnected = conn.connectWithAccessToken(config_.connectionString, config_.accessToken, config_.loginTimeout);
-                    } else {
-                        reconnected = conn.connect(config_.connectionString, config_.loginTimeout);
-                    }
+                    const bool reconnected = connectWorker(conn);
                     
                     auto reconEnd = std::chrono::steady_clock::now();
                     if (maxRuntimeReached_) break;
@@ -1085,14 +1083,8 @@ void WorkloadSimulator::workerThread(int threadId) {
                 conn.disconnect();
                 
                 auto iterStart = std::chrono::steady_clock::now();
-                bool iterConnected;
-                
-                // Use access token if provided, otherwise use connection string authentication
-                if (!config_.accessToken.empty()) {
-                    iterConnected = conn.connectWithAccessToken(config_.connectionString, config_.accessToken, config_.loginTimeout);
-                } else {
-                    iterConnected = conn.connect(config_.connectionString, config_.loginTimeout);
-                }
+                const bool iterConnected = connectWorker(conn);
+                if (maxRuntimeReached_) break;
                 
                 auto iterEnd = std::chrono::steady_clock::now();
                 
@@ -1313,13 +1305,8 @@ void WorkloadSimulator::replayWorkerThread(int threadId) {
                 : 0;
         
         auto start = std::chrono::steady_clock::now();
-        bool connected;
-        
-        if (!config_.accessToken.empty()) {
-            connected = conn.connectWithAccessToken(config_.connectionString, config_.accessToken, config_.loginTimeout);
-        } else {
-            connected = conn.connect(config_.connectionString, config_.loginTimeout);
-        }
+        const bool connected = connectWorker(conn);
+        if (maxRuntimeReached_) return;
         
         auto end = std::chrono::steady_clock::now();
         

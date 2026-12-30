@@ -143,6 +143,8 @@ Use sqlsim when the application name matters.
 
 ## Driver constraints (do not violate)
 
+Use `-loginretry <count>` (0-3, default 0) for extra attempts on transient login failures. `-retry` and `-retrydelay` control idle connection recovery instead.
+
 These come from `mssql-python` and an agent generating Python code that
 wraps sqlpysim must respect them:
 

@@ -12,6 +12,12 @@ release issues rather than duplicating their descriptions.
 
 ## Upcoming 1.1.2
 
+- [#80](https://github.com/microsoft/sqlsimtools/issues/80): sqlsim and
+  sqlpysim now support `-loginretry <count>` for up to three extra attempts
+  after a transient login failure, with delays of 1, 2, and 4 seconds.
+  The default is `0`. It does not retry credential or certificate
+  failures, rerun queries, or change idle connection recovery.
+
 - [#79](https://github.com/microsoft/sqlsimtools/issues/79): sqlsim and
   sqlpysim now use their driver defaults when neither `-N` nor `-C` is
   specified. With the supported drivers, this means mandatory encryption
@@ -22,7 +28,8 @@ release issues rather than duplicating their descriptions.
 - [#65](https://github.com/microsoft/sqlsimtools/issues/65): `-retry` and
   `-retrydelay` now configure driver-managed idle connection recovery in
   both tools. `-retry 0` disables that recovery. **Behavior change:**
-  sqlpysim no longer retries failed logins when these flags are set.
+  these flags no longer make sqlpysim retry failed logins; use `-loginretry`
+  to opt in to initial connection retries.
   With `-c`, configure recovery using `ConnectRetryCount` and
   `ConnectRetryInterval` in the connection string. JSON includes
   `retry_count` and `retry_delay` only for explicitly supplied flags.

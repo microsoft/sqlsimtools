@@ -114,7 +114,7 @@ std::string CommandLineParser::getParamValue(int& index, char* argv[], int argc,
         // about content.
         static const std::vector<std::string> knownFlags = {
             "-c", "-S", "-d", "-E", "-A", "-T", "-U", "-P", "-l", "-t", "-N", "-C", "-F", "-R", "-M",
-            "-app", "-retry", "-retrydelay", "-maxruntime", "-n", "-r", "-p", "-Q", "-i", "-o", "-q", "-v", "-stoponerror", "-json", "-stream-json",
+            "-app", "-retry", "-retrydelay", "-loginretry", "-maxruntime", "-n", "-r", "-p", "-Q", "-i", "-o", "-q", "-v", "-stoponerror", "-json", "-stream-json",
             "-reconnect", "-usepool", "-h", "-?", "--help", "--version",
             "-replay", "-replayfile", "-replaymemory", "-querystats", "-querystats-interval", "-querystats-file", "-workload"
         };
@@ -848,6 +848,13 @@ ParseResult CommandLineParser::parse(int argc, char* argv[], WorkloadConfig& con
                 !validateTimeout(value, config.maxRuntime, errorMsg) || config.maxRuntime < 1) {
                 return ParseResult::error("sqlsim error: -maxruntime must be an integer between 1 and 86400 seconds");
             }
+        }
+        else if (arg == "-loginretry") {
+            const auto value = getParamValue(i, argv, argc, arg, "-loginretry");
+            if (value.size() != 1 || value[0] < '0' || value[0] > '3') {
+                return ParseResult::error("sqlsim error: -loginretry requires a count from 0 to 3");
+            }
+            config.loginRetryCount = value[0] - '0';
         }
         else if (arg == "-l" || (arg.length() > 2 && arg.substr(0, 2) == "-l")) {
             std::string value = getParamValue(i, argv, argc, arg, "-l");

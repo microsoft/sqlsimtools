@@ -631,8 +631,11 @@ matching the final JSON `metrics.warnings.list` contract.
 | `-usepool` | Enable connection pooling (requires `-reconnect`) | Off |
 | `-retry <count>` | Idle connection recovery attempts (0–255; 0 disables) | Driver default: 1 |
 | `-retrydelay <seconds>` | Seconds between recovery attempts (1–60) | Driver default: 10 |
+| `-loginretry <count>` | Extra attempts for transient login failures (0-3) | 0 |
 
 These settings configure [driver-managed idle connection resiliency](https://learn.microsoft.com/sql/connect/odbc/connection-resiliency), not initial login retries or failed-query replay. Earlier sqlpysim releases used these flags for login retries. Omitted flags leave the driver defaults unchanged. When using `-c`, set `ConnectRetryCount` and `ConnectRetryInterval` in the connection string instead. JSON reports `retry_count` and `retry_delay` only when the corresponding CLI flag was supplied.
+
+Use `-loginretry <count>` to opt in to up to three extra attempts to establish a connection, including new logins requested by `-reconnect`. The delays are 1, 2, and 4 seconds; `-l` still applies per attempt. This retries recognized TCP failures, login timeouts, and selected server throttling or availability errors when the driver reports them, not invalid credentials, certificate failures, unrecognized errors, or failed queries. It also works with `-c` without changing the connection string. Successful connection timing includes retry delays; JSON reports `configuration.login_retry_count` when enabled.
 | `-h`, `-?`, `--help` | Show help message | |
 | `--version` | Show version information | |
 

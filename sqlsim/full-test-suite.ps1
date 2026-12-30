@@ -1042,6 +1042,14 @@ Test-Command -Name "Connection Retry Delay" -Description "Verify -retrydelay par
     -Command { Invoke-Sqlsim -retry 2 -retrydelay 5 -Q "SELECT 1" -q } `
     -ExpectedOutput "Total Runtime:"
 
+Test-Command -Name "Login Retry Count" -Description "Accept opt-in login retry on a successful connection" `
+    -Command { Invoke-Sqlsim -loginretry 3 -Q "SELECT 1" -q } `
+    -ExpectedOutput "Login retry count: 3"
+
+Test-Command -Name "Invalid Login Retry Count" -Description "Reject login retry count above the cap" `
+    -Command { Invoke-Sqlsim -loginretry 4 -Q "SELECT 1" } `
+    -ExpectedError "requires a count from 0 to 3" -ShouldFail $true
+
 # Test: Invalid retry count (negative)
 Test-Command -Name "Invalid Retry Count (Negative)" -Description "Reject negative retry count" `
     -Command { Invoke-Sqlsim -retry "-1" -Q "SELECT 1" } `

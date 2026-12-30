@@ -31,10 +31,12 @@ __version__ = "1.1.0"
 # Try to import mssql-python driver
 try:
     from mssql_python import connect as mssql_connect
+    from mssql_python import Error as DriverError
     import mssql_python as _mssql_module
     _mssql_driver_version = getattr(_mssql_module, '__version__', 'unknown')
 except ImportError:
     mssql_connect = None
+    DriverError = ()  # No driver exceptions can be raised without the driver.
     _mssql_driver_version = 'not installed'
 
 
@@ -127,6 +129,7 @@ class ConnectionConfig:
     read_only_intent: bool = False
     multi_subnet_failover: bool = False
     retry_count: Optional[int] = None
+    login_retry_count: int = 0
     retry_delay: Optional[int] = None
     raw_connection_string: Optional[str] = None  # For -c option
 
@@ -702,12 +705,25 @@ class RuntimeLimit:
             self.thread.join()
 
 
+def is_transient_login_error(error) -> bool:
+    state = getattr(error, "sqlstate", None)
+    native = getattr(error, "native_error", None)
+    # Older drivers expose the provider text but not SQLSTATE/native_error.
+    detail = re.sub(r"^(?:\[[^\]\r\n]+\])+", "", error.ddbc_error)
+    if state in ("28000", "HY008") or native == 18456 or detail.startswith("SSL Provider:"):
+        return False
+    return (native in (40197, 40501, 40613) or state in ("HYT00", "HYT01")
+            or (state in (None, "08001") and detail.startswith("TCP Provider:")))
+
+
 class ConnectionManager:
     """Manages database connections."""
     
-    def __init__(self, config: ConnectionConfig, runtime: Optional[RuntimeLimit] = None):
+    def __init__(self, config: ConnectionConfig, runtime: Optional[RuntimeLimit] = None,
+                 stop: Optional[threading.Event] = None):
         self.config = config
         self.runtime = runtime
+        self.stop = stop if stop is not None else (runtime.stop if runtime is not None else None)
         self.connection: Any = None
         self.connect_time_ms: float = 0.0
         
@@ -834,7 +850,7 @@ class ConnectionManager:
 
         start_time = time.perf_counter()
         conn_str = self.build_connection_string()
-        if self.runtime is not None and self.runtime.stop.is_set():
+        if self.stop is not None and self.stop.is_set():
             raise RuntimeExpired()
 
         # connect(timeout=) maps to SQL_ATTR_LOGIN_TIMEOUT; the per-statement
@@ -850,7 +866,18 @@ class ConnectionManager:
             token_struct = struct.pack(f'<I{len(token_bytes)}s', len(token_bytes), token_bytes)
             connect_kwargs["attrs_before"] = {SQL_COPT_SS_ACCESS_TOKEN: token_struct}
 
-        self.connection = mssql_connect(conn_str, **connect_kwargs)
+        for attempt in range(self.config.login_retry_count + 1):
+            try:
+                self.connection = mssql_connect(conn_str, **connect_kwargs)
+                break
+            except DriverError as error:
+                if attempt == self.config.login_retry_count or not is_transient_login_error(error):
+                    raise
+                delay = 1 << attempt
+                if self.stop is None:
+                    time.sleep(delay)
+                elif self.stop.wait(delay):
+                    raise RuntimeExpired() from None
         if self.config.query_timeout > 0:
             self.connection.timeout = self.config.query_timeout
 
@@ -1599,7 +1626,7 @@ class WorkloadSimulator:
             if self._stop_flag.is_set():
                 return messages
             # Connect
-            conn_mgr = ConnectionManager(self.conn_config, self.runtime)
+            conn_mgr = ConnectionManager(self.conn_config, self.runtime, self._stop_flag)
             conn_mgr.connect()
             connection = conn_mgr
             if self.runtime is not None and self.runtime.reached:
@@ -1656,7 +1683,7 @@ class WorkloadSimulator:
                 if self.workload_config.reconnect_per_iteration and iteration > 1:
                     executor.close()  # Close cursor before disconnecting
                     connection.close()
-                    conn_mgr = ConnectionManager(self.conn_config, self.runtime)
+                    conn_mgr = ConnectionManager(self.conn_config, self.runtime, self._stop_flag)
                     conn_mgr.connect()
                     connection = conn_mgr
                     if self.runtime is not None and self.runtime.reached:
@@ -2147,6 +2174,8 @@ def print_json_output(conn_config: ConnectionConfig, workload_config: WorkloadCo
     configuration["application_name"] = conn_config.app_name
     if conn_config.retry_count is not None:
         configuration["retry_count"] = conn_config.retry_count
+    if conn_config.login_retry_count > 0:
+        configuration["login_retry_count"] = conn_config.login_retry_count
     if conn_config.retry_delay is not None:
         configuration["retry_delay"] = conn_config.retry_delay
     if conn_config.encrypt:
@@ -2362,6 +2391,10 @@ Examples:
     conn_settings.add_argument('-retry', dest='retry_count', type=int, metavar='<count>',
                               help='Idle connection recovery attempts (0-255; 0 disables, driver default: 1). '
                                    'Does not retry initial login or rerun failed queries.')
+    conn_settings.add_argument('-loginretry', choices=('0', '1', '2', '3'), default='0',
+                              metavar='<count>',
+                              help='Extra attempts on transient login failures (0-3; default: 0), '
+                                   'waiting 1, 2, then 4 seconds. Never reruns queries.')
     conn_settings.add_argument('-retrydelay', dest='retry_delay', type=int, metavar='<seconds>',
                               help='Seconds between recovery attempts (1-60; driver default: 10)')
     
@@ -2699,6 +2732,7 @@ def validate_args(args: argparse.Namespace) -> tuple:
     conn_config.login_timeout = args.login_timeout
     conn_config.query_timeout = args.query_timeout
     conn_config.retry_count = args.retry_count
+    conn_config.login_retry_count = int(args.loginretry)
     conn_config.retry_delay = args.retry_delay
     conn_config.trust_server_certificate = args.trust_cert
     conn_config.read_only_intent = args.read_only
@@ -2910,6 +2944,8 @@ def main():
                 output.write(f"Input file: {workload_config.input_file}")
             if conn_config.login_timeout > 0:
                 output.write(f"Login timeout: {conn_config.login_timeout} seconds")
+            if conn_config.login_retry_count > 0:
+                output.write(f"Login retry count: {conn_config.login_retry_count}")
             if conn_config.query_timeout > 0:
                 output.write(f"Query timeout: {conn_config.query_timeout} seconds")
             if workload_config.max_runtime > 0:
