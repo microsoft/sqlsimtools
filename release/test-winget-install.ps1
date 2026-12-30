@@ -185,8 +185,8 @@ try {
 } finally {
     $uninstallExitCode = $null
     if ($installed) {
-        & $winget uninstall --id Microsoft.sqlsim --exact --source winget `
-            --accept-source-agreements --silent --disable-interactivity
+        & $winget uninstall --manifest $manifestDirectory.FullName `
+            --silent --disable-interactivity
         $uninstallExitCode = $LASTEXITCODE
     }
 
