@@ -29,17 +29,62 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
 
 $wingetCommand = Get-Command winget -ErrorAction SilentlyContinue
 if (-not $wingetCommand) {
-    $ProgressPreference = 'SilentlyContinue'
-    Install-PackageProvider -Name NuGet -Force | Out-Null
-    Install-Module -Name Microsoft.WinGet.Client -Force -Repository PSGallery
-    Import-Module Microsoft.WinGet.Client -Force
-    $repairExitCode = Repair-WinGetPackageManager -AllUsers -ErrorAction Stop
-    if ($repairExitCode -ne 0) {
-        throw "WinGet bootstrap failed (exit $repairExitCode)."
+    $appInstaller = Get-AppxPackage -Name Microsoft.DesktopAppInstaller -ErrorAction SilentlyContinue
+    if ($appInstaller) {
+        Add-AppxPackage -RegisterByFamilyName -MainPackage Microsoft.DesktopAppInstaller_8wekyb3d8bbwe `
+            -ErrorAction Stop
     }
-    Add-AppxPackage -RegisterByFamilyName -MainPackage Microsoft.DesktopAppInstaller_8wekyb3d8bbwe `
-        -ErrorAction Stop
     $wingetCommand = Get-Command winget -ErrorAction SilentlyContinue
+}
+if (-not $wingetCommand) {
+    $releaseJson = & (Get-Command gh -ErrorAction Stop).Source api repos/microsoft/winget-cli/releases/latest
+    if ($LASTEXITCODE -ne 0) {
+        throw 'Could not query the latest stable WinGet release.'
+    }
+    $release = $releaseJson | ConvertFrom-Json
+    $assets = @{}
+    foreach ($asset in $release.assets) {
+        $assets[$asset.name] = $asset.browser_download_url
+    }
+
+    $bundleName = 'Microsoft.DesktopAppInstaller_8wekyb3d8bbwe.msixbundle'
+    $dependencyName = 'DesktopAppInstaller_Dependencies.zip'
+    $licenseName = ($release.assets | Where-Object name -Match '_License1\.xml$' | Select-Object -First 1).name
+    foreach ($assetName in @($bundleName, $dependencyName, $licenseName)) {
+        if (-not $assetName -or -not $assets.ContainsKey($assetName)) {
+            throw "WinGet release $($release.tag_name) is missing required asset '$assetName'."
+        }
+    }
+
+    $bootstrapRoot = Join-Path ([System.IO.Path]::GetTempPath()) "winget-bootstrap-$([guid]::NewGuid())"
+    $null = New-Item -ItemType Directory -Force -Path $bootstrapRoot
+    try {
+        $bundlePath = Join-Path $bootstrapRoot $bundleName
+        $dependencyZipPath = Join-Path $bootstrapRoot $dependencyName
+        $licensePath = Join-Path $bootstrapRoot $licenseName
+        Invoke-WebRequest -Uri $assets[$bundleName] -OutFile $bundlePath
+        Invoke-WebRequest -Uri $assets[$dependencyName] -OutFile $dependencyZipPath
+        Invoke-WebRequest -Uri $assets[$licenseName] -OutFile $licensePath
+        $dependencyRoot = Join-Path $bootstrapRoot 'dependencies'
+        Expand-Archive -LiteralPath $dependencyZipPath -DestinationPath $dependencyRoot
+        $dependencyDirectory = Join-Path $dependencyRoot $expectedArchitecture.ToLowerInvariant()
+        $dependencies = @(Get-ChildItem -LiteralPath $dependencyDirectory -Filter '*.appx')
+        if ($dependencies.Count -eq 0) {
+            throw "WinGet dependencies for $expectedArchitecture were not found in the release archive."
+        }
+
+        Add-AppxPackage -Path $bundlePath `
+            -DependencyPath $dependencies.FullName `
+            -LicensePath $licensePath `
+            -ErrorAction Stop
+        Add-AppxPackage -RegisterByFamilyName -MainPackage Microsoft.DesktopAppInstaller_8wekyb3d8bbwe `
+            -ErrorAction Stop
+        $wingetCommand = Get-Command winget -ErrorAction SilentlyContinue
+    } finally {
+        if (Test-Path -LiteralPath $bootstrapRoot) {
+            Remove-Item -LiteralPath $bootstrapRoot -Recurse -Force
+        }
+    }
 }
 if (-not $wingetCommand) {
     throw 'WinGet bootstrap completed but winget is still not on PATH.'
@@ -140,7 +185,8 @@ try {
 } finally {
     $uninstallExitCode = $null
     if ($installed) {
-        & $winget uninstall --id Microsoft.sqlsim --exact --silent --disable-interactivity
+        & $winget uninstall --id Microsoft.sqlsim --exact --source winget `
+            --accept-source-agreements --silent --disable-interactivity
         $uninstallExitCode = $LASTEXITCODE
     }
 
