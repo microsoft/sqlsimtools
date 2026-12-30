@@ -27,7 +27,24 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
     throw 'Enabling local WinGet manifests requires an elevated test runner.'
 }
 
-$winget = (Get-Command winget -ErrorAction Stop).Source
+$wingetCommand = Get-Command winget -ErrorAction SilentlyContinue
+if (-not $wingetCommand) {
+    $ProgressPreference = 'SilentlyContinue'
+    Install-PackageProvider -Name NuGet -Force | Out-Null
+    Install-Module -Name Microsoft.WinGet.Client -Force -Repository PSGallery
+    Import-Module Microsoft.WinGet.Client -Force
+    $repairExitCode = Repair-WinGetPackageManager -AllUsers -ErrorAction Stop
+    if ($repairExitCode -ne 0) {
+        throw "WinGet bootstrap failed (exit $repairExitCode)."
+    }
+    Add-AppxPackage -RegisterByFamilyName -MainPackage Microsoft.DesktopAppInstaller_8wekyb3d8bbwe `
+        -ErrorAction Stop
+    $wingetCommand = Get-Command winget -ErrorAction SilentlyContinue
+}
+if (-not $wingetCommand) {
+    throw 'WinGet bootstrap completed but winget is still not on PATH.'
+}
+$winget = $wingetCommand.Source
 $python = (Get-Command python -ErrorAction Stop).Source
 $archive = Join-Path $ArchiveDirectory "sqlsim-$Version-win-$Architecture.zip"
 if (-not (Test-Path -LiteralPath $archive -PathType Leaf)) {
@@ -86,7 +103,6 @@ try {
     }
 
     & $winget install --manifest $manifestDirectory.FullName `
-        --source winget `
         --dependency-source winget `
         --accept-package-agreements `
         --accept-source-agreements `
