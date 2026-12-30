@@ -125,10 +125,18 @@ publisher identity before opening the initial catalog PR.
    it. Hash verification and WinGet's archive malware scan remain enabled;
    no RC ZIP is uploaded to a public host.
 2. Before release, require both architecture jobs to pass. If this identifies
-   a ZIP defect, fix it and build another RC. After publication, regenerate
-   the manifests against the public release ZIPs and verify their URLs and
-   SHA-256 values before submitting the three manifests to
-   `microsoft/winget-pkgs` under `manifests/m/Microsoft/sqlsim/<version>/`.
-   After the catalog update, verify
+   a ZIP defect, fix it and build another RC. The workflow does not connect to
+   SQL Server or verify command discovery from a fresh sign-in.
+3. After publication, download both standalone Windows ZIPs from the public
+   release. Run `new-winget-manifest.ps1` with the stable version and no
+   `-InstallerBaseUrl` so it uses the public release URLs and hashes the
+   downloaded ZIPs. On disposable native x64 and ARM64 Windows hosts,
+   enable local manifests with `winget settings --enable LocalManifestFiles`,
+   then run `winget validate --manifest <manifest-directory>` and
+   `winget install --manifest <manifest-directory>`. Repeat the
+   install and uninstall checks using those unmodified manifests.
+4. Submit the three manifests to `microsoft/winget-pkgs` under
+   `manifests/m/Microsoft/sqlsim/<version>/` once the publisher identity is
+   confirmed. After the catalog update, verify
    `winget install --id Microsoft.sqlsim --exact --source winget` and add it
    to the public install guide.

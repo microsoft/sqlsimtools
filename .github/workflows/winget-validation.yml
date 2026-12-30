@@ -1,9 +1,6 @@
 name: WinGet pre-release validation
 
 on:
-  push:
-    branches:
-      - feat/winget-validation
   workflow_dispatch:
     inputs:
       artifact_run_id:
@@ -37,8 +34,8 @@ jobs:
         shell: pwsh
     env:
       GH_TOKEN: ${{ github.token }}
-      ARTIFACT_RUN_ID: ${{ inputs.artifact_run_id || '52817036485' }}
-      PACKAGE_VERSION: ${{ inputs.version || '1.2.0-rc1' }}
+      ARTIFACT_RUN_ID: ${{ inputs.artifact_run_id }}
+      PACKAGE_VERSION: ${{ inputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
