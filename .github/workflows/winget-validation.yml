@@ -1,0 +1,63 @@
+name: WinGet pre-release validation
+
+on:
+  workflow_dispatch:
+    inputs:
+      artifact_run_id:
+        description: GitHub Actions run ID containing the sqlsim-zips artifact
+        required: true
+        type: string
+      version:
+        description: Artifact package version, including any -rc suffix
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  validate-install:
+    name: Validate WinGet install (${{ matrix.architecture }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-latest
+            architecture: x64
+          - runner: windows-11-arm
+            architecture: arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ARTIFACT_RUN_ID: ${{ inputs.artifact_run_id }}
+      PACKAGE_VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.12'
+          architecture: ${{ matrix.architecture }}
+
+      - name: Download exact release-candidate ZIPs
+        run: |
+          $archiveDirectory = Join-Path $env:RUNNER_TEMP 'sqlsim-zips'
+          New-Item -ItemType Directory -Force -Path $archiveDirectory | Out-Null
+          gh run download $env:ARTIFACT_RUN_ID `
+            --repo microsoft/sqlsimtools `
+            --name sqlsim-zips `
+            --dir $archiveDirectory
+          if ($LASTEXITCODE -ne 0) { throw 'Could not download the sqlsim-zips artifact.' }
+          "ARCHIVE_DIRECTORY=$archiveDirectory" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Validate local WinGet install and uninstall
+        run: |
+          ./release/test-winget-install.ps1 `
+            -Version $env:PACKAGE_VERSION `
+            -ArchiveDirectory $env:ARCHIVE_DIRECTORY `
+            -Architecture '${{ matrix.architecture }}'

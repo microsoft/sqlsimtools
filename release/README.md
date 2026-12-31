@@ -40,6 +40,8 @@ as evidence that a release artifact is correct.
 | `studio-preview-tester-README.md` | Public Preview validation/feedback instructions shipped in development kits |
 | `validate-package-layout.ps1` | Validates an extracted tool package and its documented entry points |
 | `check-release-version.ps1` | Confirms version parity across every shipped tool |
+| `new-winget-manifest.ps1` | Generates the sqlsim WinGet manifests from existing Windows x64 and ARM64 release ZIPs |
+| `test-winget-install.ps1` | Validates a local-manifest WinGet install, command alias, ODBC dependency, and uninstall on a native Windows runner |
 | `stage-release-assets.ps1` | Stages seven Windows/Linux/Python packages plus four macOS Homebrew assets; rejects missing/duplicate assets and invalid macOS checksums |
 | `check-driver-updates.ps1` | Checks pinned and documented SQL driver versions |
 | `OverlayInstall.psm1` | Shared safe overlay-install implementation |
@@ -97,3 +99,44 @@ The old unsupported preview workflow remains separate and unchanged in purpose.
 
 Do not edit generated files under `release/sqlsimtools/`. Change the owning
 tool's publish script or source files and regenerate the staging output.
+
+## WinGet: test sqlsim before catalog submission
+
+WinGet is a CLI install, not a project overlay. Keep using the release ZIPs
+to put workspace examples and agent guidance in a project. No new release
+asset is needed. The proposed package ID is `Microsoft.sqlsim`; confirm the
+publisher identity before opening the initial catalog PR.
+
+1. Run `.github/workflows/winget-validation.yml` with an artifact run ID and
+   version:
+
+   ```powershell
+   gh workflow run winget-validation.yml `
+       --repo microsoft/sqlsimtools `
+       --ref <branch-containing-the-workflow> `
+       -f artifact_run_id=<run-id> `
+       -f version=1.2.0-rc1
+   ```
+
+   The workflow downloads the exact `sqlsim-zips` artifact and runs on fresh
+   native x64 and ARM64 Windows runners. It serves the ZIPs only over loopback,
+   enables local manifests on the disposable runner, validates and installs
+   the package, checks the command alias and ODBC Driver 18, then uninstalls
+   it. Hash verification and WinGet's archive malware scan remain enabled;
+   no RC ZIP is uploaded to a public host.
+2. Before release, require both architecture jobs to pass. If this identifies
+   a ZIP defect, fix it and build another RC. The workflow does not connect to
+   SQL Server or verify command discovery from a fresh sign-in.
+3. After publication, download both standalone Windows ZIPs from the public
+   release. Run `new-winget-manifest.ps1` with the stable version and no
+   `-InstallerBaseUrl` so it uses the public release URLs and hashes the
+   downloaded ZIPs. On disposable native x64 and ARM64 Windows hosts,
+   enable local manifests with `winget settings --enable LocalManifestFiles`,
+   then run `winget validate --manifest <manifest-directory>` and
+   `winget install --manifest <manifest-directory>`. Repeat the
+   install and uninstall checks using those unmodified manifests.
+4. Submit the three manifests to `microsoft/winget-pkgs` under
+   `manifests/m/Microsoft/sqlsim/<version>/` once the publisher identity is
+   confirmed. After the catalog update, verify
+   `winget install --id Microsoft.sqlsim --exact --source winget` and add it
+   to the public install guide.
