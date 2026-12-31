@@ -366,7 +366,7 @@ the tools that changed:
 | Category | Check | Applies to |
 |---|---|---|
 | Security | gitleaks on changed files and branch commits | Always |
-| Security | Cppcheck with the CI settings (native, or inside WSL on Windows) | sqlsim |
+| Security | Cppcheck with the CI settings (native Windows or Linux; WSL fallback on Windows) | sqlsim |
 | Security | Bandit and pip-audit in a private venv with pinned requirements | sqlpysim |
 | Security | Vulnerable NuGet package scan | Studio |
 | Security | PSScriptAnalyzer at Error severity | Changed PowerShell |
@@ -392,10 +392,27 @@ vulnerability details out of public pull requests; report them through
 [SECURITY.md](SECURITY.md). `.check-fix/` also caches the Python venv and
 release baselines and is ignored by git.
 
-Prerequisites: gitleaks (`winget install Gitleaks.Gitleaks`), Cppcheck (on
-Windows, `sudo apt-get install cppcheck` inside the WSL distribution named by
-`-WslDistribution`, default `Ubuntu`), PSScriptAnalyzer, Python 3.10+, the
-GitHub CLI (for release baselines), and the tool build prerequisites.
+#### Tier 0 prerequisites
+
+Install these once, in addition to each tool's build prerequisites. A missing
+tool fails its check; the gate never skips it.
+
+| Tool | Windows | Ubuntu |
+|---|---|---|
+| gitleaks | `winget install Gitleaks.Gitleaks` | Release binary from [gitleaks](https://github.com/gitleaks/gitleaks/releases) |
+| Cppcheck 2.13.0 | `winget install Cppcheck.Cppcheck --version 2.13.0` | `sudo apt-get install cppcheck` (24.04) |
+| PSScriptAnalyzer | `Install-Module PSScriptAnalyzer -Scope CurrentUser` | Same, in PowerShell 7 |
+| Python 3.10+ | `winget install Python.Python.3.12` | `sudo apt-get install python3 python3-venv` |
+| GitHub CLI (release baselines) | `winget install GitHub.cli`, then `gh auth login` | See [cli.github.com](https://cli.github.com/) |
+| .NET 10 SDK (Studio changes) | `winget install Microsoft.DotNet.SDK.10` | See [Microsoft Learn](https://learn.microsoft.com/dotnet/core/install/linux-ubuntu) |
+
+Pin Cppcheck to 2.13.0, the version CI installs on Ubuntu 24.04; other versions
+can report different findings. The gate looks for Cppcheck on `PATH`, then in
+`%ProgramFiles%\Cppcheck` (the Windows installer does not update `PATH`), and
+finally inside the WSL distribution named by `-WslDistribution` (default
+`Ubuntu`). WSL is optional. Bandit and pip-audit need no install; the gate
+places them in its own venv under `.check-fix/`. Tier 0 live checks also need a
+reachable SQL Server target; use `-StaticOnly` without one.
 
 ### Tier 1: pull request CI
 

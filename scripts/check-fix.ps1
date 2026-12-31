@@ -213,12 +213,18 @@ Invoke-Step 'security' 'Cppcheck (sqlsim, CI settings)' {
     if (-not $touches.sqlsim) { Skip-Step 'sqlsim unchanged'; return }
     $cppArgs = @('--enable=warning,performance,portability', '--error-exitcode=1', '--std=c++17', '--language=c++',
         '--platform=unix64', '-DSQLSIM_PLATFORM_LINUX=1', '-I', 'include', '--suppress=missingIncludeSystem', '--quiet', 'src', 'include')
-    if (Get-Command cppcheck -ErrorAction SilentlyContinue) {
-        Invoke-InDirectory 'sqlsim' { cppcheck @cppArgs }
+    $cppcheck = Get-Command cppcheck -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source
+    # The Windows installer does not add Cppcheck to PATH.
+    if (-not $cppcheck -and $onWindows -and $env:ProgramFiles) {
+        $installed = Join-Path $env:ProgramFiles 'Cppcheck\cppcheck.exe'
+        if (Test-Path -LiteralPath $installed) { $cppcheck = $installed }
+    }
+    if ($cppcheck) {
+        Invoke-InDirectory 'sqlsim' { & $cppcheck @cppArgs }
     } elseif ($onWindows -and (Get-Command wsl -ErrorAction SilentlyContinue)) {
         wsl -d $WslDistribution --cd (Join-Path $repoRoot 'sqlsim') -- cppcheck @cppArgs
     } else {
-        throw 'cppcheck is not installed (Ubuntu/WSL: sudo apt-get install cppcheck).'
+        throw 'cppcheck is not installed (Windows: winget install Cppcheck.Cppcheck --version 2.13.0; Ubuntu: sudo apt-get install cppcheck).'
     }
 }
 

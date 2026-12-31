@@ -63,7 +63,8 @@ Call out in the PR description which tier you ran and what (if anything) was ski
 
 Review every bug-fix diff for security and performance regressions and record
 the results in the PR. The [testing tiers](BUILDING.md#testing-tiers) automate
-most of this: run the Tier 0 gate (`scripts/check-fix.ps1`) before pushing and
+most of this: run the Tier 0 gate (`scripts/check-fix.ps1`, after installing
+its [prerequisites](BUILDING.md#tier-0-prerequisites) once) before pushing and
 paste its receipt into the PR, open the PR as a draft so `Live CI (Tier 1)`
 and CodeQL run on every push, and run Tier 2 for Azure, platform, or scale
 changes. Match the depth of the review to the affected code:

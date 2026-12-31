@@ -199,8 +199,45 @@ $token = az account get-access-token --resource https://database.windows.net --q
 ## Fix validation tiers
 
 Every bug fix goes through the tiers described in `BUILDING.md` ("Testing
-tiers"). Before pushing a fix, run the Tier 0 commit gate from the repository
-root:
+tiers"). The default trigger is **"Guide me through a fix for issue #123."**
+Treat that as a request to deliver the fix through Tier 1; the user should not
+need to name the test tiers or separately ask for the push. Only stop earlier
+if the user explicitly asks for a review, plan, local-only work, or to pause
+before pushing.
+
+1. **Scope.** Confirm the issue, intended branch and target PR, and affected
+   tools. Check worktree status and leave unrelated changes out. For a
+   security-sensitive fix, keep sensitive evidence out of public comments.
+2. **Fix and verify.** Reproduce the report where practical, add a regression
+   check that fails before the fix, and verify it passes afterward. Run the
+   relevant tool builds and suites and record any coverage not run. For a live
+   test failure, distinguish a product regression from a fixture mismatch
+   with a control; don't lower thresholds or disable checks just to pass.
+3. **Tier 0: ready to push.** Run the integrated gate (or its SQL-auth or
+   token equivalent) from the repository root. Record a real security review
+   when required. Verify the passing receipt against the exact commit tree
+   with `.\scripts\check-fix.ps1 -VerifyReceipt -Base <tree>`. A targeted pass,
+   a static-only receipt, or a receipt for a different tree is not enough to
+   call a fix with live checks ready to push.
+4. **Tier 1: pushed and validated.** After Tier 0 passes, commit the scoped
+   fix and push it to the intended issue/release branch. Update its existing
+   draft PR to `main`, or open a draft PR if there isn't one. Never push
+   directly to `main` or force-push. A push that updates the PR automatically
+   triggers Live CI; wait for its result and verify it is green for the pushed
+   head SHA, not an earlier commit. If Tier 1 fails, diagnose and continue
+   through the relevant fix and validation cycle.
+5. **Release gates.** Record which Tier 2 checks apply and which are still
+   pending. Tier 3 is release-candidate validation, not a per-fix push gate.
+   Don't close the issue as fixed on `main`, merge, tag, or publish merely
+   because the fix-branch checks passed.
+
+At each handoff, report **branch/commit, last verified gate, next action,
+and blocker (if any)**. With the default trigger, don't stop at the local
+patch, after Tier 0, or while Tier 1 is merely queued. Finish by reporting
+the green Tier 1 result for the exact pushed commit. Never merge, close the
+issue, tag, or publish unless separately requested.
+
+Tier 0 commands:
 
 ```powershell
 .\scripts\check-fix.ps1 -Integrated          # or -Username/-PasswordFile, -TokenFile
@@ -211,7 +248,7 @@ The gate runs these checks for the changed tools, then writes
 `.check-fix/receipt-<tree>.md` for the PR:
 
 - gitleaks
-- Cppcheck (via WSL on Windows)
+- Cppcheck 2.13.0 (native Windows: `winget install Cppcheck.Cppcheck --version 2.13.0`; WSL is only a fallback)
 - Bandit and pip-audit
 - PSScriptAnalyzer
 - build, unit, smoke, and full suites

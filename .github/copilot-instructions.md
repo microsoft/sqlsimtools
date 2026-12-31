@@ -216,6 +216,15 @@ update monitor checks for new ODBC Driver 18 and `mssql-python` releases, runs
 offline smoke tests against them, and files an issue; the live validation it
 calls for is manual.
 
+For issue-fix work, follow the guided delivery checklist in
+[the build skill](skills/sqlsimtools-build/SKILL.md#fix-validation-tiers).
+The default user prompt is "Guide me through a fix for issue #123." This
+means carry the fix through Tier 0, push the intended branch, and verify Tier
+1 for that exact commit; don't require the user to request each tier. Stop
+earlier only when the user explicitly requests review, planning, local-only
+work, or a pause before pushing. Report the last gate verified and any
+blocker; a passing focused test does not mean the fix is ready to push.
+
 ## Reviewing incoming PRs (maintainer workflow)
 
 When the user (maintainer) asks you to help review or merge a PR, walk
