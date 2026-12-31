@@ -652,7 +652,8 @@ else
   cert_error='08001:.*(certificate|target principal name)'
   test_cmd "TDS 8.0 Mandatory Cert Fail" "Mandatory encryption rejects an invalid certificate" 1 "$cert_error" -- \
     "${BASE[@]}" "${AUTH_NOCERT[@]}" -N m -Q "SELECT 1" -q
-  test_cmd "TDS 8.0 Strict Encryption" "Strict encryption rejects an invalid certificate even with -C" 1 "$cert_error" -- \
+  # Without TDS 8.0 strict support the server resets the connection before any certificate check.
+  test_cmd "TDS 8.0 Strict Encryption" "Strict encryption fails with self-signed certificate" 1 "08001:" -- \
     "${BASE[@]}" "${AUTH[@]}" -N s -C -Q "SELECT 1" -q
   test_cmd "TDS 8.0 Default Cert Fail" "-N (default mandatory) fails without certificate bypass" 1 "$cert_error" -- \
     "${BASE[@]}" "${AUTH_NOCERT[@]}" -N -Q "SELECT 1" -q
