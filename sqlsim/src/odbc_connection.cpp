@@ -177,6 +177,7 @@ ODBCConnection::~ODBCConnection() {
 
 ODBCConnection::ODBCConnection(ODBCConnection&& other) noexcept
     : henv_(other.henv_), hdbc_(other.hdbc_), hstmt_(other.hstmt_),
+      accessToken_(std::move(other.accessToken_)),
       connected_(other.connected_), lastError_(std::move(other.lastError_)),
             infoMessages_(std::move(other.infoMessages_)), warnings_(std::move(other.warnings_)),
             lastExecutionTime_(other.lastExecutionTime_), lastFetchTime_(other.lastFetchTime_),
@@ -199,6 +200,9 @@ ODBCConnection& ODBCConnection::operator=(ODBCConnection&& other) noexcept {
         henv_ = other.henv_;
         hdbc_ = other.hdbc_;
         hstmt_ = other.hstmt_;
+        // Moving the vector keeps its heap buffer, so the pointer the driver
+        // holds for hdbc_ remains valid.
+        accessToken_ = std::move(other.accessToken_);
         connected_ = other.connected_;
         lastError_ = std::move(other.lastError_);
         infoMessages_ = std::move(other.infoMessages_);
@@ -222,7 +226,14 @@ ODBCConnection& ODBCConnection::operator=(ODBCConnection&& other) noexcept {
 }
 
 bool ODBCConnection::connectWithAccessToken(const std::string& connectionString, const std::string& accessToken, int loginTimeout) {
+    retryableLogin_ = false;
     auto start = std::chrono::steady_clock::now();
+
+    // Release any previous handles first so the old token buffer is never
+    // replaced while a connection handle still references it.
+    if (henv_ != SQL_NULL_HENV || hdbc_ != SQL_NULL_HDBC) {
+        cleanup();
+    }
     
     // Allocate environment handle
     SQLRETURN ret = SQLAllocHandle(SQL_HANDLE_ENV, SQL_NULL_HANDLE, &henv_);
@@ -282,15 +293,14 @@ bool ODBCConnection::connectWithAccessToken(const std::string& connectionString,
     }
     
     DWORD dataSize = 2 * static_cast<DWORD>(tokenLength);
-    std::vector<BYTE> tokenData;
     try {
-        tokenData.resize(sizeof(DWORD) + dataSize);
+        accessToken_.assign(sizeof(DWORD) + dataSize, 0);
     } catch (const std::bad_alloc&) {
         lastError_ = "Failed to allocate memory for access token";
         cleanup();
         return false;
     }
-    ACCESSTOKEN* pAccToken = reinterpret_cast<ACCESSTOKEN*>(tokenData.data());
+    ACCESSTOKEN* pAccToken = reinterpret_cast<ACCESSTOKEN*>(accessToken_.data());
     pAccToken->dataSize = dataSize;
     
     // Expand access token with padding bytes
@@ -305,8 +315,6 @@ bool ODBCConnection::connectWithAccessToken(const std::string& connectionString,
     DEBUG_LOG("SQLSetConnectAttr result=" << ret);
     
     if (!SQL_SUCCEEDED(ret)) {
-        // SECURITY: Zero token memory before returning on error
-        secureZeroMemory(tokenData.data(), tokenData.size());
         captureError(SQL_HANDLE_DBC, hdbc_);
         cleanup();
         return false;
@@ -319,17 +327,16 @@ bool ODBCConnection::connectWithAccessToken(const std::string& connectionString,
                           NULL, 0, NULL, SQL_DRIVER_NOPROMPT);
     DEBUG_LOG("connectWithAccessToken: SQLDriverConnect result=" << ret);
     
-    // SECURITY FIX (C-1): Zero token memory after connection attempt completes
-    // The ODBC driver holds a pointer to the token, so we must wait until
-    // SQLDriverConnect() finishes before wiping the memory
-    secureZeroMemory(tokenData.data(), tokenData.size());
+    // The driver keeps using the token after SQLDriverConnect() returns, for
+    // example to re-authenticate during idle connection recovery
+    // (ConnectRetryCount). cleanup() zeroes it after the handle is freed.
     
     auto end = std::chrono::steady_clock::now();
     lastExecutionTime_ = std::chrono::duration_cast<std::chrono::microseconds>(end - start);
     
     if (!SQL_SUCCEEDED(ret)) {
-        captureError(SQL_HANDLE_DBC, hdbc_);
-        
+        captureError(SQL_HANDLE_DBC, hdbc_, true);
+
         // Check if error is due to missing driver
         if (lastError_.find("IM002") != std::string::npos) {
             lastError_ += "\n\nODBC Driver 18 for SQL Server is not installed.";
@@ -353,6 +360,7 @@ bool ODBCConnection::connectWithAccessToken(const std::string& connectionString,
 }
 
 bool ODBCConnection::connect(const std::string& connectionString, int loginTimeout) {
+    retryableLogin_ = false;
     auto start = std::chrono::steady_clock::now();
     
     DEBUG_LOG("Connect: Starting connection");
@@ -402,8 +410,8 @@ bool ODBCConnection::connect(const std::string& connectionString, int loginTimeo
     lastExecutionTime_ = std::chrono::duration_cast<std::chrono::microseconds>(end - start);
     
     if (!SQL_SUCCEEDED(ret)) {
-        captureError(SQL_HANDLE_DBC, hdbc_);
-        
+        captureError(SQL_HANDLE_DBC, hdbc_, true);
+
         // Check if error is due to missing driver
         if (lastError_.find("Data source name not found") != std::string::npos ||
             lastError_.find("IM002") != std::string::npos) {
@@ -861,6 +869,13 @@ void ODBCConnection::cleanup() {
         SQLFreeHandle(SQL_HANDLE_DBC, hdbc_);
         hdbc_ = SQL_NULL_HDBC;
     }
+
+    // The connection handle no longer references the token; wipe and free it.
+    if (!accessToken_.empty()) {
+        secureZeroMemory(accessToken_.data(), accessToken_.size());
+        accessToken_.clear();
+        accessToken_.shrink_to_fit();
+    }
     
     if (henv_ != SQL_NULL_HENV) {
         DEBUG_LOG("cleanup: Freeing environment handle");
@@ -903,7 +918,7 @@ std::string ODBCConnection::getDriverVersion() {
     return "unknown";
 }
 
-void ODBCConnection::captureError(SQLSMALLINT handleType, SQLHANDLE handle) {
+void ODBCConnection::captureError(SQLSMALLINT handleType, SQLHANDLE handle, bool login) {
     if (lastError_ == "HY008: Maximum runtime reached") return;
     SQLWCHAR sqlState[6];
     SQLWCHAR message[SQL_MAX_MESSAGE_LENGTH];
@@ -911,6 +926,8 @@ void ODBCConnection::captureError(SQLSMALLINT handleType, SQLHANDLE handle) {
     SQLSMALLINT textLength;
     SQLSMALLINT recNumber = 1;
     std::string combinedError;
+    bool transient = false;
+    bool permanent = false;
 
     // Loop through all diagnostic records to capture complete error chain
     while (true) {
@@ -927,6 +944,24 @@ void ODBCConnection::captureError(SQLSMALLINT handleType, SQLHANDLE handle) {
             std::string stateStr = wcharToUtf8(sqlState);
             std::string msgStr = wcharToUtf8(message, textLength);
             std::string rawError = stateStr + ": " + msgStr;
+            if (login) {
+                if (stateStr == "28000" || stateStr == "HY008" || nativeError == 18456) {
+                    permanent = true;
+                } else if (nativeError == 40197 || nativeError == 40501 || nativeError == 40613 ||
+                           stateStr == "HYT00" || stateStr == "HYT01") {
+                    transient = true;
+                } else if (stateStr == "08001") {
+                    // 08001 alone also covers permanent TLS failures.
+                    const auto vendor = msgStr.find(']');
+                    const auto driver = vendor == std::string::npos ? vendor : msgStr.find(']', vendor + 1);
+                    if (driver != std::string::npos) {
+                        transient |= msgStr.compare(driver + 1, 13, "TCP Provider:") == 0;
+                        permanent |= msgStr.compare(driver + 1, 13, "SSL Provider:") == 0;
+                    }
+                } else if (stateStr.compare(0, 2, "01") != 0) {
+                    permanent = true;
+                }
+            }
             if (!combinedError.empty()) {
                 combinedError += "\n";  // Each error on its own line for readability
             }
@@ -951,6 +986,7 @@ void ODBCConnection::captureError(SQLSMALLINT handleType, SQLHANDLE handle) {
         recNumber++;
     }
     
+    if (login) retryableLogin_ = transient && !permanent;
     if (combinedError.empty()) {
         lastError_ = "No diagnostic information available";
     } else {

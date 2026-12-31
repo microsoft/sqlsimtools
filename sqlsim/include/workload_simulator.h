@@ -47,6 +47,7 @@ struct WorkloadConfig {
     
     // Timeout options (in seconds, 0 = driver default)
     int loginTimeout = 0;              // Connection login timeout
+    int loginRetryCount = 0;           // Extra attempts to establish a connection
     int queryTimeout = 0;              // Query execution timeout
     int maxRuntime = 0;                // Whole-run cancellation deadline (seconds)
     
@@ -130,6 +131,7 @@ public:
 private:
     void runtimeTimerThread();
     bool waitForStop(std::chrono::milliseconds delay);
+    bool connectWorker(ODBCConnection& conn);
     std::thread runtimeThread_;
     std::condition_variable runtimeCV_;
     std::mutex runtimeMutex_;

@@ -168,7 +168,7 @@ run_test() {
 }
 
 run_test "help" zero "Usage: sqlsim" -h
-run_test "version" zero "sqlsim 1.1.0" --version
+run_test "version" zero "sqlsim 1.2.0" --version
 run_test "unknown option rejected" nonzero "Unknown option" --not-a-real-option
 run_test "missing token rejected" nonzero "requires a value" -T
 run_test "zero threads rejected" nonzero "Number of threads must be between 1 and 2147483647" -E -n 0
@@ -184,14 +184,15 @@ run_test "managed identity reaches ODBC" nonzero "ODBC" -S 192.0.2.1,1433 -A Act
 run_test "user-assigned identity reaches ODBC" nonzero "ODBC" -S 192.0.2.1,1433 -A ActiveDirectoryMsi -U 00000000-0000-0000-0000-000000000000 -l 1
 run_test "service principal reaches ODBC" nonzero "ODBC" -S 192.0.2.1,1433 -A ActiveDirectoryServicePrincipal -U 00000000-0000-0000-0000-000000000000 -P invalid -l 1
 
-stdin_secret="sqlsim-linux-stdin-password"
+stdin_secret="{stdin-password-head;stdin-password-tail}"
 stdin_output=""
 stdin_status=0
 set +e
-stdin_output="$(printf '%s\n' "$stdin_secret" | "$binary" -S 192.0.2.1,1433 -U stdin-user -P - -C -l 1 -Q "SELECT 1" -v -q 2>&1)"
+stdin_output="$(printf '%s\n' "$stdin_secret" | "$binary" -S 192.0.2.1,1433 -U 'stdin-user;stdin-user-tail}' -P - -C -l 1 -Q "SELECT 1" -v -q 2>&1)"
 stdin_status=$?
 set -e
-if [[ $stdin_status -ne 0 && "$stdin_output" != *"$stdin_secret"* && "$stdin_output" != *"requires redirected stdin"* ]]; then
+if [[ $stdin_status -ne 0 && "$stdin_output" == *'UID=********;PWD=********;'* ]] \
+    && ! grep -qiE 'stdin-password-head|stdin-password-tail|stdin-user-tail' <<<"$stdin_output"; then
     echo "PASS: password from redirected stdin"
     ((passed += 1))
 else
@@ -446,16 +447,16 @@ PY
     fi
     rm -f "$stream_final"
 
-    sp="sqlsim-stdin-password"; st="sqlsim-stdin-token-value"
+    sp="$stdin_secret"; st="sqlsim-stdin-token-value"
     set +e
-    pw_out="$(printf '%s\n' "$sp" | "$binary" -S 192.0.2.1,1433 -U stdin-user -P - -C -l 1 -Q "SELECT 1" -v -q 2>&1)"; pw_rc=$?
+    pw_out="$(printf '%s\n' "$sp" | "$binary" -S 192.0.2.1,1433 -U 'stdin-user;stdin-user-tail}' -P - -C -l 1 -Q "SELECT 1" -v -q 2>&1)"; pw_rc=$?
     tk_out="$(printf '%s\n' "$st" | "$binary" -S 192.0.2.1,1433 -T - -C -l 1 -Q "SELECT 1" -v -q 2>&1)"; tk_rc=$?
     em_out="$(printf '\n' | "$binary" -S "$server" -U stdin-user -P - 2>&1)"; em_rc=$?
     ov_out="$(printf '%s\n' "$(head -c 129 /dev/zero | tr '\0' 'x')" | "$binary" -S "$server" -U stdin-user -P - 2>&1)"; ov_rc=$?
     set -e
     if [[ $pw_rc -ne 0 && $tk_rc -ne 0 && $em_rc -ne 0 && $ov_rc -ne 0 ]] \
-        && [[ "$pw_out" != *"$sp"* && "$tk_out" != *"$st"* ]] \
-        && [[ "$pw_out" != *"requires redirected stdin"* ]] \
+        && [[ "$pw_out" == *'UID=********;PWD=********;'* && "$tk_out" != *"$st"* ]] \
+        && ! grep -qiE 'stdin-password-head|stdin-password-tail|stdin-user-tail' <<<"$pw_out" \
         && [[ "$em_out" == *"cannot be empty"* && "$ov_out" == *"exceeds maximum"* ]]; then
         live_pass "Credentials from redirected stdin (-P - and -T -)"
     else
@@ -667,9 +668,14 @@ PY
     t_n1="$(perf_run -n 1 -r 5000)" || t_n1=""
     t_n4="$(perf_run -n 4 -r 5000)" || t_n4=""
     cpu_count="$(nproc 2>/dev/null || echo 1)"
-    if [[ "$cpu_count" -lt 4 ]]; then
-        # The 2.0x floor assumes at least 4 logical CPUs; fewer cores cap scaling.
-        live_skip "sqlsim thread scaling (P2)" "needs >= 4 logical CPUs, host has $cpu_count"
+    # The 2.0x floor assumes 4 logical CPUs free for the client. A SQL Server on
+    # this host competes for the same cores, so require twice as many then.
+    min_cpus=4
+    case "${server,,}" in
+        localhost|localhost[,\\]*|127.0.0.1*|::1*|"(local)"*|.|.[,\\]*|"$(hostname 2>/dev/null | tr '[:upper:]' '[:lower:]')"|"$(hostname 2>/dev/null | tr '[:upper:]' '[:lower:]')"[,\\]*) min_cpus=8 ;;
+    esac
+    if [[ "$cpu_count" -lt "$min_cpus" ]]; then
+        live_skip "sqlsim thread scaling (P2)" "needs >= $min_cpus logical CPUs for this target, host has $cpu_count"
     elif [[ -n "$t_n1" && -n "$t_n4" ]]; then
         scale="$(awk -v a="$t_n1" -v b="$t_n4" 'BEGIN{printf "%.2f", (4.0*a)/b}')"
         if awk -v s="$scale" 'BEGIN{exit !(s >= 2.0)}'; then

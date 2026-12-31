@@ -22,7 +22,7 @@ container="$run_id"
 password_file="$work/sqlserver.password"
 environment_file="$work/sqlserver.env"
 archive="/home/$SUDO_USER/$run_id.tar.gz"
-docker_started=false
+container_started=false
 monitor_pids=()
 result=0
 mkdir -p "$logs"
@@ -40,10 +40,10 @@ finish() {
             status=1
         fi
     done
-    if [[ "$docker_started" == true ]]; then
-        docker logs "$container" > "$logs/sqlserver-container.log" 2>&1 || status=1
-        docker stats --no-stream "$container" > "$logs/sqlserver-resources.log" 2>&1 || status=1
-        docker rm --force "$container" || status=1
+    if [[ "$container_started" == true ]]; then
+        podman logs "$container" > "$logs/sqlserver-container.log" 2>&1 || status=1
+        podman stats --no-stream "$container" > "$logs/sqlserver-resources.log" 2>&1 || status=1
+        podman rm --force "$container" || status=1
     fi
     rm -f -- "$password_file" "$environment_file"
     python3 - "$status" "$logs" <<'PY'
@@ -118,14 +118,13 @@ exec > >(tee -a "$logs/provision.log") 2>&1
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
-apt-get install -y ca-certificates curl git docker.io python3-venv build-essential cmake unixodbc-dev jq time
+apt-get install -y ca-certificates curl git podman python3-venv build-essential cmake unixodbc-dev jq time
 ubuntu_version="$(. /etc/os-release && printf '%s' "$VERSION_ID")"
 curl -fsSLo "$work/packages-microsoft-prod.deb" \
     "https://packages.microsoft.com/config/ubuntu/$ubuntu_version/packages-microsoft-prod.deb"
 dpkg -i "$work/packages-microsoft-prod.deb"
 apt-get update
 ACCEPT_EULA=Y apt-get install -y msodbcsql18
-systemctl start docker
 ulimit -n 65536
 
 git init "$work/source"
@@ -163,10 +162,10 @@ python -c 'import secrets; print(secrets.token_urlsafe(27) + "aA1!")' > "$passwo
 } > "$environment_file"
 image=mcr.microsoft.com/mssql/server:2025-CU11-ubuntu-24.04
 printf '%s\n' "$image" > "$logs/sqlserver-image.txt"
-docker run --name "$container" --env-file "$environment_file" \
+podman run --name "$container" --env-file "$environment_file" \
     --publish 127.0.0.1:1433:1433 --ulimit nofile=65536:65536 --detach "$image"
-docker_started=true
-docker stats --format '{{json .}}' "$container" > "$logs/server-samples.log" &
+container_started=true
+podman stats --format '{{json .}}' "$container" > "$logs/server-samples.log" &
 monitor_pids+=("$!")
 ready=false
 for attempt in $(seq 1 60); do

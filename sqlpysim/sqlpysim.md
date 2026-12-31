@@ -242,21 +242,28 @@ For Windows users, install SQL Server locally:
 - **Developer Edition** (free, full-featured): https://www.microsoft.com/en-us/sql-server/sql-server-downloads
 - **Express Edition** (free, limited): https://www.microsoft.com/en-us/sql-server/sql-server-downloads
 
-**Option B: SQL Server in Docker (Linux/macOS/Windows)**
+**Option B: SQL Server in Podman (x86-64 Linux or Windows with x64 WSL 2)**
 
-The easiest cross-platform option is SQL Server in Docker:
+Run these Bash commands on x86-64 Linux or inside Ubuntu on WSL 2 on an
+x64 Windows PC. Install Podman in that Linux environment (on Ubuntu,
+`sudo apt update && sudo apt install -y podman`). SQL Server needs at least
+2 GB of RAM. The SQL Server image is supported on x86-64 Linux, not under
+ARM64 emulation; use a remote SQL Server or Azure SQL on Apple Silicon.
 
 ```bash
-# Pull and run SQL Server 2025 container
-docker run -e "ACCEPT_EULA=Y" -e "MSSQL_SA_PASSWORD=YourStrong@Passw0rd" \
-    -p 1433:1433 --name sqlserver \
-    -d mcr.microsoft.com/mssql/server:2025-latest
+# Enter a strong password without echoing it
+read -r -s -p 'SQL Server sa password: ' SQL_PASSWORD; echo
+MSSQL_SA_PASSWORD="$SQL_PASSWORD" podman run -d --name sqlserver \
+    -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e MSSQL_SA_PASSWORD \
+    -p 127.0.0.1:1433:1433 \
+    mcr.microsoft.com/mssql/server:2025-latest
 
-# Wait for startup (~30 seconds), then test
-printf '%s\n' 'YourStrong@Passw0rd' | python3 sqlpysim.py -S localhost -U sa -P - -C -Q "SELECT @@VERSION"
+# Once `podman logs sqlserver` reports that SQL Server is ready, test from
+# the same Linux environment, with sqlpysim installed:
+printf '%s\n' "$SQL_PASSWORD" | python3 sqlpysim.py -S 127.0.0.1 -U sa -P - -C -Q "SELECT @@VERSION"
 ```
 
-> **Note:** SQL Server container requires Docker Desktop (macOS/Windows) or Docker Engine (Linux) and at least 2GB RAM.
+When finished, remove the disposable instance with `podman rm -f sqlserver`.
 
 **Option C: Azure SQL Database**
 
@@ -345,7 +352,7 @@ python sqlpysim.py -S myserver.database.windows.net -d mydb -A -Q "SELECT 1"
 
 > **Why `-C`?** SQL Server connections use TLS encryption by default. Local SQL Server installations typically use self-signed certificates that aren't trusted by the operating system. The `-C` flag tells sqlpysim to trust the server's certificate without validation. **Use `-C` for:**
 > - Local development (localhost)
-> - SQL Server in Docker containers
+> - SQL Server in Podman containers
 > - Test environments with self-signed certificates
 > 
 > **`-C` is optional for:**
@@ -353,7 +360,7 @@ python sqlpysim.py -S myserver.database.windows.net -d mydb -A -Q "SELECT 1"
 > - Microsoft Fabric SQL endpoint (has CA-signed certificates)
 > - Production servers with CA-signed certificates
 > 
-> Using `-C` with Azure SQL won't cause errors—it's just unnecessary since the certificates are already valid.
+> Omit `-C` for Azure SQL so the driver validates the server certificate.
 
 ### Quick Start Example
 
@@ -605,7 +612,7 @@ matching the final JSON `metrics.warnings.list` contract.
 
 | Parameter | Description | Default |
 |-----------|-------------|---------|
-| `-C` | Trust server certificate explicitly | Without `-N`, certificates are trusted; with `-N`, certificates are validated |
+| `-C` | Bypass server-certificate validation (except in strict mode) | When neither `-N` nor `-C` is supplied, the driver defaults apply: mandatory encryption and certificate validation |
 | `-N [level]` | Encryption level (o=optional, m=mandatory, s=strict) | mandatory when `-N` is specified without a level |
 | `-R <intent>` | Application intent (readonly/readwrite) | readwrite |
 | `-M` | Enable MultiSubnetFailover | Off |
@@ -622,8 +629,13 @@ matching the final JSON `metrics.warnings.list` contract.
 | `-maxruntime <seconds>` | Whole-run cancellation deadline (integer 1-86400) | Disabled |
 | `-reconnect` | Reconnect for each iteration | Off |
 | `-usepool` | Enable connection pooling (requires `-reconnect`) | Off |
-| `-retry <count>` | Connection retry attempts (0–255) | 0 |
-| `-retrydelay <seconds>` | Seconds between retries (1–60) | 10 |
+| `-retry <count>` | Idle connection recovery attempts (0–255; 0 disables) | Driver default: 1 |
+| `-retrydelay <seconds>` | Seconds between recovery attempts (1–60) | Driver default: 10 |
+| `-loginretry <count>` | Extra attempts for transient login failures (0-3) | 0 |
+
+These settings configure [driver-managed idle connection resiliency](https://learn.microsoft.com/sql/connect/odbc/connection-resiliency), not initial login retries or failed-query replay. Earlier sqlpysim releases used these flags for login retries. Omitted flags leave the driver defaults unchanged. When using `-c`, set `ConnectRetryCount` and `ConnectRetryInterval` in the connection string instead. JSON reports `retry_count` and `retry_delay` only when the corresponding CLI flag was supplied.
+
+Use `-loginretry <count>` to opt in to up to three extra attempts to establish a connection, including new logins requested by `-reconnect`. The delays are 1, 2, and 4 seconds; `-l` still applies per attempt. This retries recognized TCP failures, login timeouts, and selected server throttling or availability errors when the driver reports them, not invalid credentials, certificate failures, unrecognized errors, or failed queries. It also works with `-c` without changing the connection string. Successful connection timing includes retry delays; JSON reports `configuration.login_retry_count` when enabled.
 | `-h`, `-?`, `--help` | Show help message | |
 | `--version` | Show version information | |
 
@@ -639,8 +651,8 @@ The timer starts before worker connections and ramp-up. It does not replace
 finite iterations or workload JSON `duration_seconds`; earlier natural
 completion still ends the run.
 
-At the deadline, workers stop admitting new work, connection retry delays,
-ramp-up, and think-time waits are interrupted, and active execute, fetch,
+At the deadline, workers stop admitting new work, ramp-up and think-time
+waits are interrupted, and active execute, fetch,
 and next-result operations receive cancellation requests.
 JSON `duration_seconds` still finishes the current iteration gracefully.
 `-t` remains an independent per-query timeout.
@@ -696,7 +708,7 @@ memory, network traffic, compilation cost, and server memory use.
 | Iterations (`-r`) | 1 or greater; no explicit maximum | Total executions multiply by threads and batches. |
 | Login and query timeouts (`-l`, `-t`) | 0 to 86,400 seconds | Zero uses the documented driver behavior for that option. |
 | Retry count (`-retry`) | 0 to 255 | Retries can extend total runtime. |
-| Retry delay (`-retrydelay`) | 1 to 60 seconds | Applied between connection attempts. |
+| Retry delay (`-retrydelay`) | 1 to 60 seconds | Applied between idle recovery attempts. |
 
 Workload-file groups add their thread counts together. Start with a small
 thread count, scale gradually, and monitor CPU, memory, network, open
@@ -1128,8 +1140,7 @@ Outputs results in structured JSON format for programmatic parsing:
     "total_batches": 1,
     "batch_count": 1,
     "batches": ["SELECT 1"],
-    "application_name": "MSSQL-Python",
-    "retry_count": 0
+    "application_name": "MSSQL-Python"
   },
   "metrics": {
     "odbc_driver_version": "1.15.0",
@@ -1863,39 +1874,42 @@ if metrics:
     print(f"Latency Distribution: P50={metrics.p50_ms}ms, P95={metrics.p95_ms}ms, P99={metrics.p99_ms}ms")
 ```
 
-### Docker Integration
+### Podman Integration
 
-**Dockerfile:**
-```dockerfile
-FROM python:3.12-slim
+Save this as `sqlpysim/Containerfile`:
+
+```containerfile
+FROM docker.io/library/python:3.12-slim
 
 WORKDIR /app
 
-# Install mssql-python driver
-RUN pip install --no-cache-dir mssql-python
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libltdl7 libkrb5-3 libgssapi-krb5-2 \
+    && rm -rf /var/lib/apt/lists/*
+COPY sqlpysim/requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
 
-# Copy sqlpysim
 COPY sqlpysim/sqlpysim.py .
-COPY examples/ /examples/
 
 ENTRYPOINT ["python", "sqlpysim.py"]
 ```
 
 **Build and run:**
 ```bash
-# Build from the repository root, using the Dockerfile saved in sqlpysim/
-docker build -f sqlpysim/Dockerfile -t sqlpysim .
+# Build from the repository root
+podman build -f sqlpysim/Containerfile -t localhost/sqlpysim .
 
-# Run sqlpysim in container. -i forwards stdin, so -P - and -T - read the
-# secret from the pipe and it never appears in `docker run` arguments.
-printf '%s\n' "$SA_PASSWORD" | docker run --rm -i sqlpysim \
-    -S host.docker.internal \
+# Connect to the running sqlserver container from the setup example.
+# -i forwards stdin so the password or token stays out of the arguments.
+printf '%s\n' "$SQL_PASSWORD" | podman run --rm -i \
+    --network container:sqlserver localhost/sqlpysim \
+    -S 127.0.0.1 \
     -U sa -P - \
     -C \
     -Q "SELECT @@VERSION"
 
 # Run against Azure SQL
-printf '%s\n' "$SQL_ACCESS_TOKEN" | docker run --rm -i sqlpysim \
+printf '%s\n' "$SQL_ACCESS_TOKEN" | podman run --rm -i localhost/sqlpysim \
     -S myserver.database.windows.net \
     -d mydb \
     -T - \
@@ -2049,7 +2063,7 @@ validation rule, or output consumer.
 | Connection String | ✅ Yes (`-c`) | ✅ Yes (`-c`) |
 | Multi-subnet Failover | ✅ Yes (`-M`) | ✅ Yes (`-M`) |
 | Prepared Statements | ⚠️ Accepted with warning | ✅ Yes (`-p`) |
-| Connection Retry | ✅ Yes (`-retry`, `-retrydelay`) | ✅ Yes (`-retry`, `-retrydelay`) |
+| Idle Connection Recovery | ✅ Yes (`-retry`, `-retrydelay`) | ✅ Yes (`-retry`, `-retrydelay`) |
 | Connection Pooling | ✅ Yes (`-usepool` with `-reconnect`) | ✅ Yes (`-usepool` with `-reconnect`) |
 
 ### Features Not Available in sqlpysim
@@ -2283,28 +2297,15 @@ TOKEN=$(az account get-access-token --resource https://database.windows.net/ --q
 $token = (az account get-access-token --resource https://database.windows.net/ --query accessToken -o tsv)
 ```
 
-### SQL Server in Docker (Linux/macOS)
+### SQL Server in Podman
 
-**Connect to SQL Server running in Docker:**
-```bash
-# Start SQL Server container
-docker run -e "ACCEPT_EULA=Y" -e "MSSQL_SA_PASSWORD=YourStrong@Passw0rd" \
-    -p 1433:1433 --name sqlserver \
-    -d mcr.microsoft.com/mssql/server:2025-latest
-
-# Wait for SQL Server to start (about 30 seconds)
-sleep 30
-
-# Test connection with sqlpysim
-printf '%s\n' 'YourStrong@Passw0rd' | python3 sqlpysim.py -S localhost -U sa -P - -C -Q "SELECT @@VERSION"
-```
-
-**Docker host.docker.internal (macOS/Windows Docker Desktop):**
-```bash
-# From inside another container, use host.docker.internal
-# Set once without echo: read -rs -p 'SQL password: ' SQL_PASSWORD; echo
-printf '%s\n' "$SQL_PASSWORD" | python3 sqlpysim.py -S host.docker.internal -U sa -P - -C -Q "SELECT 1"
-```
+See [SQL Server Access](#sql-server-access-required) to start a local
+instance. Use `podman logs sqlserver` if it does not become ready. From
+inside a separate container, follow [Podman Integration](#podman-integration)
+to share the SQL Server container's network. For SQL Server running on the
+Podman host rather than in a container, use `host.containers.internal` if
+Podman resolves it and SQL Server listens on an address reachable from the
+container; inside WSL 2, do not assume that alias points to Windows.
 
 [↑ Back to Table of Contents](#table-of-contents)
 

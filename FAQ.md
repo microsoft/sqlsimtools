@@ -107,10 +107,9 @@ which inserts into a temporary table and cleans up after itself.
 
 ### Does sqlsim validate the server certificate?
 
-Not by default, matching `sqlcmd` (Go): with neither `-N` nor `-C`, the server
-certificate is not validated. For Azure SQL and any connection that leaves your
-computer, pass `-N m` or `-N s`. See
-[RELEASE-NOTES.md](RELEASE-NOTES.md#certificate-validation-is-off-unless-you-ask-for-it).
+Yes, starting in 1.2.0. With neither `-N` nor `-C`, sqlsim uses ODBC Driver
+18 defaults: mandatory encryption and certificate validation. Use `-C`
+only when you deliberately want to bypass validation on a test server.
 
 ### How do I report a security vulnerability?
 

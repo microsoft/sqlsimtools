@@ -117,6 +117,8 @@ TEST_NAMES=(
   "Application Name"
   "Connection Retry Count"
   "Connection Retry Delay"
+  "Login Retry Count"
+  "Invalid Login Retry Count"
   "Invalid Retry Count (Negative)"
   "Invalid Retry Count (Too High)"
   "Invalid Retry Delay (Zero)"
@@ -262,6 +264,7 @@ TEST_NAMES=(
   "Certificate: $"
   "Certificate: keyword appears once"
   "Certificate: token stays out of the connection string"
+  "Idle recovery: only explicit options reach ODBC"
 )
 
 usage() { sed -n '2,23p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
@@ -614,6 +617,12 @@ test_cmd "Connection Retry Count" "Verify -retry parameter is accepted" 0 "Total
   "${BASE[@]}" "${AUTH[@]}" -retry 3 -Q "SELECT 1" -q
 test_cmd "Connection Retry Delay" "Verify -retrydelay parameter is accepted" 0 "Total Runtime:" -- \
   "${BASE[@]}" "${AUTH[@]}" -retry 2 -retrydelay 5 -Q "SELECT 1" -q
+# Test: Login Retry Count
+test_cmd "Login Retry Count" "Accept opt-in login retry on a successful connection" 0 "Login retry count: 3" -- \
+  "${BASE[@]}" "${AUTH[@]}" -loginretry 3 -Q "SELECT 1" -q
+# Test: Invalid Login Retry Count
+test_cmd "Invalid Login Retry Count" "Reject login retry count above the cap" 1 "requires a count from 0 to 3" -- \
+  "${BASE[@]}" "${AUTH[@]}" -loginretry 4 -Q "SELECT 1"
 test_cmd "Invalid Retry Count (Negative)" "Reject negative retry count" 1 "Connect retry count must be between 0 and 255" -- \
   "${BASE[@]}" "${AUTH[@]}" -retry "-1" -Q "SELECT 1"
 test_cmd "Invalid Retry Count (Too High)" "Reject retry count > 255" 1 "Connect retry count must be between 0 and 255" -- \
@@ -639,15 +648,17 @@ if [ "$IS_AZURE" -eq 1 ]; then
     echo "${YELLOW}TEST: $t${RESET}"; _skip "Azure SQL Database has valid certificates"
   done
 else
-  # Linux reports OpenSSL wording rather than the Windows schannel text.
-  test_cmd "TDS 8.0 Mandatory Cert Fail" "Mandatory encryption fails without certificate bypass" 1 "certificate|SSL|TLS" -- \
+  # Match the driver diagnostic, not the command or configuration echo.
+  cert_error='08001:.*(certificate|target principal name)'
+  test_cmd "TDS 8.0 Mandatory Cert Fail" "Mandatory encryption rejects an invalid certificate" 1 "$cert_error" -- \
     "${BASE[@]}" "${AUTH_NOCERT[@]}" -N m -Q "SELECT 1" -q
-  test_cmd "TDS 8.0 Strict Encryption" "Strict encryption fails with self-signed certificate" 1 "" -- \
+  # Without TDS 8.0 strict support the server resets the connection before any certificate check.
+  test_cmd "TDS 8.0 Strict Encryption" "Strict encryption fails with self-signed certificate" 1 "08001:" -- \
     "${BASE[@]}" "${AUTH[@]}" -N s -C -Q "SELECT 1" -q
-  test_cmd "TDS 8.0 Default Cert Fail" "-N (default mandatory) fails without certificate bypass" 1 "certificate|SSL|TLS" -- \
+  test_cmd "TDS 8.0 Default Cert Fail" "-N (default mandatory) fails without certificate bypass" 1 "$cert_error" -- \
     "${BASE[@]}" "${AUTH_NOCERT[@]}" -N -Q "SELECT 1" -q
-  test_cmd "Certificate Hostname" "Test certificate hostname parameter" 1 "certificate|SSL|TLS" -- \
-    "${BASE[@]}" "${AUTH_NOCERT[@]}" -N m -F localhost -Q "SELECT 1" -q
+  test_cmd "Certificate Hostname" "Reject an invalid certificate with an explicitly mismatched hostname" 1 "$cert_error" -- \
+    "${BASE[@]}" "${AUTH_NOCERT[@]}" -N m -F sqlsim-mismatch.invalid -Q "SELECT 1" -q
 fi
 
 section "RECONNECT AND POOLING TESTS"
@@ -831,7 +842,7 @@ rm -f "$TEST_DIR/test_json_output.json"
 with_secret "$SQLSIM" "${BASE[@]}" "${AUTH[@]}" -Q "SELECT 1" -json -o "$TEST_DIR/test_json_output.json" -q >/dev/null 2>&1
 if [ -f "$TEST_DIR/test_json_output.json" ]; then
   jf="$(cat "$TEST_DIR/test_json_output.json")"
-  if [ "$(json_field "$jf" '.version')" = "1.1.0" ] \
+  if [ "$(json_field "$jf" '.version')" = "1.2.0" ] \
     && [ "$(json_field "$jf" '.configuration.threads')" = "1" ] \
     && [ "$(json_field "$jf" '.success')" = "true" ]; then
     _pass
@@ -1349,14 +1360,15 @@ test_certificate_case() {
   connection_string="$(get_connection_string_for "$@")"
   actual="$(grep -oE 'TrustServerCertificate=[[:alnum:]]+' <<<"$connection_string" | head -1)"
   actual="${actual#TrustServerCertificate=}"
-  if [ "$actual" = "$expected" ]; then
+  if [[ -n "$connection_string" && "${actual:-(absent)}" == "$expected" ]] &&
+     { [[ "$expected" != '(absent)' ]] || ! grep -qiE '(^|;)Encrypt=' <<<"$connection_string"; }; then
     _pass
   else
     _fail "expected $expected, got ${actual:-\(absent\)}"
   fi
 }
 
-test_certificate_case "Token, no encryption flags" "Yes" \
+test_certificate_case "Token, no encryption flags" "(absent)" \
   -S probe.database.windows.net -d db -T "$probe_token"
 test_certificate_case "Token with -N s" "No" \
   -S probe.database.windows.net -d db -T "$probe_token" -N s
@@ -1364,7 +1376,7 @@ test_certificate_case "Token with -N m" "No" \
   -S probe.database.windows.net -d db -T "$probe_token" -N m
 test_certificate_case "Token with -C" "Yes" \
   -S probe.database.windows.net -d db -T "$probe_token" -C
-test_certificate_case "Integrated, no flags" "Yes" \
+test_certificate_case "Integrated, no flags" "(absent)" \
   -S localhost -d tempdb -E
 test_certificate_case "Integrated with -N s" "No" \
   -S localhost -d tempdb -E -N s
@@ -1391,6 +1403,21 @@ if [[ "$token_connection_string" != *"$probe_token"* ]]; then
   _pass
 else
   _fail "the token was found in the echoed connection string"
+fi
+
+retry_probe=(-S tcp:127.0.0.1,1 -E)
+default_recovery="$(get_connection_string_for "${retry_probe[@]}")"
+disabled_recovery="$(get_connection_string_for "${retry_probe[@]}" -retry 0)"
+interval_only="$(get_connection_string_for "${retry_probe[@]}" -retrydelay 5)"
+explicit_recovery="$(get_connection_string_for "${retry_probe[@]}" -retry 1 -retrydelay 10)"
+echo "${YELLOW}TEST: Idle recovery: only explicit options reach ODBC${RESET}"
+if [[ -n "$default_recovery" && "$default_recovery" != *ConnectRetry* &&
+      "$disabled_recovery" == *'ConnectRetryCount=0;'* && "$disabled_recovery" != *ConnectRetryInterval* &&
+      "$interval_only" == *'ConnectRetryInterval=5;'* && "$interval_only" != *ConnectRetryCount* &&
+      "$explicit_recovery" == *'ConnectRetryCount=1;'* && "$explicit_recovery" == *'ConnectRetryInterval=10;'* ]]; then
+  _pass
+else
+  _fail "unexpected idle recovery options in connection strings"
 fi
 
 rmdir "$TEST_DIR" 2>/dev/null

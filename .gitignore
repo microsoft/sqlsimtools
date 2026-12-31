@@ -512,3 +512,6 @@ Desktop.ini
 !/docs/index.html
 # Google Search Console ownership verification for the Pages site.
 !/docs/google8cf1ece3c072149f.html
+
+# Tier 0 commit gate receipts, venv, and release baselines (scripts/check-fix.ps1)
+.check-fix/

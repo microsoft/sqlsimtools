@@ -87,6 +87,7 @@ public:
     // Error handling
     // Phase 2 Optimization: Return by const reference to avoid string copy
     const std::string& getLastError() const { return lastError_; }
+    bool canRetryLogin() const { return retryableLogin_; }
     
     // Check if last error was a timeout (SQLSTATE HYT00/HYT01 = query/connection timeout)
     bool isLastErrorTimeout() const {
@@ -129,7 +130,8 @@ private:
     SQLHSTMT activeStatement_ = SQL_NULL_HSTMT;
     std::mutex cancellationMutex_;
     void cleanup();
-    void captureError(SQLSMALLINT handleType, SQLHANDLE handle);
+    void captureError(SQLSMALLINT handleType, SQLHANDLE handle, bool login = false);
+    bool retryableLogin_ = false;
     void captureInfoMessages(SQLHSTMT stmt);  // Capture PRINT statements
     SQLHSTMT getOrPrepareCachedStatement(const std::string& query);
     
@@ -143,6 +145,11 @@ private:
     SQLHENV henv_;          // Environment handle
     SQLHDBC hdbc_;          // Connection handle
     SQLHSTMT hstmt_;        // Statement handle (for non-prepared queries)
+
+    // ACCESSTOKEN buffer passed to SQL_COPT_SS_ACCESS_TOKEN. The driver keeps
+    // this pointer and rereads it during idle connection recovery, so it must
+    // stay allocated and unchanged until hdbc_ is freed (see cleanup()).
+    std::vector<unsigned char> accessToken_;
     
     bool connected_;
     std::string lastError_;

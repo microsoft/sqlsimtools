@@ -49,6 +49,37 @@ class AuthenticationTests(unittest.TestCase):
         self.assertIn("UID=********", displayed)
         self.assertIn("PWD=********", displayed)
 
+    def test_sql_credentials_stay_in_their_connection_fields(self):
+        config, _, error = parse_and_validate(
+            "-S", "server", "-d", "testdb",
+            "-U", "test;user}", "-P", "{test;password}",
+        )
+
+        self.assertIsNone(error)
+        manager = object.__new__(sqlpysim.ConnectionManager)
+        manager.config = config
+        self.assertEqual(
+            manager.build_connection_string(),
+            "Server=server;Database=testdb;UID={test;user}}};PWD={{test;password}}}",
+        )
+        self.assertEqual(
+            manager.get_masked_connection_string(),
+            "Server=server;Database=testdb;UID=********;PWD=********",
+        )
+
+    def test_msi_client_id_stays_in_its_connection_field(self):
+        config, _, error = parse_and_validate(
+            "-S", "server", "-A", "ActiveDirectoryMsi", "-U", "test;client}",
+        )
+
+        self.assertIsNone(error)
+        manager = object.__new__(sqlpysim.ConnectionManager)
+        manager.config = config
+        self.assertEqual(
+            manager.build_connection_string(),
+            "Server=server;Authentication=ActiveDirectoryMsi;UID={test;client}}}",
+        )
+
     def test_interactive_maps_explicitly_on_windows(self):
         with mock.patch.object(sqlpysim.sys, "platform", "win32"):
             config, _, error = parse_and_validate(

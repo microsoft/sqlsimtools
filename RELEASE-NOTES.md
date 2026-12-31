@@ -10,6 +10,42 @@ Investigation does not commit the project to a fix or release date.
 [BACKLOG.md](BACKLOG.md) tracks planned project work and points here for
 release issues rather than duplicating their descriptions.
 
+## Upcoming 1.2.0
+
+- [#89](https://github.com/microsoft/sqlsimtools/issues/89): Both tools
+  support literal semicolons and braces in `-U` and `-P` credentials,
+  including passwords read with `-P -`. This prevents sqlpysim from
+  interpreting credential fragments as connection settings or exposing
+  them in connection-string parsing errors. Native sqlsim previously
+  rejected these characters.
+
+- [#80](https://github.com/microsoft/sqlsimtools/issues/80): sqlsim and
+  sqlpysim now support `-loginretry <count>` for up to three extra attempts
+  after a transient login failure, with delays of 1, 2, and 4 seconds.
+  The default is `0`. It does not retry credential or certificate
+  failures, rerun queries, or change idle connection recovery.
+
+- [#79](https://github.com/microsoft/sqlsimtools/issues/79): sqlsim and
+  sqlpysim now use their driver defaults when neither `-N` nor `-C` is
+  specified. With the supported drivers, this means mandatory encryption
+  and server-certificate validation. For local test servers with an
+  untrusted certificate, install a trusted certificate or explicitly use
+  `-C`. Explicit TLS flags and raw `-c` connection strings are unchanged.
+
+- [#65](https://github.com/microsoft/sqlsimtools/issues/65): `-retry` and
+  `-retrydelay` now configure driver-managed idle connection recovery in
+  both tools. `-retry 0` disables that recovery. **Behavior change:**
+  these flags no longer make sqlpysim retry failed logins; use `-loginretry`
+  to opt in to initial connection retries.
+  With `-c`, configure recovery using `ConnectRetryCount` and
+  `ConnectRetryInterval` in the connection string. JSON includes
+  `retry_count` and `retry_delay` only for explicitly supplied flags.
+
+- [#64](https://github.com/microsoft/sqlsimtools/issues/64): sqlsim now keeps
+  the `-T` access-token buffer alive for the lifetime of the ODBC connection,
+  preventing a crash if the driver needs the token during idle connection
+  recovery.
+
 ## What's new in 1.1.0
 
 Changes below are relative to `v1.0.0`. See the
@@ -461,6 +497,9 @@ hosts.
 - `-A ActiveDirectoryMsi` — a managed identity
 
 ### Certificate validation is off unless you ask for it
+
+This section describes 1.1.0 and earlier; see the 1.2.0 entry above for the
+updated CLI defaults.
 
 `sqlsim` follows the same negotiation rule as `sqlcmd` (Go): with neither `-N`
 nor `-C` the server certificate is **not validated**, `-N` without `-C`

@@ -158,6 +158,7 @@ if ($Username -and $Password) {
     }
 } else {
     $script:BaseAuthArgs = @("-S", $Server, "-d", $Database, "-E")
+    if (-not $IsAzure) { $script:BaseAuthArgs += "-C" }
     $TestConnectionString = "Driver={ODBC Driver 18 for SQL Server};Server=$Server;Database=$Database;Trusted_Connection=yes;TrustServerCertificate=yes;"
     $AuthMethod = "Windows Integrated"
 }
@@ -187,6 +188,14 @@ function Invoke-Sqlsim {
     # Use -- to separate function params from exe params
     $callArgs = @($args)
     $base = $script:BaseAuthArgs
+    # Local aliases may use Shared Memory, which cannot exercise TCP certificate rejection.
+    if ($callArgs -contains '--certificate-probe') {
+        $callArgs = @($callArgs | Where-Object { $_ -ne '--certificate-probe' })
+        if ($Server -match '^(?:localhost|\.|\(local\))(?=[\\,]|$)') {
+            $base = @($base)
+            $base[1] = $Server -replace '^(?:localhost|\.|\(local\))(?=[\\,]|$)', 'tcp:127.0.0.1'
+        }
+    }
     # Certificate-rejection tests must not inherit the suite-level -C.
     if ($callArgs -contains '--no-trust-cert') {
         $callArgs = @($callArgs | Where-Object { $_ -ne '--no-trust-cert' })
@@ -445,12 +454,12 @@ Test-Command -Name "No Arguments" -Description "Run without arguments shows usag
 # Test 3a: Default to localhost (omit -S, like sqlcmd)
 if ($script:CanTestLocalDefaults) {
     Test-Command -Name "Default Localhost" -Description "Connect without -S (defaults to localhost)" `
-        -Command { & $runSqlsim -E -d tempdb -Q "SELECT @@VERSION" -q } `
+        -Command { & $runSqlsim -E -C -d tempdb -Q "SELECT @@VERSION" -q } `
         -ExpectedOutput "Total Runtime:"
 
     # Test 3b: Server with port format (server,port)
     Test-Command -Name "Server with Port" -Description "Connect using server,port format" `
-        -Command { & $runSqlsim -S "localhost,1433" -E -d tempdb -Q "SELECT @@VERSION" -q } `
+        -Command { & $runSqlsim -S "localhost,1433" -E -C -d tempdb -Q "SELECT @@VERSION" -q } `
         -ExpectedOutput "Total Runtime:"
 } else {
     Write-TestSkipped "Default Localhost" "Connect without -S (defaults to localhost)" $script:LocalDefaultsReason
@@ -740,26 +749,26 @@ Test-Command -Name "TDS 8.0 Default Encryption" -Description "Test -N defaults t
 
 # Test: TDS 8.0 Mandatory Encryption Certificate Failure
 if (-not $IsAzure) {
-    Test-Command -Name "TDS 8.0 Mandatory Cert Fail" -Description "Test mandatory encryption fails without certificate bypass on self-signed cert" `
-        -Command { Invoke-Sqlsim --no-trust-cert -N m -Q "SELECT 1" -q } `
-        -ExpectedError "SSL Provider.*certificate.*not trusted" `
+    Test-Command -Name "TDS 8.0 Mandatory Cert Fail" -Description "Test mandatory encryption rejects an invalid certificate" `
+        -Command { Invoke-Sqlsim --certificate-probe --no-trust-cert -N m -Q "SELECT 1" -q } `
+        -ExpectedError "SSL Provider.*(certificate.*not trusted|target principal name)" `
         -ShouldFail $true
 } else {
     Write-Host "TEST: TDS 8.0 Mandatory Cert Fail" -ForegroundColor Yellow
-    Write-Host "  Description: Test mandatory encryption fails without certificate bypass on self-signed cert" -ForegroundColor Gray
+    Write-Host "  Description: Test mandatory encryption rejects an invalid certificate" -ForegroundColor Gray
     Write-Host "  SKIPPED: Azure SQL Database has valid certificates" -ForegroundColor Yellow
     Write-Host ""
 }
 
 # Test: TDS 8.0 Strict Encryption Failure
 if (-not $IsAzure) {
-    Test-Command -Name "TDS 8.0 Strict Encryption" -Description "Test strict encryption fails with self-signed certificate" `
-        -Command { Invoke-Sqlsim -N s -C -Q "SELECT 1" -q } `
-        -ExpectedError "SSL Provider" `
+    Test-Command -Name "TDS 8.0 Strict Encryption" -Description "Test strict encryption rejects an invalid certificate even with -C" `
+        -Command { Invoke-Sqlsim --certificate-probe -N s -C -Q "SELECT 1" -q } `
+        -ExpectedError "SSL Provider.*(certificate.*not trusted|target principal name)" `
         -ShouldFail $true
 } else {
     Write-Host "TEST: TDS 8.0 Strict Encryption" -ForegroundColor Yellow
-    Write-Host "  Description: Test strict encryption fails with self-signed certificate" -ForegroundColor Gray
+    Write-Host "  Description: Test strict encryption rejects an invalid certificate even with -C" -ForegroundColor Gray
     Write-Host "  SKIPPED: Azure SQL Database has valid certificates" -ForegroundColor Yellow
     Write-Host ""
 }
@@ -773,8 +782,8 @@ Test-Command -Name "Invalid Encryption Level" -Description "Reject invalid encry
 # Test: TDS 8.0 Default Without Certificate Bypass Should Fail
 if (-not $IsAzure) {
     Test-Command -Name "TDS 8.0 Default Cert Fail" -Description "Test -N (default mandatory) fails without certificate bypass" `
-        -Command { Invoke-Sqlsim --no-trust-cert -N -Q "SELECT 1" -q } `
-        -ExpectedError "SSL Provider.*certificate.*not trusted" `
+        -Command { Invoke-Sqlsim --certificate-probe --no-trust-cert -N -Q "SELECT 1" -q } `
+        -ExpectedError "SSL Provider.*(certificate.*not trusted|target principal name)" `
         -ShouldFail $true
 } else {
     Write-Host "TEST: TDS 8.0 Default Cert Fail" -ForegroundColor Yellow
@@ -783,15 +792,15 @@ if (-not $IsAzure) {
     Write-Host ""
 }
 
-# Test: Certificate Hostname Validation (syntax test)
+# Test: Certificate Hostname Validation
 if (-not $IsAzure) {
-    Test-Command -Name "Certificate Hostname" -Description "Test certificate hostname parameter" `
-        -Command { Invoke-Sqlsim --no-trust-cert -N m -F localhost -Q "SELECT 1" -q } `
-        -ExpectedError "SSL Provider.*certificate" `
+    Test-Command -Name "Certificate Hostname" -Description "Reject an invalid certificate with an explicitly mismatched hostname" `
+        -Command { Invoke-Sqlsim --certificate-probe --no-trust-cert -N m -F sqlsim-mismatch.invalid -Q "SELECT 1" -q } `
+        -ExpectedError "SSL Provider.*(certificate|target principal name)" `
         -ShouldFail $true
 } else {
     Write-Host "TEST: Certificate Hostname" -ForegroundColor Yellow
-    Write-Host "  Description: Test certificate hostname parameter" -ForegroundColor Gray
+    Write-Host "  Description: Reject an invalid certificate with an explicitly mismatched hostname" -ForegroundColor Gray
     Write-Host "  SKIPPED: Azure SQL Database has valid certificates" -ForegroundColor Yellow
     Write-Host ""
 }
@@ -804,7 +813,7 @@ Test-Command -Name "Missing Certificate Hostname" -Description "Reject -F withou
 
 # Test: Certificate Hostname Too Long
 Test-Command -Name "Long Certificate Hostname" -Description "Reject certificate hostname > 253 chars" `
-    -Command { Invoke-Sqlsim -F $("a" * 254) -Q "SELECT 1" } `
+    -Command { Invoke-Sqlsim --no-trust-cert -F $("a" * 254) -Q "SELECT 1" } `
     -ExpectedError "Certificate hostname.*maximum length" `
     -ShouldFail $true
 
@@ -1041,6 +1050,14 @@ Test-Command -Name "Connection Retry Delay" -Description "Verify -retrydelay par
     -Command { Invoke-Sqlsim -retry 2 -retrydelay 5 -Q "SELECT 1" -q } `
     -ExpectedOutput "Total Runtime:"
 
+Test-Command -Name "Login Retry Count" -Description "Accept opt-in login retry on a successful connection" `
+    -Command { Invoke-Sqlsim -loginretry 3 -Q "SELECT 1" -q } `
+    -ExpectedOutput "Login retry count: 3"
+
+Test-Command -Name "Invalid Login Retry Count" -Description "Reject login retry count above the cap" `
+    -Command { Invoke-Sqlsim -loginretry 4 -Q "SELECT 1" } `
+    -ExpectedError "requires a count from 0 to 3" -ShouldFail $true
+
 # Test: Invalid retry count (negative)
 Test-Command -Name "Invalid Retry Count (Negative)" -Description "Reject negative retry count" `
     -Command { Invoke-Sqlsim -retry "-1" -Q "SELECT 1" } `
@@ -1203,7 +1220,7 @@ Test-Command -Name "Invalid SQL Syntax" -Description "Handle SQL syntax errors g
 
 # Test 21: Non-existent database
 Test-Command -Name "Non-existent Database" -Description "Handle connection to non-existent database" `
-    -Command { & $runSqlsim -S localhost -d NonExistentDatabase999 -E -Q "SELECT 1" -q } `
+    -Command { & $runSqlsim -S localhost -d NonExistentDatabase999 -E -C -Q "SELECT 1" -q } `
     -ExpectedOutput "Total Runtime:" `
     -ShouldFail $true
 
@@ -1537,7 +1554,7 @@ Test-Command -Name "JSON Output to File" -Description "Verify -json -o writes va
             try {
                 $json = $content | ConvertFrom-Json
                 # Non-verbose JSON: check basic structure (no query_execution_operations without -v)
-                if ($json.version -eq "1.1.0" -and $json.configuration.threads -eq 1 -and $json.success -eq $true) {
+                if ($json.version -eq "1.2.0" -and $json.configuration.threads -eq 1 -and $json.success -eq $true) {
                     Remove-Item $jsonFile -ErrorAction SilentlyContinue
                     "JSON file created with valid content"
                 } else {
@@ -2156,7 +2173,7 @@ Write-Host "========================================`n" -ForegroundColor Cyan
 # Test: Help text examples work
 if ($script:CanTestLocalDefaults) {
     Test-Command -Name "Help Example: Connection Test" -Description "Verify 'sqlsim -E' works (from -? help)" `
-        -Command { & $runSqlsim -E -q } `
+        -Command { & $runSqlsim -E -C -q } `
         -ExpectedOutput "Total Runtime:"
 } else {
     Write-TestSkipped "Help Example: Connection Test" "Verify 'sqlsim -E' works (from -? help)" $script:LocalDefaultsReason
@@ -2173,7 +2190,7 @@ Test-Command -Name "Help Example: Load Test Pattern" -Description "Verify '-n 10
 # Test: Documentation examples (sqlsim.md)
 if ($script:CanTestLocalDefaults) {
     Test-Command -Name "Doc Example: Default Localhost" -Description "Verify '-E -Q' defaults to localhost (sqlsim.md)" `
-        -Command { & $runSqlsim -E -Q "SELECT @@VERSION" } `
+        -Command { & $runSqlsim -E -C -Q "SELECT @@VERSION" } `
         -ExpectedOutput "@@VERSION"
 } else {
     Write-TestSkipped "Doc Example: Default Localhost" "Verify '-E -Q' defaults to localhost (sqlsim.md)" $script:LocalDefaultsReason
@@ -2200,11 +2217,11 @@ if (-not $UseToken) {
 # Test: Example script patterns (examples/ folder)
 if ($script:CanTestLocalDefaults) {
     Test-Command -Name "Script Example: localhost-simple-test Pattern 1" -Description "Verify 'sqlsim -E -Q' (localhost-simple-test.ps1)" `
-        -Command { & $runSqlsim -E -Q "SELECT @@VERSION" } `
+        -Command { & $runSqlsim -E -C -Q "SELECT @@VERSION" } `
         -ExpectedOutput "@@VERSION"
 
     Test-Command -Name "Script Example: localhost-simple-test Pattern 3" -Description "Verify connection test mode (localhost-simple-test.ps1)" `
-        -Command { & $runSqlsim -E -v } `
+        -Command { & $runSqlsim -E -C -v } `
         -ExpectedOutput "Mode: Connection test only"
 } else {
     Write-TestSkipped "Script Example: localhost-simple-test Pattern 1" "Verify 'sqlsim -E -Q' (localhost-simple-test.ps1)" $script:LocalDefaultsReason
@@ -2734,6 +2751,93 @@ IF OBJECT_ID('dbo.sqlsim_test_proc','P') IS NOT NULL
 Invoke-Sqlsim -app sqlsim_admin -d $replayDb -Q $procCleanupSql -q 2>&1 | Out-Null
 
 # ============================================================
+# Access token survives idle connection recovery (issue #64)
+# ============================================================
+# The ODBC driver rereads the SQL_COPT_SS_ACCESS_TOKEN buffer when it recovers a
+# broken idle connection, so sqlsim must keep the buffer alive for the handle's
+# lifetime. A worker idles in think time, a second connection KILLs its session,
+# and the next batch must succeed through recovery. Before the fix every later
+# batch failed with IMC01 ("recovery is not possible") or the process crashed.
+$tokenRecoveryName = "Token: Idle Connection Recovery"
+$tokenRecoveryDesc = "-T connection recovers after its idle session is killed (#64)"
+if (-not ($IsAzure -and $UseToken)) {
+    Write-TestSkipped $tokenRecoveryName $tokenRecoveryDesc "Requires an Azure SQL target with -UseToken"
+} else {
+    Write-Host "TEST: $tokenRecoveryName" -ForegroundColor Yellow
+    Write-Host "  Description: $tokenRecoveryDesc" -ForegroundColor Gray
+    $recoveryApp = "sqlsim_token_recovery_" + [guid]::NewGuid().ToString("N").Substring(0, 8)
+    $recoveryWorkload = Join-Path $script:testDir "token-recovery-workload.json"
+    $recoveryResult = Join-Path $script:testDir "token-recovery-result.json"
+    Remove-Item $recoveryResult -ErrorAction SilentlyContinue
+    '{ "workloads": [ { "queries": ["SELECT @@SPID AS spid"], "threads": 1, "iterations": 6, "think_time_ms": 3000 } ] }' |
+        Set-Content -LiteralPath $recoveryWorkload
+    $victimArgs = @($script:BaseAuthArgs) + @("-app", $recoveryApp, "-workload", $recoveryWorkload, "-json", "-o", $recoveryResult, "-q")
+    if ($RetryCount -le 0) { $victimArgs += @("-retry", "3", "-retrydelay", "1") }
+    $victim = Start-Job -ScriptBlock {
+        param($enginePath, $engineArgs, $secret)
+        $secret | & $enginePath @engineArgs | Out-Null
+        $LASTEXITCODE
+    } -ArgumentList (Resolve-Path -LiteralPath $script:EnginePath).Path, $victimArgs, $script:AuthSecret
+
+    # Wait until the victim has run batches and is idle in think time, then kill it.
+    # Killing it right after login does not exercise recovery.
+    $killSql = @"
+DECLARE @s int, @deadline datetime2 = DATEADD(second, 45, SYSUTCDATETIME());
+WHILE @s IS NULL AND SYSUTCDATETIME() < @deadline
+BEGIN
+    SELECT TOP (1) @s = session_id FROM sys.dm_exec_sessions
+    WHERE program_name = N'$recoveryApp' AND session_id <> @@SPID;
+    IF @s IS NULL WAITFOR DELAY '00:00:00.500';
+END
+IF @s IS NOT NULL
+BEGIN
+    WAITFOR DELAY '00:00:05';
+    WHILE SYSUTCDATETIME() < @deadline AND NOT EXISTS (SELECT 1 FROM sys.dm_exec_sessions
+        WHERE session_id = @s AND program_name = N'$recoveryApp' AND status = N'sleeping')
+        WAITFOR DELAY '00:00:00.200';
+    IF NOT EXISTS (SELECT 1 FROM sys.dm_exec_sessions WHERE session_id = @s AND program_name = N'$recoveryApp')
+        SET @s = NULL;
+END
+IF @s IS NULL SELECT 'victim-not-found' AS kill_result
+ELSE BEGIN
+    DECLARE @cmd nvarchar(50) = CONCAT(N'KILL ', @s);
+    EXEC (@cmd);
+    SELECT CONCAT('victim-killed ', @s) AS kill_result;
+END
+"@
+    $killOutput = Invoke-Sqlsim -app sqlsim_admin -Q $killSql 2>&1 | Out-String
+    $victimExit = $victim | Wait-Job -Timeout 180 | Receive-Job
+    $victimState = $victim.State
+    Remove-Job $victim -Force
+
+    if ($killOutput -notmatch 'victim-killed') {
+        Write-Host "  SKIPPED: Could not kill the test session (needs KILL permission): $($killOutput.Trim())" -ForegroundColor Yellow
+        Write-Host ""
+    } else {
+        $failure = $null
+        if ($victimState -ne 'Completed') { $failure = "worker did not finish (job state $victimState)" }
+        elseif ($victimExit -ne 0) { $failure = "worker exit code $victimExit" }
+        elseif (-not (Test-Path -LiteralPath $recoveryResult)) { $failure = "final JSON was not written" }
+        else {
+            $recoveryJson = Get-Content -LiteralPath $recoveryResult -Raw | ConvertFrom-Json
+            if ($recoveryJson.metrics.errors.total -ne 0) {
+                $failure = "$($recoveryJson.metrics.errors.total) error(s) after the kill: $(@($recoveryJson.metrics.errors.list)[0].message)"
+            }
+        }
+        if ($failure) {
+            Write-Host "  FAILED: $failure" -ForegroundColor Red
+            $script:testsFailed++
+            if ($StopOnError) { Pop-Location; exit 1 }
+        } else {
+            Write-Host "  PASSED" -ForegroundColor Green
+            $script:testsPassed++
+        }
+        Write-Host ""
+    }
+    Remove-Item $recoveryWorkload, $recoveryResult -ErrorAction SilentlyContinue
+}
+
+# ============================================================
 # Performance Regression Tests (compared against baseline)
 # ============================================================
 Write-Host "`n========================================" -ForegroundColor Cyan
@@ -2920,11 +3024,7 @@ if ($perfScenarios.Count -gt 0) {
 # ========================================
 # CERTIFICATE VALIDATION TESTS
 #
-# sqlsim follows sqlcmd (Go): with neither -N nor -C the connection is
-# negotiated without validating the server certificate; -N without -C requires
-# validation; -C trusts it outright. Token authentication used to force
-# TrustServerCertificate=Yes and ignore -N entirely, which silently disabled
-# validation on the Azure SQL path where it matters most.
+# With neither -N nor -C, let the driver select TLS defaults.
 #
 # These read the connection string sqlsim echoes in verbose mode, so they need
 # no reachable server. The token only has to survive format validation.
@@ -2933,7 +3033,7 @@ Write-Host "========================================" -ForegroundColor Cyan
 Write-Host "CERTIFICATE VALIDATION TESTS" -ForegroundColor Cyan
 Write-Host "========================================`n" -ForegroundColor Cyan
 
-$probeToken = "eyJhbGciOiJIUzI1NiJ9." + ("a" * 120) + ".signaturepart"
+$probeToken = "eyJhbGciOiJIUzI1NiJ9." + ("a" * 120) + ".signaturepart" # gitleaks:allow (fake token fixture)
 
 function Get-ConnectionStringFor {
     param([string[]]$Arguments)
@@ -2964,11 +3064,11 @@ function Test-CertificateCase {
 }
 
 $certCases = @(
-    @{ Name = 'Token, no encryption flags';  Args = @('-S', 'probe.database.windows.net', '-d', 'db', '-T', $probeToken);                    Trust = 'Yes' }
+    @{ Name = 'Token, no encryption flags';  Args = @('-S', 'probe.database.windows.net', '-d', 'db', '-T', $probeToken);                    Trust = '(absent)' }
     @{ Name = 'Token with -N s';             Args = @('-S', 'probe.database.windows.net', '-d', 'db', '-T', $probeToken, '-N', 's');         Trust = 'No'  }
     @{ Name = 'Token with -N m';             Args = @('-S', 'probe.database.windows.net', '-d', 'db', '-T', $probeToken, '-N', 'm');         Trust = 'No'  }
     @{ Name = 'Token with -C';               Args = @('-S', 'probe.database.windows.net', '-d', 'db', '-T', $probeToken, '-C');              Trust = 'Yes' }
-    @{ Name = 'Integrated, no flags';        Args = @('-S', 'localhost', '-d', 'tempdb', '-E');                                              Trust = 'Yes' }
+    @{ Name = 'Integrated, no flags';        Args = @('-S', 'localhost', '-d', 'tempdb', '-E');                                              Trust = '(absent)' }
     @{ Name = 'Integrated with -N s';        Args = @('-S', 'localhost', '-d', 'tempdb', '-E', '-N', 's');                                   Trust = 'No'  }
     @{ Name = 'Integrated with -C';          Args = @('-S', 'localhost', '-d', 'tempdb', '-E', '-C');                                        Trust = 'Yes' }
     @{ Name = 'SQL auth with -N s';          Args = @('-S', 'localhost', '-d', 'tempdb', '-U', 'probeuser', '-P', 'probepass', '-N', 's');   Trust = 'No'  }
@@ -2979,7 +3079,8 @@ foreach ($case in $certCases) {
     $actual = if ($connectionString -match 'TrustServerCertificate=(\w+)') { $Matches[1] } else { '(absent)' }
     Test-CertificateCase -Name "Certificate: $($case.Name)" `
         -Description "TrustServerCertificate=$($case.Trust)" `
-        -Condition ($actual -eq $case.Trust) `
+        -Condition ([bool]$connectionString -and $actual -eq $case.Trust -and
+                    ($case.Trust -ne '(absent)' -or $connectionString -notmatch '(?:^|;)Encrypt=')) `
         -Detail "expected $($case.Trust), got $actual"
 }
 
@@ -2999,6 +3100,18 @@ Test-CertificateCase -Name "Certificate: token stays out of the connection strin
     -Description "The access token does not appear in the echoed connection string" `
     -Condition ($tokenConnectionString -notmatch [regex]::Escape($probeToken)) `
     -Detail "the token was found in the echoed connection string"
+
+$retryProbe = @('-S', 'tcp:127.0.0.1,1', '-E')
+$defaultRecovery = Get-ConnectionStringFor -Arguments $retryProbe
+$disabledRecovery = Get-ConnectionStringFor -Arguments ($retryProbe + @('-retry', '0'))
+$intervalOnly = Get-ConnectionStringFor -Arguments ($retryProbe + @('-retrydelay', '5'))
+$explicitRecovery = Get-ConnectionStringFor -Arguments ($retryProbe + @('-retry', '1', '-retrydelay', '10'))
+Test-CertificateCase -Name "Idle recovery: only explicit options reach ODBC" `
+    -Description "Preserve driver defaults, explicit zero, and independent count and interval settings" `
+    -Condition ($defaultRecovery -and $defaultRecovery -notmatch 'ConnectRetry' -and
+        $disabledRecovery -match 'ConnectRetryCount=0;' -and $disabledRecovery -notmatch 'ConnectRetryInterval' -and
+        $intervalOnly -match 'ConnectRetryInterval=5;' -and $intervalOnly -notmatch 'ConnectRetryCount' -and
+        $explicitRecovery -match 'ConnectRetryCount=1;' -and $explicitRecovery -match 'ConnectRetryInterval=10;')
 
 Write-Host "========================================" -ForegroundColor Cyan
 Write-Host "FULL TEST SUITE SUMMARY" -ForegroundColor Cyan

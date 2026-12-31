@@ -1,4 +1,4 @@
-# sqlsim Studio v1.1.0
+# sqlsim Studio v1.2.0
 
 User Manual for sqlsim Studio.
 
@@ -357,10 +357,9 @@ appropriate for test servers using self-signed certificates. For a server with a
 certificate issued by a trusted authority, clear **Trust server certificate** so
 the certificate is actually validated. Choose **Strict** for TDS 8.0.
 
-Note that the `sqlsim` command line behaves differently when invoked directly:
-if neither `-N` nor `-C` is supplied it silently uses
-`TrustServerCertificate=Yes`. Studio always sends an explicit encryption choice,
-so what you see in the command preview is what you get.
+When invoked directly without `-N` or `-C`, the CLI uses its driver's defaults
+and validates the server certificate. Studio sends the explicit encryption and
+trust choices shown in its command preview.
 
 ## Authentication
 

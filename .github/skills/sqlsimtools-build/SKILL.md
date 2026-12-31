@@ -196,6 +196,34 @@ $token = az account get-access-token --resource https://database.windows.net --q
 .\full-test-suite.ps1 -SkipBuild -Server myserver.database.windows.net -Database mydb -UseToken $token
 ```
 
+## Fix validation tiers
+
+Every bug fix goes through the tiers described in `BUILDING.md` ("Testing
+tiers"). Before pushing a fix, run the Tier 0 commit gate from the repository
+root:
+
+```powershell
+.\scripts\check-fix.ps1 -Integrated          # or -Username/-PasswordFile, -TokenFile
+.\scripts\check-fix.ps1 -StaticOnly          # no SQL Server available
+```
+
+The gate runs these checks for the changed tools, then writes
+`.check-fix/receipt-<tree>.md` for the PR:
+
+- gitleaks
+- Cppcheck (via WSL on Windows)
+- Bandit and pip-audit
+- PSScriptAnalyzer
+- build, unit, smoke, and full suites
+- a quick `scripts/perf-ab.ps1`
+
+It cannot review code itself. When it reports sensitive changes, run a security
+review (for example the security-review agent), then rerun with
+`-SecurityReview "<reviewer, date, outcome>"`. Add `-SecurityFindingsOpen`
+while findings are unresolved. Open fixes as **draft** PRs to `main` so that
+`Live CI (Tier 1)` and CodeQL run on every push. Never put vulnerability details
+in a public PR.
+
 ## Suite parity
 
 The PowerShell and native Bash suites are deliberate parity counterparts for

@@ -66,7 +66,7 @@ SQL Workload Simulator (sqlsim) is a command-line tool for testing SQL Server, A
 | **6** | **Run mixed workloads from a single JSON definition** | Define OLTP, reporting, and monitoring groups with different thread counts and iterations in one `-workload` file — all threads launch concurrently |
 | **7** | **Export results as JSON for monitoring/automation pipelines** | Machine-readable output for Grafana, Prometheus, CI/CD |
 | **8** | **Get detailed performance metrics and per-query server statistics including HTML performance reports** | Average timing metrics for connections and queries, plus `-querystats` for SET STATISTICS TIME/IO aggregated across all threads — server CPU, elapsed time, logical reads, physical reads per unique query. Generate interactive HTML reports with Chart.js bar charts and click-to-navigate query detail |
-| **9** | **Test retry and timeout behavior under load** | Verify your app's resilience patterns with `-retry` and `-retrydelay` |
+| **9** | **Test idle connection recovery under load** | Configure driver-managed recovery with `-retry` and `-retrydelay` |
 | **10** | **Test advanced connection scenarios** | TDS 8.0 encryption (`-N`), AG read replicas (`-R`), multi-subnet failover (`-M`), connection pooling (`-usepool`), reconnect patterns (`-reconnect`) |
 
 [↑ Back to Table of Contents](#table-of-contents)
@@ -364,6 +364,12 @@ printf '%s\n' "$client_secret" | ./x64/sqlsim -S myserver.database.windows.net -
 
 The Linux smoke suite always runs offline CLI, authentication-validation, and signal tests. To add live tests, pass `--server`, `--database`, and either `--token-file` or `--username` plus `--password-file`. The suite reads only the first line of a secret file and passes the secret to sqlsim on stdin. CI can instead set `SQLSIM_SERVER`, `SQLSIM_DATABASE`, and either `SQLSIM_ACCESS_TOKEN` or `SQLSIM_USERNAME` plus `SQLSIM_PASSWORD`.
 
+The full suite's non-Azure certificate-rejection tests need a reachable TCP
+endpoint whose certificate is untrusted or doesn't match the endpoint name.
+On Windows, the negative tests use `tcp:127.0.0.1` for `localhost`, `.`, and
+`(local)` (preserving any instance or port) so they don't use Shared Memory.
+Other tests continue to use the configured server.
+
 [↑ Back to Table of Contents](#table-of-contents)
 
 ## Getting Started
@@ -558,8 +564,9 @@ if ($LASTEXITCODE -eq 0) {
 |-----------|-------------|---------|-------|---------|
 | `-l <seconds>` | Login timeout | driver default | 0-86400 | `-l 30` |
 | `-app <name>` | Application name for connection tracking | sqlsim | - | `-app "MyApp"` |
-| `-retry <count>` | Connection retry attempts | 1 | 0-255 | `-retry 3` |
-| `-retrydelay <seconds>` | Seconds between retries | 10 | 1-60 | `-retrydelay 5` |
+| `-retry <count>` | Idle connection recovery attempts; 0 disables | Driver default: 1 | 0-255 | `-retry 3` |
+| `-retrydelay <seconds>` | Seconds between recovery attempts | Driver default: 10 | 1-60 | `-retrydelay 5` |
+| `-loginretry <count>` | Extra attempts for transient login failures | 0 | 0-3 | `-loginretry 2` |
 
 ### Query Options (optional - omit for connection test only)
 
@@ -613,35 +620,26 @@ For true parameterized queries with bound values, you would need to modify your 
 
 | Parameter | Description | Default | Example |
 |-----------|-------------|---------|---------|
-| `-N [level]` | TDS 8.0 encryption: o (optional), m (mandatory), s (strict) | m | `-N s` |
+| `-N [level]` | Encryption: o (optional), m (mandatory), s (strict, TDS 8.0) | Driver default when omitted; m when supplied without a level | `-N s` |
 | `-C` | Trust server certificate (bypass validation) | off | `-C` |
 | `-F <hostname>` | Expected certificate hostname for validation | - | `-F sql.company.com` |
 
 #### Certificate validation
 
-sqlsim follows the same negotiation rule as `sqlcmd` (Go):
-
 | Options | Certificate validation |
 |---------|------------------------|
-| Neither `-N` nor `-C` | Not validated |
-| `-N` without `-C` | Required |
-| `-C` | Bypassed |
+| Neither `-N` nor `-C` | ODBC Driver 18 defaults: mandatory encryption and certificate validation |
+| `-N m` or `-N s` without `-C` | Required |
+| `-C` | Bypassed unless strict encryption is used |
 
-So a bare `sqlsim -S localhost -E` connects to a server with a self-signed
-certificate, while `-N m` against the same server fails until you supply `-C`
-or install a trusted certificate. `-F` overrides the name the certificate is
+For a local server with an untrusted certificate, install a trusted certificate
+or explicitly use `-C` for testing. `-F` overrides the name the certificate is
 checked against, for a server reached by an IP address, a DNS alias, or an
 availability-group listener; it cannot be combined with `-C`, which would make
 the check meaningless.
 
-This rule applies to every authentication mode, including `-T`, which matters
-most on the Azure SQL path: Azure presents a certificate from a trusted
-authority, and the connection crosses the internet. Use `-N s` or `-N m` with
-`-T` to validate; `-T` alone connects without validating.
-
-Note that `sqlcmd` (ODBC) 18 and later are stricter than this: they validate by
-default, so a bare connection to a self-signed server fails there but succeeds
-with sqlsim.
+The default applies to every authentication mode, including `-T`. A raw `-c`
+connection string uses its own TLS settings.
 
 ### High Availability Options
 
@@ -655,8 +653,9 @@ with sqlsim.
 | Parameter | Description | Default |
 |-----------|-------------|---------|
 | `-stoponerror` | Stop on first error | false (continue) |
-| `-retry <count>` | Connection retry attempts (0-255) | 1 |
-| `-retrydelay <seconds>` | Delay between retries (1-60 seconds) | 10 |
+| `-retry <count>` | Idle connection recovery attempts (0-255; 0 disables) | Driver default: 1 |
+| `-retrydelay <seconds>` | Delay between recovery attempts (1-60 seconds) | Driver default: 10 |
+| `-loginretry <count>` | Extra attempts for transient login failures (0-3) | 0 |
 
 ### Replay Options
 
@@ -1098,17 +1097,17 @@ sqlsim.exe -S localhost -E -Q "SELECT GETDATE()" -r 100 -n 5 -reconnect -v
 sqlsim.exe -S localhost -E -r 50 -reconnect -v
 ```
 
-**Connection retry behavior:**
+**Idle connection recovery:**
 ```powershell
-# Retry failed connections up to 3 times with 5-second delay
+# Let ODBC recover eligible broken idle connections, with up to 3 attempts
 sqlsim.exe -S myserver.database.windows.net -d mydb -A -retry 3 -retrydelay 5 -Q "SELECT 1"
 ```
 
 **Connection behavior parameters:**
 - `-reconnect`: Disconnects and reconnects after each iteration
 - `-usepool`: Enables ODBC connection pooling (requires `-reconnect`)
-- `-retry <count>`: Connection retry attempts (0-255)
-- `-retrydelay <seconds>`: Delay between retries (1-60 seconds)
+- `-retry <count>`: Idle recovery attempts (0-255; 0 disables)
+- `-retrydelay <seconds>`: Delay between recovery attempts (1-60 seconds)
 
 **Use cases:**
 - **Connection Overhead Analysis:** Measure time spent establishing connections vs. executing queries
@@ -1482,7 +1481,7 @@ prepared execution and result fetching. This differs from JSON
 from `-t`, which times out each query independently.
 
 This is a cancellation deadline, **not an exact process-exit guarantee**.
-An in-progress login (including driver-managed connection retries) cannot be
+An in-progress login cannot be
 cancelled through the statement API; use `-l` to bound login attempts.
 Cancellation, connection cleanup, and server-side rollback may outlast the
 deadline. Cancellation cannot undo already completed server work. Replay
@@ -2553,8 +2552,9 @@ With the `-v` flag, detailed per-operation metrics are included:
 | `configuration.connection_pooling` | boolean | Set to true when `-usepool` used (shown only when enabled) |
 | `configuration.stop_on_error` | boolean | Set to true when `-stoponerror` used (shown only when enabled) |
 | `configuration.application_name` | string | Application name (default: "sqlsim", always shown) |
-| `configuration.retry_count` | number | Connection retry count; 0 = no retries (shown when different from ODBC driver default of 1) |
-| `configuration.retry_delay` | number | Connection retry delay in seconds (shown only when not default of 10) |
+| `configuration.retry_count` | number | Explicit `-retry` value for idle recovery; 0 disables recovery |
+| `configuration.retry_delay` | number | Explicit `-retrydelay` value in seconds |
+| `configuration.login_retry_count` | number | Extra login attempts; present when enabled |
 | `configuration.encryption` | string | Encryption level: "Mandatory", "Optional", or "Strict" (shown only when `-N` used) |
 | `configuration.trust_server_certificate` | boolean | Set to true when `-C` used (shown only when enabled) |
 | `configuration.certificate_hostname` | string | Certificate hostname (shown only when `-F` used) |
@@ -3087,55 +3087,17 @@ sqlsim.exe -S localhost -E -i schema.sql -stoponerror
 
 #### Connection Retry Behavior
 
-sqlsim uses the **ODBC driver's built-in connection retry mechanism** to handle transient connection failures automatically.
+`-retry` and `-retrydelay` configure [ODBC idle connection resiliency](https://learn.microsoft.com/sql/connect/odbc/connection-resiliency) on Azure SQL Database, Fabric SQL database, and SQL Server 2014 or later. They do not retry an initial login, retry a new login requested by `-reconnect`, or rerun a failed query.
 
-**Default Retry Settings:**
-- **Retry count: 1** (will attempt connection once, no retries)
-- **Retry interval: 10 seconds** (delay between retry attempts)
+Use `-loginretry <count>` to opt in to up to three extra attempts to establish a connection, including new logins requested by `-reconnect`. The delays are 1, 2, and 4 seconds; `-l` still applies per attempt. This retries recognized TCP failures, login timeouts, and selected server throttling or availability errors, not invalid credentials, certificate failures, unrecognized errors, or failed queries. It also works with `-c` without changing the connection string. Connection timing includes retry delays.
 
-**Connection retry parameters:**
+Omitted flags leave the driver defaults unchanged: one recovery attempt, with a 10-second interval between attempts. Use `-retry 0` to disable idle recovery. With `-c`, set `ConnectRetryCount` and `ConnectRetryInterval` in the connection string instead of passing these flags.
+
+**Example - Configure idle connection recovery:**
 ```powershell
--retry <count>          # Number of retry attempts (0-255, default: 1)
--retrydelay <seconds>   # Delay between retries (1-60 seconds, default: 10)
-```
-
-**When retries happen:**
-- Initial connection failures (TCP timeouts, transient network errors)
-- Connection drops detected by the driver
-- Specific transient errors (e.g., Azure SQL throttling, failover events)
-
-**When retries DON'T happen:**
-- Authentication failures (wrong username/password)
-- Database doesn't exist
-- Firewall blocks connection
-- Invalid server name
-
-**Example - Enable connection retries:**
-```powershell
-# Retry up to 3 times with 5-second delay between attempts
+# Up to 3 idle recovery attempts with 5 seconds between attempts
 sqlsim.exe -S myserver.database.windows.net -d mydb -A -retry 3 -retrydelay 5 -Q "SELECT 1"
-
-# Useful for:
-# - Flaky network connections
-# - Azure SQL transient errors
-# - AG failover scenarios
 ```
-
-**Connection retry with verbose output:**
-```powershell
-sqlsim.exe -S myserver -d mydb -E -retry 3 -retrydelay 5 -Q "SELECT 1" -v
-
-# You'll see retry attempts in verbose output:
-# [Connection attempt 1 failed]
-# [Waiting 5 seconds before retry]
-# [Connection attempt 2 succeeded]
-```
-
-**Retry best practices:**
-- **Cloud environments**: Use `-retry 3 -retrydelay 5` for Azure SQL to handle transient errors
-- **AG failover testing**: Use `-retry 5 -retrydelay 3` to test failover scenarios
-- **Stable networks**: Use default `-retry 1` (no retries) for predictable behavior
-- **Testing retry logic**: Set `-retry 0` to disable retries completely
 
 #### SQL Server Error Types
 
@@ -3144,7 +3106,7 @@ sqlsim.exe -S myserver -d mydb -E -retry 3 -retrydelay 5 -Q "SELECT 1" -v
 When initial connection fails:
 - **Default behavior**: Error is displayed, thread stops, other threads continue
 - **With `-stoponerror`**: All threads stop immediately
-- **With `-retry`**: Driver retries connection before reporting failure
+- **With `-retry`**: No change; idle recovery does not apply to a failed login
 
 ```powershell
 # Connection error example (chained diagnostic records):
@@ -3156,19 +3118,14 @@ When initial connection fails:
 When using `-reconnect` and a reconnection fails:
 - **Default behavior**: Error is displayed, that iteration skips, continues to next
 - **With `-stoponerror`**: Stops all threads immediately
-- **With `-retry`**: Driver retries reconnection automatically
-
-```powershell
-# Reconnection with retry
-sqlsim.exe -S localhost -E -Q "SELECT 1" -r 10 -reconnect -retry 2 -retrydelay 3
-```
+- **With `-retry`**: No change; each reconnect starts a new login
 
 **3. Query Execution Errors**
 
 When a query fails to execute:
 - **Default behavior**: Error is displayed, continues to next query/iteration
 - **With `-stoponerror`**: Stops all threads immediately
-- **Not affected by `-retry`**: Retry only applies to connections
+- **Not rerun by `-retry`**: Idle recovery does not replay failed queries
 
 ```powershell
 # Query error example:
@@ -3196,11 +3153,11 @@ When connection login exceeds the specified timeout:
 - **Default behavior**: Error is displayed, thread stops, other threads continue
 - **With `-stoponerror`**: All threads stop immediately
 - **Controlled by `-l` parameter** (login timeout in seconds)
-- **With `-retry`**: Driver retries after timeout
+- **With `-retry`**: No change; a login timeout is not idle recovery
 
 ```powershell
-# Set 15-second login timeout with retry
-sqlsim.exe -S slowserver -d mydb -E -l 15 -retry 2 -Q "SELECT 1"
+# Set a 15-second login timeout
+sqlsim.exe -S slowserver -d mydb -E -l 15 -Q "SELECT 1"
 
 # Timeout error example:
 HYT00: [Microsoft][ODBC Driver 18 for SQL Server]Login timeout expired
@@ -3305,7 +3262,9 @@ sqlsim.exe -S localhost -E -t 100000
 
 **Invalid Characters:**
 
-Connection string parameters reject metacharacters (`;`, `{`, `}`) to prevent injection:
+Server and database flags reject connection-string metacharacters (`;`, `{`, `}`).
+Credentials passed with `-U` or `-P` (including `-P -`) may contain these
+characters; sqlsim treats them as part of the credential.
 
 ```powershell
 sqlsim.exe -S "localhost;Database=hacked" -E
@@ -3822,10 +3781,10 @@ While both sqlsim and [sqlcmd](https://learn.microsoft.com/en-us/sql/tools/sqlcm
    sqlsim.exe -S mydb.database.windows.net -d mydb -A -n 25 -r 20 -Q "SELECT 1"
    ```
 
-7. **Timeout and Retry Behavior Testing**
+7. **Query Timeout Testing**
    ```powershell
-   # Test how application handles timeouts and retries
-   sqlsim.exe -S localhost -E -Q "WAITFOR DELAY '00:00:05'; SELECT 1" -t 3 -retry 2 -retrydelay 1
+   # Test how the tool handles a query timeout
+   sqlsim.exe -S localhost -E -Q "WAITFOR DELAY '00:00:05'; SELECT 1" -t 3
    ```
 
 8. **Prepared Statement Performance Comparison**
@@ -3989,7 +3948,7 @@ sqlsim.exe -E -i queries.sql -n 50 -r 100 -json -o metrics.json
 # Parse with PowerShell/Python, send to Grafana/Prometheus
 ```
 
-**Retry logic with exponential backoff:**
+**Idle connection recovery with a fixed retry interval:**
 ```powershell
 sqlsim.exe -S server -E -Q "SELECT 1" -retry 5 -retrydelay 2
 ```
@@ -4072,7 +4031,8 @@ ostress.exe -S localhost -E -Q "SELECT @@VERSION" -n 10
 | JSON output | `-json` | *Not supported* | sqlsim only |
 | Connection pooling | `-usepool` | *Not supported* | sqlsim only |
 | Reconnect mode | `-reconnect` | *Not supported* | sqlsim only |
-| Retry logic | `-retry`, `-retrydelay` | *Not supported* | sqlsim only |
+| Idle connection recovery | `-retry`, `-retrydelay` | `-retry`, `-retrydelay` | Driver-managed in both tools |
+| Login retry | `-loginretry` | `-loginretry` | Opt-in; never reruns queries |
 | Prepared statements | `-p` | *Not supported* | sqlsim only |
 | Application name | `-app name` | *Not supported* | sqlsim only |
 | Connection string | `-c "string"` | `-D datasource` | sqlsim uses full string, ostress uses ODBC DSN |

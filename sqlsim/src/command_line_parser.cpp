@@ -22,6 +22,20 @@ extern std::vector<std::string> parseBatches(const std::string& input);
 
 namespace {
 
+std::string quoteCredential(const std::string& value) {
+    if (value.find_first_of(";{}= \t\r\n") == std::string::npos) {
+        return value;
+    }
+
+    std::string quoted = "{";
+    for (char c : value) {
+        quoted += c;
+        if (c == '}') quoted += '}';
+    }
+    quoted += '}';
+    return quoted;
+}
+
 bool stdinIsTerminal() {
 #ifdef _WIN32
     return _isatty(_fileno(stdin)) != 0;
@@ -114,7 +128,7 @@ std::string CommandLineParser::getParamValue(int& index, char* argv[], int argc,
         // about content.
         static const std::vector<std::string> knownFlags = {
             "-c", "-S", "-d", "-E", "-A", "-T", "-U", "-P", "-l", "-t", "-N", "-C", "-F", "-R", "-M",
-            "-app", "-retry", "-retrydelay", "-maxruntime", "-n", "-r", "-p", "-Q", "-i", "-o", "-q", "-v", "-stoponerror", "-json", "-stream-json",
+            "-app", "-retry", "-retrydelay", "-loginretry", "-maxruntime", "-n", "-r", "-p", "-Q", "-i", "-o", "-q", "-v", "-stoponerror", "-json", "-stream-json",
             "-reconnect", "-usepool", "-h", "-?", "--help", "--version",
             "-replay", "-replayfile", "-replaymemory", "-querystats", "-querystats-interval", "-querystats-file", "-workload"
         };
@@ -199,11 +213,6 @@ bool CommandLineParser::validateUsername(const std::string& value, std::string& 
         errorMsg = "sqlsim error: Username exceeds maximum length";
         return false;
     }
-    // Check for connection string injection attempts
-    if (value.find_first_of(";{}") != std::string::npos) {
-        errorMsg = "sqlsim error: Username contains invalid characters (connection string metacharacters not allowed)";
-        return false;
-    }
     return true;
 }
 
@@ -216,9 +225,8 @@ bool CommandLineParser::validatePassword(const std::string& value, std::string& 
         errorMsg = "sqlsim error: Password exceeds maximum length";
         return false;
     }
-    // Check for connection string injection attempts
-    if (value.find_first_of(";{}") != std::string::npos) {
-        errorMsg = "sqlsim error: Password contains invalid characters (connection string metacharacters not allowed)";
+    if (value.find('\0') != std::string::npos) {
+        errorMsg = "sqlsim error: Password contains a NUL character";
         return false;
     }
     return true;
@@ -449,7 +457,9 @@ std::string CommandLineParser::buildConnectionString(
     bool multiSubnetFailover,
     const std::string& appName,
     int connectRetryCount,
-    int connectRetryInterval) {
+    int connectRetryInterval,
+    bool hasRetryCount,
+    bool hasRetryDelay) {
     
     // Phase 3 Optimization: Use ostringstream for efficient string building
     // Avoids repeated allocations from += operator
@@ -469,15 +479,15 @@ std::string CommandLineParser::buildConnectionString(
     } else if (!entraAuthType.empty()) {
         connStr << "Authentication=" << entraAuthType << ";";
         if (!username.empty()) {
-            connStr << "UID=" << username << ";";
+            connStr << "UID=" << quoteCredential(username) << ";";
         }
         if (!password.empty()) {
-            connStr << "PWD=" << password << ";";
+            connStr << "PWD=" << quoteCredential(password) << ";";
         }
     } else if (!username.empty()) {
-        connStr << "UID=" << username << ";";
+        connStr << "UID=" << quoteCredential(username) << ";";
         if (!password.empty()) {
-            connStr << "PWD=" << password << ";";
+            connStr << "PWD=" << quoteCredential(password) << ";";
         }
     }
     
@@ -492,21 +502,10 @@ std::string CommandLineParser::buildConnectionString(
         }
     }
     
-    // Certificate handling, matching sqlcmd (Go): with neither -N nor -C the
-    // connection is negotiated without validating the server certificate; -N
-    // without -C requires validation; -C trusts it outright.
-    //
-    // Token authentication used to force TrustServerCertificate=Yes here and
-    // so could never validate, which mattered most for Azure SQL, where the
-    // server presents a certificate from a trusted authority and the
-    // connection crosses the internet. It now follows the same rule as every
-    // other authentication mode.
     if (trustServerCertificate) {
         connStr << "TrustServerCertificate=Yes;";
     } else if (!encryptionLevel.empty()) {
         connStr << "TrustServerCertificate=No;";
-    } else {
-        connStr << "TrustServerCertificate=Yes;";
     }
     
     if (!certificateHostname.empty()) {
@@ -525,8 +524,10 @@ std::string CommandLineParser::buildConnectionString(
     }
     
     // Retry settings - only add if explicitly specified
-    if (connectRetryCount > 0) {
+    if (hasRetryCount) {
         connStr << "ConnectRetryCount=" << connectRetryCount << ";";
+    }
+    if (hasRetryDelay) {
         connStr << "ConnectRetryInterval=" << connectRetryInterval << ";";
     }
     
@@ -856,6 +857,13 @@ ParseResult CommandLineParser::parse(int argc, char* argv[], WorkloadConfig& con
                 return ParseResult::error("sqlsim error: -maxruntime must be an integer between 1 and 86400 seconds");
             }
         }
+        else if (arg == "-loginretry") {
+            const auto value = getParamValue(i, argv, argc, arg, "-loginretry");
+            if (value.size() != 1 || value[0] < '0' || value[0] > '3') {
+                return ParseResult::error("sqlsim error: -loginretry requires a count from 0 to 3");
+            }
+            config.loginRetryCount = value[0] - '0';
+        }
         else if (arg == "-l" || (arg.length() > 2 && arg.substr(0, 2) == "-l")) {
             std::string value = getParamValue(i, argv, argc, arg, "-l");
             if (!validateTimeout(value, config.loginTimeout, errorMsg)) {
@@ -1162,6 +1170,10 @@ ParseResult CommandLineParser::parse(int argc, char* argv[], WorkloadConfig& con
         sqlServer = "localhost";
     }
     
+    if (!config.connectionString.empty() && (hasRetryCount || hasRetryDelay)) {
+        return ParseResult::error("sqlsim error: With -c, set ConnectRetryCount and ConnectRetryInterval in the connection string instead of using -retry or -retrydelay");
+    }
+
     // Build connection string if server was specified (or defaulted to localhost)
     if (!sqlServer.empty()) {
         if (!config.connectionString.empty()) {
@@ -1173,7 +1185,7 @@ ParseResult CommandLineParser::parse(int argc, char* argv[], WorkloadConfig& con
             useIntegratedSecurity, entraAuthType, config.accessToken,
             encryptionLevel, trustServerCertificate, certificateHostname,
             readOnlyIntent, multiSubnetFailover, appName,
-            connectRetryCount, connectRetryInterval);
+            connectRetryCount, connectRetryInterval, hasRetryCount, hasRetryDelay);
         clearSensitiveString(sqlPassword);
         
         // Store server and database names for display

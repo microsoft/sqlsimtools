@@ -9,16 +9,19 @@ Run them from the repository root:
 | --- | --- |
 | `azure-live-validation.ps1` | Previews or runs validation on a dedicated on-demand Azure VM, downloads logs, and deallocates it |
 | `azure-arm64-live-validation.ps1` | Runs native ARM64 live tests with an ephemeral Azure SQL/OIDC or SQL Server 2025 VM target, then verifies resource/credential deletion |
+| `check-fix.ps1` | Tier 0 commit gate: secret scan, static analysis, dependency audit, security-review acknowledgment, tests, and a quick performance A/B; writes a receipt ([testing tiers](../BUILDING.md#testing-tiers)) |
 | `check-engine-parity.ps1` | Checks shared sqlsim and sqlpysim command behavior |
 | `check-suite-parity.ps1` | Confirms Windows and Linux test suites cover the same tests |
 | `check-test-prerequisites.ps1` | Checks prerequisites used by repository test workflows |
 | `ensure-adventureworkslt.ps1` | Verifies or prepares the AdventureWorksLT test database |
 | `get-project-stats.ps1` | Reports release downloads, website click-throughs, 14-day repository traffic, and stars (`-Json` for automation) |
 | `install-local.ps1` | Builds and safely installs selected tools into another workspace |
+| `perf-ab.ps1` | Paired baseline/candidate throughput comparison; quick mode for Tiers 0-1, precise mode for release candidates |
 | `set-welcome-discussion.ps1` | Configures the repository welcome discussion |
 | `sync-plugins.ps1` | Copies canonical public skills into generated plugin packages |
 | `test-windows-arm64.ps1` | Verifies native ARM64 engines and runs offline checks; optional dedicated-target live suites |
 | `validate-plugins.ps1` | Validates skills, plugin manifests, generated copies, and marketplaces |
+| `ci/start-sqlserver-container.sh` | Starts a disposable SQL Server 2025 container with a random masked password for `live-ci.yml` |
 
 ## Native Windows ARM64 validation
 
@@ -463,7 +466,7 @@ Run Command limits `-MaxRunMinutes` to 85, leaving cleanup time within Azure's
   server settings, and before/after waits. The generated SQL password is passed
   to tools via stdin; password/environment files are excluded from artifacts
   and removed during guest cleanup.
-  `server-samples.log` is Docker's raw terminal stream, including ANSI control
+  `server-samples.log` is `podman stats`' raw terminal stream, including ANSI control
   sequences; strip those sequences before parsing its JSON records.
 - Downloads `results.tar.gz` and writes `receipt.json` under
   `$HOME\sqlsimtools-validation-results\<run-id>` (override `-OutputDirectory`).

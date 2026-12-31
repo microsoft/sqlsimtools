@@ -319,6 +319,141 @@ It requires Ubuntu 24.04 or 26.04 x64, `build-essential`, CMake,
 `unixodbc-dev`, and Microsoft ODBC Driver 18. The preflight reports the
 repository-supported `apt-get` command when build packages are missing.
 
+## Testing tiers
+
+Every fix, on any branch name (including private or customer fix branches),
+moves through four tiers. Security is checked at every tier, starting before
+the first push.
+
+| Tier | When | Where | What runs | Gate |
+|---|---|---|---|---|
+| 0: Commit gate | Before every push of a fix | Developer machine | `scripts/check-fix.ps1`: secret scan, static analysis, dependency audit, security-review acknowledgment, build, unit, smoke, and full suites, quick performance A/B | Passing receipt for the pushed tree (optional pre-push hook) |
+| 1: Pull request | Every push to a pull request into `main`, including drafts | GitHub Actions | Existing offline CI, CodeQL, and `Live CI (Tier 1)`: live suites against a SQL Server 2025 container plus a coarse performance guard | Green checks; `Live CI result` always reports |
+| 2: Platform and Azure | On demand before merge, when the change touches Azure, Entra, TLS, scale, or a platform | Azure or dispatched workflows | Azure SQL token suites, native ARM64, macOS Homebrew, 1024-thread scale | Results recorded in the PR |
+| 3: Release candidate | Before tagging | Maintainer plus `release.yml` dispatch | Full matrix, Studio manual acceptance, precise performance A/B | [Validate a release candidate](#validate-a-release-candidate) |
+
+The recommended flow for a patch release:
+
+1. Create the release branch (for example `1.2.1`) from `main`.
+2. Commit each fix, run Tier 0, and push. Pushing a branch alone triggers no
+   workflow.
+3. Open a **draft** pull request from the release branch to `main` early.
+   Every later push reruns Tier 1. Do not merge until the release is ready.
+4. Run Tier 2 for the areas the fixes touch, then Tier 3, then mark the pull
+   request ready, merge, and tag.
+
+### Tier 0: commit gate
+
+```powershell
+# Full gate against local SQL Server with Windows authentication
+.\scripts\check-fix.ps1 -Integrated
+
+# SQL authentication or an access token (secrets are read from files)
+.\scripts\check-fix.ps1 -Username sa -PasswordFile C:\secrets\sa.txt
+.\scripts\check-fix.ps1 -Server myserver.database.windows.net -Database mydb -TokenFile C:\secrets\token.txt
+
+# Static checks, builds, and offline tests only (no SQL Server needed)
+.\scripts\check-fix.ps1 -StaticOnly
+
+# Block pushes that have no passing receipt for the pushed tree
+.\scripts\check-fix.ps1 -InstallHook
+```
+
+The gate compares the working tree, including uncommitted and untracked files,
+with the merge base of `-Base` (default `origin/main`) and runs only checks for
+the tools that changed:
+
+| Category | Check | Applies to |
+|---|---|---|
+| Security | gitleaks on changed files and branch commits | Always |
+| Security | Cppcheck with the CI settings (native, or inside WSL on Windows) | sqlsim |
+| Security | Bandit and pip-audit in a private venv with pinned requirements | sqlpysim |
+| Security | Vulnerable NuGet package scan | Studio |
+| Security | PSScriptAnalyzer at Error severity | Changed PowerShell |
+| Security | Security-review acknowledgment | Authentication, TLS, token, credential, or connection code |
+| Tests | Build, offline unit tests, smoke suite, full suite (`-SkipScale`) | Each changed tool |
+| Tests | PowerShell/Bash suite parity | Changed suites |
+| Performance | `scripts/perf-ab.ps1` quick mode (5 alternating pairs, first discarded) against the latest release; a scenario that appears to regress gets a confirmation round before failing | Engine source changes |
+
+A script cannot perform a security review. When sensitive code changes, run
+one (for example the Copilot security-review agent, or a second maintainer)
+and record it:
+
+```powershell
+.\scripts\check-fix.ps1 -Integrated -SecurityReview 'security-review agent 2026-12-29: no findings'
+# Unresolved findings keep the gate failing until fixed or explicitly accepted
+.\scripts\check-fix.ps1 -Integrated -SecurityReview 'security-review agent 2026-12-29: 1 open' -SecurityFindingsOpen
+```
+
+The gate writes `.check-fix/receipt-<tree>.json` and `.md`, keyed to the git
+tree of the tested content, so the receipt still matches after you commit the
+same files. Paste the Markdown receipt into the pull request. Keep
+vulnerability details out of public pull requests; report them through
+[SECURITY.md](SECURITY.md). `.check-fix/` also caches the Python venv and
+release baselines and is ignored by git.
+
+Prerequisites: gitleaks (`winget install Gitleaks.Gitleaks`), Cppcheck (on
+Windows, `sudo apt-get install cppcheck` inside the WSL distribution named by
+`-WslDistribution`, default `Ubuntu`), PSScriptAnalyzer, Python 3.10+, the
+GitHub CLI (for release baselines), and the tool build prerequisites.
+
+### Tier 1: pull request CI
+
+[`live-ci.yml`](.github/workflows/live-ci.yml) runs on every pull request to
+`main`, including drafts, and on demand with
+`gh workflow run live-ci.yml --ref <branch> -f engines=all`, which also works
+in a private fork. For each changed engine it:
+
+1. Starts a disposable SQL Server 2025 container with Podman
+   ([`scripts/ci/start-sqlserver-container.sh`](scripts/ci/start-sqlserver-container.sh))
+   with a random, masked `sa` password that never appears on a command line.
+   Windows developers can run the same fixture inside Ubuntu on WSL 2; see
+   [the sqlsim build guide](sqlsim/BUILD.md).
+2. Runs the native Linux smoke and full suites with SQL authentication.
+   sqlsim uses `--skip-scale`; Azure-only and Windows-authentication tests
+   skip.
+3. Runs `scripts/perf-ab.ps1` against the latest release asset and fails if
+   median throughput drops by more than 25% in either scenario. Hosted
+   runners are noisy, so this catches gross regressions only. The JSON report
+   is uploaded as a `perf-<engine>` artifact.
+
+The `Live CI result` job always runs, so it can be marked required in branch
+rules even when engine jobs are skipped. The existing path-filtered offline
+workflows and GitHub's default CodeQL setup run on the same pull request;
+CodeQL is the authoritative static security analysis for C++, Python, C#,
+JavaScript, and workflows.
+
+### Tier 2: platform and Azure validation
+
+Run before merging when the change touches the relevant area:
+
+| Area | Run |
+|---|---|
+| Azure SQL, Entra, access tokens, TLS to Azure | `full-test-suite.ps1 -UseToken` for sqlsim and sqlpysim against Azure SQL ([Test](#prepare-for-source-testing)); or `scripts/azure-arm64-live-validation.ps1 -Action Run -Target AzureSqlSqlAuth` |
+| Native Windows ARM64 | `gh workflow run studio-private-preview.yml -f arm64_engines_only=true`, then [ARM64 live validation](scripts/README.md#native-windows-arm64-validation) |
+| macOS ARM64 Homebrew | `scripts/azure-arm64-live-validation.ps1 -RunnerPlatform MacOSArm64` ([details](scripts/README.md#macos-homebrew-installed-tool-validation)) |
+| 1024-thread scale | [On-demand Azure live validation](#on-demand-azure-live-validation) |
+| Studio | `sqlsimstudio/smoke-test.ps1` against a live target and the relevant `MANUAL-TEST.md` sections |
+
+### Tier 3: release candidate
+
+Before tagging, follow [Validate a release candidate](#validate-a-release-candidate)
+and add a precise performance comparison on a dedicated, idle client and
+server:
+
+```powershell
+.\scripts\perf-ab.ps1 -Mode Precise -Baseline <previous-release-binary> `
+    -Candidate .\sqlsim\build\x64\Release\sqlsim.exe -Integrated -TrustServerCertificate `
+    -OutputFile perf-precise.json
+```
+
+Precise mode runs eight alternating pairs, discards the first, and reports the
+median delta and spread for each scenario. Treat a delta smaller than the
+spread as noise. In either mode, a scenario that falls past the threshold is
+re-measured with `-ConfirmPairs` more pairs (default: the same number again;
+`0` disables) and judged on all kept samples, so one bad sample from a busy
+machine cannot fail the gate on its own.
+
 ## On-demand Azure live validation
 
 For the 1024-connection gate that has not passed on the standard four-core

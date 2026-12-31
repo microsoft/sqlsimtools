@@ -111,6 +111,7 @@ if ($UseToken) {
 } else {
     $authMethod = "Windows"
     $authArgs = @("-E")
+    if (-not $IsAzure) { $authArgs += "-C" }
     $script:AuthSecret = $null
 }
 
@@ -470,9 +471,9 @@ function Invoke-StdinCredentialTest {
     $process.WaitForExit()
     return [pscustomobject]@{ ExitCode = $process.ExitCode; Output = $stdout + $stderr }
 }
-$stdinPassword = "sqlsim-stdin-password"
+$stdinPassword = "{stdin-password-head;stdin-password-tail}"
 $passwordResult = Invoke-StdinCredentialTest `
-    -Arguments @("-S", "192.0.2.1,1433", "-U", "stdin-user", "-P", "-", "-C", "-l", "1", "-Q", "SELECT 1", "-v", "-q") `
+    -Arguments @("-S", "192.0.2.1,1433", "-U", "stdin-user;stdin-user-tail}", "-P", "-", "-C", "-l", "1", "-Q", "SELECT 1", "-v", "-q") `
     -Secret $stdinPassword
 $stdinToken = "sqlsim-stdin-token-value"
 $tokenResult = Invoke-StdinCredentialTest `
@@ -485,7 +486,8 @@ $oversizedResult = Invoke-StdinCredentialTest `
     -Arguments @("-S", "localhost", "-U", "stdin-user", "-P", "-") `
     -Secret ("x" * 129)
 $stdinPassed = $passwordResult.ExitCode -ne 0 -and $tokenResult.ExitCode -ne 0 -and
-    $passwordResult.Output -notmatch [regex]::Escape($stdinPassword) -and
+    $passwordResult.Output -match 'Connection String: .*UID=\*{8};PWD=\*{8};' -and
+    $passwordResult.Output -notmatch 'stdin-password-head|stdin-password-tail|stdin-user-tail' -and
     $tokenResult.Output -notmatch [regex]::Escape($stdinToken) -and
     $passwordResult.Output -notmatch 'requires redirected stdin' -and
     $tokenResult.Output -notmatch 'Invalid access token format|requires redirected stdin' -and
@@ -1111,7 +1113,17 @@ Write-Host ""
 Write-Host "Test 38: sqlsim thread scaling (P2)" -ForegroundColor White
 $t_n1 = Invoke-PerfRun @("-n", "1", "-r", "5000")
 $t_n4 = Invoke-PerfRun @("-n", "4", "-r", "5000")
-if ($t_n1 -and $t_n4) {
+# The 2.0x floor assumes 4 logical CPUs free for the client. A SQL Server on
+# this host competes for the same cores, so require twice as many then.
+$scalingMinCpus = 4
+$scalingHost = ($Server -split '[,\\]')[0].Trim().ToLowerInvariant()
+if ($scalingHost -in @('localhost', '127.0.0.1', '::1', '(local)', '.', [Environment]::MachineName.ToLowerInvariant())) {
+    $scalingMinCpus = 8
+}
+if ([Environment]::ProcessorCount -lt $scalingMinCpus) {
+    Write-Host ("  - SKIPPED: needs >= {0} logical CPUs for this target, host has {1}" -f $scalingMinCpus, [Environment]::ProcessorCount) -ForegroundColor Yellow
+    $script:testsSkipped++
+} elseif ($t_n1 -and $t_n4) {
     $throughputScale = (4.0 * $t_n1) / $t_n4
     Write-Host ("  n=1: {0:N3}s  n=4: {1:N3}s  throughput scaling: {2:N2}x" -f $t_n1, $t_n4, $throughputScale) -ForegroundColor Gray
     if ($throughputScale -ge 2.0) {
