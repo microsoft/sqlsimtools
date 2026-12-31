@@ -471,9 +471,9 @@ function Invoke-StdinCredentialTest {
     $process.WaitForExit()
     return [pscustomobject]@{ ExitCode = $process.ExitCode; Output = $stdout + $stderr }
 }
-$stdinPassword = "sqlsim-stdin-password"
+$stdinPassword = "{stdin-password-head;stdin-password-tail}"
 $passwordResult = Invoke-StdinCredentialTest `
-    -Arguments @("-S", "192.0.2.1,1433", "-U", "stdin-user", "-P", "-", "-C", "-l", "1", "-Q", "SELECT 1", "-v", "-q") `
+    -Arguments @("-S", "192.0.2.1,1433", "-U", "stdin-user;stdin-user-tail}", "-P", "-", "-C", "-l", "1", "-Q", "SELECT 1", "-v", "-q") `
     -Secret $stdinPassword
 $stdinToken = "sqlsim-stdin-token-value"
 $tokenResult = Invoke-StdinCredentialTest `
@@ -486,7 +486,8 @@ $oversizedResult = Invoke-StdinCredentialTest `
     -Arguments @("-S", "localhost", "-U", "stdin-user", "-P", "-") `
     -Secret ("x" * 129)
 $stdinPassed = $passwordResult.ExitCode -ne 0 -and $tokenResult.ExitCode -ne 0 -and
-    $passwordResult.Output -notmatch [regex]::Escape($stdinPassword) -and
+    $passwordResult.Output -match 'Connection String: .*UID=\*{8};PWD=\*{8};' -and
+    $passwordResult.Output -notmatch 'stdin-password-head|stdin-password-tail|stdin-user-tail' -and
     $tokenResult.Output -notmatch [regex]::Escape($stdinToken) -and
     $passwordResult.Output -notmatch 'requires redirected stdin' -and
     $tokenResult.Output -notmatch 'Invalid access token format|requires redirected stdin' -and

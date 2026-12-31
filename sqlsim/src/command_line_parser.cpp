@@ -22,6 +22,20 @@ extern std::vector<std::string> parseBatches(const std::string& input);
 
 namespace {
 
+std::string quoteCredential(const std::string& value) {
+    if (value.find_first_of(";{}= \t\r\n") == std::string::npos) {
+        return value;
+    }
+
+    std::string quoted = "{";
+    for (char c : value) {
+        quoted += c;
+        if (c == '}') quoted += '}';
+    }
+    quoted += '}';
+    return quoted;
+}
+
 bool stdinIsTerminal() {
 #ifdef _WIN32
     return _isatty(_fileno(stdin)) != 0;
@@ -199,11 +213,6 @@ bool CommandLineParser::validateUsername(const std::string& value, std::string& 
         errorMsg = "sqlsim error: Username exceeds maximum length";
         return false;
     }
-    // Check for connection string injection attempts
-    if (value.find_first_of(";{}") != std::string::npos) {
-        errorMsg = "sqlsim error: Username contains invalid characters (connection string metacharacters not allowed)";
-        return false;
-    }
     return true;
 }
 
@@ -216,9 +225,8 @@ bool CommandLineParser::validatePassword(const std::string& value, std::string& 
         errorMsg = "sqlsim error: Password exceeds maximum length";
         return false;
     }
-    // Check for connection string injection attempts
-    if (value.find_first_of(";{}") != std::string::npos) {
-        errorMsg = "sqlsim error: Password contains invalid characters (connection string metacharacters not allowed)";
+    if (value.find('\0') != std::string::npos) {
+        errorMsg = "sqlsim error: Password contains a NUL character";
         return false;
     }
     return true;
@@ -471,15 +479,15 @@ std::string CommandLineParser::buildConnectionString(
     } else if (!entraAuthType.empty()) {
         connStr << "Authentication=" << entraAuthType << ";";
         if (!username.empty()) {
-            connStr << "UID=" << username << ";";
+            connStr << "UID=" << quoteCredential(username) << ";";
         }
         if (!password.empty()) {
-            connStr << "PWD=" << password << ";";
+            connStr << "PWD=" << quoteCredential(password) << ";";
         }
     } else if (!username.empty()) {
-        connStr << "UID=" << username << ";";
+        connStr << "UID=" << quoteCredential(username) << ";";
         if (!password.empty()) {
-            connStr << "PWD=" << password << ";";
+            connStr << "PWD=" << quoteCredential(password) << ";";
         }
     }
     

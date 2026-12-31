@@ -364,6 +364,12 @@ printf '%s\n' "$client_secret" | ./x64/sqlsim -S myserver.database.windows.net -
 
 The Linux smoke suite always runs offline CLI, authentication-validation, and signal tests. To add live tests, pass `--server`, `--database`, and either `--token-file` or `--username` plus `--password-file`. The suite reads only the first line of a secret file and passes the secret to sqlsim on stdin. CI can instead set `SQLSIM_SERVER`, `SQLSIM_DATABASE`, and either `SQLSIM_ACCESS_TOKEN` or `SQLSIM_USERNAME` plus `SQLSIM_PASSWORD`.
 
+The full suite's non-Azure certificate-rejection tests need a reachable TCP
+endpoint whose certificate is untrusted or doesn't match the endpoint name.
+On Windows, the negative tests use `tcp:127.0.0.1` for `localhost`, `.`, and
+`(local)` (preserving any instance or port) so they don't use Shared Memory.
+Other tests continue to use the configured server.
+
 [↑ Back to Table of Contents](#table-of-contents)
 
 ## Getting Started
@@ -3256,7 +3262,9 @@ sqlsim.exe -S localhost -E -t 100000
 
 **Invalid Characters:**
 
-Connection string parameters reject metacharacters (`;`, `{`, `}`) to prevent injection:
+Server and database flags reject connection-string metacharacters (`;`, `{`, `}`).
+Credentials passed with `-U` or `-P` (including `-P -`) may contain these
+characters; sqlsim treats them as part of the credential.
 
 ```powershell
 sqlsim.exe -S "localhost;Database=hacked" -E

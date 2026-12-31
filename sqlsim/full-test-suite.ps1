@@ -188,6 +188,14 @@ function Invoke-Sqlsim {
     # Use -- to separate function params from exe params
     $callArgs = @($args)
     $base = $script:BaseAuthArgs
+    # Local aliases may use Shared Memory, which cannot exercise TCP certificate rejection.
+    if ($callArgs -contains '--certificate-probe') {
+        $callArgs = @($callArgs | Where-Object { $_ -ne '--certificate-probe' })
+        if ($Server -match '^(?:localhost|\.|\(local\))(?=[\\,]|$)') {
+            $base = @($base)
+            $base[1] = $Server -replace '^(?:localhost|\.|\(local\))(?=[\\,]|$)', 'tcp:127.0.0.1'
+        }
+    }
     # Certificate-rejection tests must not inherit the suite-level -C.
     if ($callArgs -contains '--no-trust-cert') {
         $callArgs = @($callArgs | Where-Object { $_ -ne '--no-trust-cert' })
@@ -741,26 +749,26 @@ Test-Command -Name "TDS 8.0 Default Encryption" -Description "Test -N defaults t
 
 # Test: TDS 8.0 Mandatory Encryption Certificate Failure
 if (-not $IsAzure) {
-    Test-Command -Name "TDS 8.0 Mandatory Cert Fail" -Description "Test mandatory encryption fails without certificate bypass on self-signed cert" `
-        -Command { Invoke-Sqlsim --no-trust-cert -N m -Q "SELECT 1" -q } `
+    Test-Command -Name "TDS 8.0 Mandatory Cert Fail" -Description "Test mandatory encryption rejects an invalid certificate" `
+        -Command { Invoke-Sqlsim --certificate-probe --no-trust-cert -N m -Q "SELECT 1" -q } `
         -ExpectedError "SSL Provider.*(certificate.*not trusted|target principal name)" `
         -ShouldFail $true
 } else {
     Write-Host "TEST: TDS 8.0 Mandatory Cert Fail" -ForegroundColor Yellow
-    Write-Host "  Description: Test mandatory encryption fails without certificate bypass on self-signed cert" -ForegroundColor Gray
+    Write-Host "  Description: Test mandatory encryption rejects an invalid certificate" -ForegroundColor Gray
     Write-Host "  SKIPPED: Azure SQL Database has valid certificates" -ForegroundColor Yellow
     Write-Host ""
 }
 
 # Test: TDS 8.0 Strict Encryption Failure
 if (-not $IsAzure) {
-    Test-Command -Name "TDS 8.0 Strict Encryption" -Description "Test strict encryption fails with self-signed certificate" `
-        -Command { Invoke-Sqlsim -N s -C -Q "SELECT 1" -q } `
-        -ExpectedError "SSL Provider" `
+    Test-Command -Name "TDS 8.0 Strict Encryption" -Description "Test strict encryption rejects an invalid certificate even with -C" `
+        -Command { Invoke-Sqlsim --certificate-probe -N s -C -Q "SELECT 1" -q } `
+        -ExpectedError "SSL Provider.*(certificate.*not trusted|target principal name)" `
         -ShouldFail $true
 } else {
     Write-Host "TEST: TDS 8.0 Strict Encryption" -ForegroundColor Yellow
-    Write-Host "  Description: Test strict encryption fails with self-signed certificate" -ForegroundColor Gray
+    Write-Host "  Description: Test strict encryption rejects an invalid certificate even with -C" -ForegroundColor Gray
     Write-Host "  SKIPPED: Azure SQL Database has valid certificates" -ForegroundColor Yellow
     Write-Host ""
 }
@@ -774,7 +782,7 @@ Test-Command -Name "Invalid Encryption Level" -Description "Reject invalid encry
 # Test: TDS 8.0 Default Without Certificate Bypass Should Fail
 if (-not $IsAzure) {
     Test-Command -Name "TDS 8.0 Default Cert Fail" -Description "Test -N (default mandatory) fails without certificate bypass" `
-        -Command { Invoke-Sqlsim --no-trust-cert -N -Q "SELECT 1" -q } `
+        -Command { Invoke-Sqlsim --certificate-probe --no-trust-cert -N -Q "SELECT 1" -q } `
         -ExpectedError "SSL Provider.*(certificate.*not trusted|target principal name)" `
         -ShouldFail $true
 } else {
@@ -784,15 +792,15 @@ if (-not $IsAzure) {
     Write-Host ""
 }
 
-# Test: Certificate Hostname Validation (syntax test)
+# Test: Certificate Hostname Validation
 if (-not $IsAzure) {
-    Test-Command -Name "Certificate Hostname" -Description "Test certificate hostname parameter" `
-        -Command { Invoke-Sqlsim --no-trust-cert -N m -F localhost -Q "SELECT 1" -q } `
+    Test-Command -Name "Certificate Hostname" -Description "Reject an invalid certificate with an explicitly mismatched hostname" `
+        -Command { Invoke-Sqlsim --certificate-probe --no-trust-cert -N m -F sqlsim-mismatch.invalid -Q "SELECT 1" -q } `
         -ExpectedError "SSL Provider.*(certificate|target principal name)" `
         -ShouldFail $true
 } else {
     Write-Host "TEST: Certificate Hostname" -ForegroundColor Yellow
-    Write-Host "  Description: Test certificate hostname parameter" -ForegroundColor Gray
+    Write-Host "  Description: Reject an invalid certificate with an explicitly mismatched hostname" -ForegroundColor Gray
     Write-Host "  SKIPPED: Azure SQL Database has valid certificates" -ForegroundColor Yellow
     Write-Host ""
 }

@@ -648,15 +648,16 @@ if [ "$IS_AZURE" -eq 1 ]; then
     echo "${YELLOW}TEST: $t${RESET}"; _skip "Azure SQL Database has valid certificates"
   done
 else
-  # Linux reports OpenSSL wording rather than the Windows schannel text.
-  test_cmd "TDS 8.0 Mandatory Cert Fail" "Mandatory encryption fails without certificate bypass" 1 "certificate|SSL|TLS" -- \
+  # Match the driver diagnostic, not the command or configuration echo.
+  cert_error='08001:.*(certificate|target principal name)'
+  test_cmd "TDS 8.0 Mandatory Cert Fail" "Mandatory encryption rejects an invalid certificate" 1 "$cert_error" -- \
     "${BASE[@]}" "${AUTH_NOCERT[@]}" -N m -Q "SELECT 1" -q
-  test_cmd "TDS 8.0 Strict Encryption" "Strict encryption fails with self-signed certificate" 1 "" -- \
+  test_cmd "TDS 8.0 Strict Encryption" "Strict encryption rejects an invalid certificate even with -C" 1 "$cert_error" -- \
     "${BASE[@]}" "${AUTH[@]}" -N s -C -Q "SELECT 1" -q
-  test_cmd "TDS 8.0 Default Cert Fail" "-N (default mandatory) fails without certificate bypass" 1 "certificate|SSL|TLS" -- \
+  test_cmd "TDS 8.0 Default Cert Fail" "-N (default mandatory) fails without certificate bypass" 1 "$cert_error" -- \
     "${BASE[@]}" "${AUTH_NOCERT[@]}" -N -Q "SELECT 1" -q
-  test_cmd "Certificate Hostname" "Test certificate hostname parameter" 1 "certificate|SSL|TLS" -- \
-    "${BASE[@]}" "${AUTH_NOCERT[@]}" -N m -F localhost -Q "SELECT 1" -q
+  test_cmd "Certificate Hostname" "Reject an invalid certificate with an explicitly mismatched hostname" 1 "$cert_error" -- \
+    "${BASE[@]}" "${AUTH_NOCERT[@]}" -N m -F sqlsim-mismatch.invalid -Q "SELECT 1" -q
 fi
 
 section "RECONNECT AND POOLING TESTS"

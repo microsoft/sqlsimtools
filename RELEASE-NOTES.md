@@ -12,6 +12,13 @@ release issues rather than duplicating their descriptions.
 
 ## Upcoming 1.2.0
 
+- [#89](https://github.com/microsoft/sqlsimtools/issues/89): Both tools
+  support literal semicolons and braces in `-U` and `-P` credentials,
+  including passwords read with `-P -`. This prevents sqlpysim from
+  interpreting credential fragments as connection settings or exposing
+  them in connection-string parsing errors. Native sqlsim previously
+  rejected these characters.
+
 - [#80](https://github.com/microsoft/sqlsimtools/issues/80): sqlsim and
   sqlpysim now support `-loginretry <count>` for up to three extra attempts
   after a transient login failure, with delays of 1, 2, and 4 seconds.

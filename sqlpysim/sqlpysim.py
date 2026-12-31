@@ -748,8 +748,8 @@ class ConnectionManager:
         if self.config.auth_method == AuthMethod.WINDOWS:
             parts.append("Trusted_Connection=yes")
         elif self.config.auth_method == AuthMethod.SQL_AUTH:
-            parts.append(f"UID={self.config.username}")
-            parts.append(f"PWD={self.config.password}")
+            parts.append(f"UID={quote_connection_value(self.config.username)}")
+            parts.append(f"PWD={quote_connection_value(self.config.password)}")
         elif self.config.auth_method == AuthMethod.ENTRA_INTERACTIVE:
             parts.append("Authentication=ActiveDirectoryInteractive")
         elif self.config.auth_method == AuthMethod.ENTRA_INTEGRATED:
@@ -757,7 +757,7 @@ class ConnectionManager:
         elif self.config.auth_method == AuthMethod.ENTRA_MSI:
             parts.append("Authentication=ActiveDirectoryMsi")
             if self.config.username:
-                parts.append(f"UID={self.config.username}")
+                parts.append(f"UID={quote_connection_value(self.config.username)}")
         elif self.config.auth_method == AuthMethod.ENTRA_SERVICE_PRINCIPAL:
             parts.append("Authentication=ActiveDirectoryServicePrincipal")
             parts.append(f"UID={quote_connection_value(self.config.username)}")
