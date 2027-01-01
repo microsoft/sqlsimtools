@@ -526,7 +526,7 @@ jobs:
           name: public-release-assets
           path: ${{ runner.temp }}/release-assets
       - name: Create draft Release with auto-generated notes
-        uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3
         with:
           draft: true
           generate_release_notes: true
